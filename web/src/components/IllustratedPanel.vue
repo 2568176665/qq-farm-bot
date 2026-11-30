@@ -16,6 +16,7 @@ import { useAccountStore } from '@/stores/account'
 import { useIllustratedStore } from '@/stores/illustrated'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { planMissingSeeds, purchaseMissingSeeds, seedUnavailableReason } from '@/utils/illustrated-purchase'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 
 const props = withDefaults(defineProps<{ bookType?: 'crop' | 'mutant' }>(), { bookType: 'crop' })
@@ -34,6 +35,10 @@ const clearing = ref(false)
 const rewardList = ref<HTMLElement | null>(null)
 let claimRevision = 0
 const toast = useToastStore()
+const bulkDialogOpen = ref(false)
+const bulkPurchasing = ref(false)
+const bulkPlan = ref<ReturnType<typeof planMissingSeeds> | null>(null)
+const bulkResults = ref<{ name: string, reason: string }[] | null>(null)
 const purchaseDialogOpen = ref(false)
 const selectedSeedItem = ref<any>(null)
 const purchaseCount = ref(1)
@@ -138,10 +143,10 @@ watch(purchaseMax, (maximum) => {
 })
 function canPurchaseSeed(item: any) {
   const seed = item?.shopSeed
-  return !!(isConnected.value && seed?.goodsId && !seed.locked && !seed.soldOut && !seed.unknownMeta && !seed.requiresUnlockCard && Number.isSafeInteger(seed.price) && seed.price > 0)
+  return !!(isConnected.value && seed && !seedUnavailableReason(item))
 }
 function openSeedPurchase(item: any) {
-  if (!canPurchaseSeed(item) || purchasingSeedId.value !== null)
+  if (!canPurchaseSeed(item) || purchasingSeedId.value !== null || bulkPurchasing.value)
     return
   selectedSeedItem.value = item
   if (purchaseMax.value < 1) {
@@ -183,6 +188,45 @@ async function purchaseSeed() {
   finally {
     if (revision === purchaseRevision)
       purchasingSeedId.value = null
+  }
+}
+
+function openBulkPurchase() {
+  if (!isConnected.value || bulkPurchasing.value || purchasingSeedId.value !== null)
+    return
+  bulkPlan.value = planMissingSeeds(items.value)
+  bulkResults.value = null
+  bulkDialogOpen.value = true
+}
+
+async function purchaseBulk() {
+  if (!bulkPlan.value || !currentAccountId.value || bulkPurchasing.value || purchasingSeedId.value !== null)
+    return
+  const accountId = String(currentAccountId.value)
+  const revision = ++purchaseRevision
+  bulkPurchasing.value = true
+  try {
+    const results = await purchaseMissingSeeds(bulkPlan.value.available, async (item) => {
+      try {
+        const response = await api.post('/api/seeds/purchase', { goodsId: item.shopSeed.goodsId, count: 1 }, {
+          headers: { 'x-account-id': accountId },
+          skipErrorToast: true,
+        } as any)
+        if (!response.data?.ok)
+          throw new Error(getApiErrorMessage(response.data, '种子购买失败'))
+      }
+      catch (cause) {
+        throw new Error(getApiErrorMessage(cause, '种子购买失败'))
+      }
+    }, () => revision === purchaseRevision && accountId === String(currentAccountId.value))
+    if (revision !== purchaseRevision)
+      return
+    bulkResults.value = results
+    await refresh()
+  }
+  finally {
+    if (revision === purchaseRevision)
+      bulkPurchasing.value = false
   }
 }
 
@@ -277,6 +321,10 @@ watch([currentAccountId, isConnected], () => {
   claiming.value = false
   purchaseRevision++
   purchaseDialogOpen.value = false
+  bulkDialogOpen.value = false
+  bulkPurchasing.value = false
+  bulkPlan.value = null
+  bulkResults.value = null
   selectedSeedItem.value = null
   purchasingSeedId.value = null
   detailsOpen.value = false
@@ -309,6 +357,9 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         :hint="progressHint"
       >
         <template #actions>
+          <NButton v-if="!isMutant" secondary :disabled="loading || bulkPurchasing || purchasingSeedId !== null" @click="openBulkPurchase">
+            购买未收藏种子
+          </NButton>
           <NButton secondary @click="detailsOpen = true">
             {{ isMutant ? '加成详情' : '奖励详情' }}
           </NButton>
@@ -374,6 +425,45 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         :description="items.length ? '换个筛选或搜索词试试' : `当前账号还没有${bookName}记录`"
         :icon="items.length ? 'i-carbon-search' : 'i-carbon-book'"
       />
+
+      <NModal v-model:show="bulkDialogOpen" :mask-closable="!bulkPurchasing" :close-on-esc="!bulkPurchasing">
+        <NCard title="购买未收藏种子" class="max-w-2xl w-[calc(100vw-24px)]" :closable="!bulkPurchasing" @close="bulkDialogOpen = false">
+          <div class="bulk-list">
+            <template v-if="bulkResults">
+              <p>购买完成：成功 {{ bulkResults.filter(result => !result.reason).length }} 种，失败 {{ bulkResults.filter(result => result.reason).length }} 种</p>
+              <div v-for="(result, index) in bulkResults" :key="index">
+                {{ result.name }}：{{ result.reason || '购买成功' }}
+              </div>
+            </template>
+            <template v-else>
+              <p>每种购买 1 批，按价格从低到高依次购买。余额不足或购买失败时继续尝试其余商品。</p>
+              <div v-for="item in bulkPlan?.available" :key="item.seedId">
+                {{ item.name }}：{{ item.shopSeed.itemCount || 1 }} 颗 · {{ item.shopSeed.price.toLocaleString() }} 金币
+              </div>
+              <p v-if="!bulkPlan?.available.length">
+                没有当前可购买的未收藏种子
+              </p>
+              <p>预计总价：{{ (bulkPlan?.available.reduce((sum, item) => sum + item.shopSeed.price, 0) || 0).toLocaleString() }} 金币</p>
+            </template>
+            <template v-if="bulkPlan?.unavailable.length">
+              <p>暂不可购买</p>
+              <div v-for="(item, index) in bulkPlan.unavailable" :key="index">
+                {{ item.name }}：{{ item.reason }}
+              </div>
+            </template>
+          </div>
+          <template #footer>
+            <div class="flex justify-end gap-2">
+              <NButton secondary :disabled="bulkPurchasing" @click="bulkDialogOpen = false">
+                {{ bulkResults ? '关闭' : '取消' }}
+              </NButton>
+              <NButton v-if="!bulkResults" type="primary" :loading="bulkPurchasing" :disabled="!bulkPlan?.available.length" @click="purchaseBulk">
+                确认购买
+              </NButton>
+            </div>
+          </template>
+        </NCard>
+      </NModal>
 
       <NModal v-model:show="purchaseDialogOpen" :mask-closable="purchasingSeedId === null" :close-on-esc="purchasingSeedId === null">
         <NCard class="max-w-sm w-[calc(100vw-32px)]" :title="`购买${selectedSeedItem?.name || ''}种子`" :closable="purchasingSeedId === null" @close="purchaseDialogOpen = false">
@@ -468,6 +558,12 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
   place-items: center;
   color: var(--ui-primary);
   font-size: 28px;
+}
+
+.bulk-list {
+  max-height: 60vh;
+  overflow-y: auto;
+  line-height: 1.8;
 }
 
 .seed-purchase {
