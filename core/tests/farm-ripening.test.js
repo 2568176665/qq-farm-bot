@@ -127,3 +127,46 @@ test('patrol reuses its land read and rechecks once for harvest only after succe
         assert.deepEqual(calls, successful ? ['read', 'ripen', 'read', 'harvest:1'] : ['read', 'ripen']);
     }
 });
+
+test('ripened harvest clears the leftovers and replants in the same cycle', async () => {
+    for (const removable of [[1], []]) {
+        const calls = [];
+        const land = growingLand(1, 120);
+        const status = { harvestable: [], needWeed: [], needBug: [], needWater: [], needInteractionCleanup: [],
+            dead: [], empty: [], unlockable: [], upgradable: [], growing: [1] };
+        const { runFarmOperation } = load('../dist/services/farm/scheduler', {
+            '../../models/store': { getAutomation: () => ({ fertilizer: 'normal_ripen' }), isAutomationOn: () => false },
+            '../../utils/network': { getUserState: () => ({ gid: 1 }), networkEvents: { emit() {} } },
+            '../../utils/utils': { toNum: Number, log() {}, logWarn() {}, randomDelay: async () => {} },
+            '../stats': { recordOperation() {} },
+            './api': {
+                getAllLands: async () => { calls.push('read'); return { lands: [land] }; },
+                harvest: async () => { calls.push('harvest'); return {}; },
+            },
+            './land-analysis': {
+                analyzeLands: () => calls.includes('ripen') ? { ...status, harvestable: [1] } : status,
+                getCleanableFarmSocialEventItemIds: () => [],
+                resolveRemovableHarvestedLands: async () => ({ removable: [...removable], growing: [] }),
+            },
+            './ripening': {
+                isRipeningOnlyMode: mode => mode === 'normal_ripen',
+                runRipeningFertilizer: async () => { calls.push('ripen'); return 1; },
+            },
+            './planting': {
+                // 只有催熟收获后的这次补种会带死地，其它入口一律不种。
+                autoPlantEmptyLands: async (dead, empty) => {
+                    calls.push(`plant:dead=${dead.join(',')}|empty=${empty.length}`);
+                    return { plantedLands: dead };
+                },
+                getRemainingPlantDelayMs: () => 0,
+                runFertilizerByConfig: async () => ({ normal: 0, organic: 0 }),
+            },
+        });
+        const result = await runFarmOperation('all', null, true);
+        // getAllLands 同时服务巡田与收获后补拉，这里只关心「收获之后是否立刻铲除+补种」。
+        assert.deepEqual(calls, removable.length
+            ? ['read', 'ripen', 'read', 'harvest', 'plant:dead=1|empty=0']
+            : ['read', 'ripen', 'read', 'harvest']);
+        assert.equal(result.actions.includes('种植1'), removable.length > 0);
+    }
+});

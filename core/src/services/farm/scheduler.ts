@@ -221,7 +221,7 @@ function autoHarvestLandIds(status: any): number[] {
  * 催熟施肥后只重查并收获一次，避免形成请求循环。
  * 跟随收获也会走多季补肥：这批作物进入下一季后，主循环里的补肥已经跑完了。
  */
-async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boolean = false): Promise<number> {
+async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boolean = false, pacing?: any): Promise<number> {
     let latest: any;
     try {
         latest = await getAllLands();
@@ -256,6 +256,29 @@ async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boo
         });
         const classified = await resolveRemovableHarvestedLands(harvestable, harvestReply);
         await runMultiSeasonFertilizer(classified.growing, propagateErrors);
+        // 催熟收获发生在种植步骤之后：这里立刻铲除收获残留并补种，
+        // 否则枯地要等下一轮巡田（数分钟）才会被清掉重种。
+        const removable: number[] = Array.isArray(classified?.removable) ? classified.removable : [];
+        if (removable.length > 0) {
+            try {
+                const plantResult = await autoPlantEmptyLands(removable, [], {
+                    propagateErrors,
+                    pacing: pacing || { lastPlantAt: null },
+                });
+                const plantedCount = Array.isArray(plantResult?.plantedLands) ? plantResult.plantedLands.length : 0;
+                const deferredCount = Array.isArray(plantResult?.deferredLandIds) ? plantResult.deferredLandIds.length : 0;
+                if (plantedCount > 0) {
+                    actions.push(`种植${plantedCount}`);
+                    recordOperation('plant', plantedCount);
+                }
+                if (deferredCount > 0) actions.push(`预留${deferredCount}`);
+            } catch (e: any) {
+                logWarn('种植', `催熟收获后立即补种失败: ${e.message}`, {
+                    module: 'farm', event: '种植种子', result: 'error', reason: 'ripening_followup',
+                });
+                if (propagateErrors) throw e;
+            }
+        }
         return harvestable.length;
     } catch (e: any) {
         logWarn('收获', `施肥后立即收获失败: ${e.message}`, {
@@ -557,7 +580,7 @@ async function runFarmOperation(
                 const count = await runRipeningFertilizer(getAutomation(), fertilizerSnapshot, propagateErrors);
                 if (count > 0) {
                     actions.push(`催熟${count}`);
-                    await harvestMatureOwnLandsOnce(actions, propagateErrors);
+                    await harvestMatureOwnLandsOnce(actions, propagateErrors, automatic ? automatic.pacing : undefined);
                 }
             } catch (e: any) {
                 logWarn('施肥', `巡田时施肥失败: ${e.message}`);
