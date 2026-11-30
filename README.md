@@ -198,6 +198,8 @@ TZ=Asia/Shanghai
 
 Compose 分别运行 `session-host` 和 `qq-farm-bot`，通过 `qq-farm-runtime` 卷共享本地套接字。需要更换宿主镜像时，请安排账号重新登录。
 
+推送到 `master` 后，GitHub Actions 会将 `linux/amd64` 镜像发布到 `ghcr.io/2568176665/qq-farm-bot`，标签包括 `latest`、根目录 `package.json` 的版本号和完整提交 SHA；也可以在 Actions 中手动运行该工作流并选择 `master`。版本号标签会被同版本的后续构建覆盖，需要固定镜像版本时请使用提交 SHA 标签。
+
 Docker 数据保存在 `qq-farm-data` 和 `qq-farm-logs` 命名卷中。执行 `docker compose down` 不会删除这些卷；不要使用 `docker compose down -v`，除非确认要删除运行数据。
 
 Compose 使用根目录作为构建上下文，Dockerfile 位于 `core/Dockerfile`。镜像构建阶段固定使用 Node `20.19.6` 和 pnpm `10.30.2`，通过 BuildKit 缓存 pnpm store，并在相互独立的阶段构建 Web、Core 和生产依赖；仅修改一侧源码时可直接复用另一侧缓存。运行阶段只保留生产依赖、编译产物、协议定义、游戏配置和 TSDK WASM。容器内部固定监听 `3007`，根目录 `.env` 中的 `PORT` 只用于宿主机端口映射。

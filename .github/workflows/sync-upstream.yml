@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/master'
     permissions:
       contents: read
       packages: write
@@ -24,7 +25,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
         with:
-          ref: master
+          ref: ${{ github.sha }}
 
       - name: Read app version
         id: version
