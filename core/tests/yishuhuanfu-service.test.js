@@ -97,9 +97,64 @@ function shopQuotePayload(gid, entry) {
     return payload;
 }
 
+/**
+ * 内存版分享标识存档。
+ *
+ * 生产实现按 gid 一文件落在 core/data/yishu_share_keys，测试不能碰磁盘，所以这里做一个
+ * 同接口的内存表：找得到 shareKey / 按 dateKey 判过期 / 写 / 列表 / 删除。
+ * key 缺省时 dateKey 为空串，语义是「存档里没有日期」（用户手填），按当天算。
+ */
+function createShareKeyStore(initial = {}) {
+    const entries = new Map();
+    for (const [gid, value] of Object.entries(initial || {})) {
+        const entry = typeof value === 'string' ? { shareKey: value } : (value || {});
+        entries.set(String(gid), {
+            shareKey: String(entry.shareKey || ''),
+            activityId: String(entry.activityId || ACTIVITY_ID),
+            dateKey: String(entry.dateKey || ''),
+            source: String(entry.source || 'manual'),
+        });
+    }
+    return {
+        entries,
+        normalizeShareKey: (input) => {
+            const text = String(input || '');
+            const uuid = text.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/);
+            if (uuid) return uuid[0].toLowerCase();
+            const hex = text.match(/[0-9a-fA-F]{32}/);
+            if (!hex) return '';
+            const raw = hex[0].toLowerCase();
+            return `${raw.slice(0, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}-${raw.slice(16, 20)}-${raw.slice(20)}`;
+        },
+        readYishuShareKey: gid => entries.get(String(gid)) || null,
+        findYishuShareKey: (gid, dateKey) => {
+            const entry = entries.get(String(gid));
+            if (!entry) return null;
+            if (dateKey && entry.dateKey && entry.dateKey !== dateKey) return null;
+            return { shareKey: entry.shareKey, activityId: entry.activityId };
+        },
+        writeYishuShareKey: (gid, input) => {
+            entries.set(String(gid), {
+                shareKey: String(input?.shareKey || ''),
+                activityId: String(input?.activityId || ''),
+                dateKey: String(input?.dateKey || ''),
+                source: String(input?.source || 'share'),
+            });
+            return true;
+        },
+        listYishuShareKeys: () => {
+            const result = new Map();
+            for (const [gid, entry] of entries) result.set(gid, entry);
+            return result;
+        },
+        removeYishuShareKey: gid => entries.delete(String(gid)),
+    };
+}
+
 function createHarness(options = {}) {
     const built = makeGroupReply(options);
     const requests = [];
+    const shareKeyStore = options.shareKeyStore || createShareKeyStore(options.shareKeys);
     const service = createYishuHuanfuActivityService({
         types,
         sendMsgAsync: async (service_, method, body) => {
@@ -109,12 +164,30 @@ function createHarness(options = {}) {
             }
             if (method === 'Operate') {
                 const cmd = readRequestCmd(Buffer.from(body));
+                // cmd 92 的目标 gid 提前解出来：桩要按「查谁的铺子」分流，
+                // 也用不上每次都手动 decode。
+                const queryGid = cmd === 92
+                    ? String(types.YshfShopQueryRequest.decode(Buffer.from(body)).params?.shop_gid ?? '')
+                    : '';
                 // 模拟服务端业务拒绝（比如 1034177 今日种子已领取）。
-                const thrown = options.operateThrows ? options.operateThrows(cmd) : null;
+                const thrown = options.operateThrows ? options.operateThrows(cmd, queryGid) : null;
                 if (thrown) throw thrown;
                 const payload = { activity_id: ACTIVITY_ID, operate_type: cmd };
                 // 默认给每个命令一个最小可用的回包，单个用例可以覆盖。
                 if (cmd === 97) payload.yshf_catalog = { goods: options.catalog || DEFAULT_CATALOG };
+                if (cmd === 92) {
+                    // 2026-11-28 起服务端对「查别人铺子」也校验分享标识：
+                    // 不带 params.shop.share_key 一律回 1034184。测试里如实模拟，
+                    // 否则「没有标识也能查价」这种假通过会掩盖候选池被清空的问题。
+                    const decoded = types.YshfShopQueryRequest.decode(Buffer.from(body));
+                    const isOwn = queryGid === '1220537209';
+                    if (!isOwn && !decoded.params?.shop?.share_key) {
+                        throw Object.assign(
+                            new Error('gamepb.activitypb.ActivityService.Operate 错误: code=1034184 分享链接已失效，请重新联系店主分享'),
+                            { code: 1034184 },
+                        );
+                    }
+                }
                 if (cmd === 92 && options.shopQuotes) {
                     // 请求体里带 shop_gid（params.shop_gid），按 gid 查桩表；
                     // 未登记的 gid 直接报错，模拟失联好友。
@@ -160,13 +233,15 @@ function createHarness(options = {}) {
         serializeMutation: operation => operation(),
         getActivityCenterSnapshot: async () => ({}),
         getUserState: () => ({ gid: '1220537209' }),
-        // 好友列表走桩，避免测试里拉起真实网关。
+        // 好友列表走桩，避免测试里拉起真实网关。现在只用于统计「缺标识」的好友数。
         getAllFriends: options.getAllFriends || (async () => ({ game_friends: [] })),
         // 面板其它账号的好友默认空，测试可注入以覆盖跨账号候选池。
         getPanelFriendGids: options.getPanelFriendGids === undefined ? () => [] : options.getPanelFriendGids,
+        // 分享标识存档：默认空表（= 今天还没有任何落盘标识，比价里只剩自己）。
+        shareKeyStore,
     });
     const operateRequest = () => requests.filter(entry => entry.method === 'Operate');
-    return { service, requests, built, operateRequest };
+    return { service, requests, built, operateRequest, shareKeyStore };
 }
 
 test('scheduled seed and share revalidate authorization after reading the activity', async () => {
@@ -306,7 +381,20 @@ test('yishuhuanfu trusts the server claims slot over the local date bookkeeping'
     assert.equal(snapshot.daily.seedClaimed, true);
     assert.equal(snapshot.daily.shared, true);
     assert.equal(snapshot.actions.claimSeed.enabled, false);
-    assert.equal(snapshot.actions.share.enabled, false);
+    // 已分享但分享标识没落盘：别人卖不进我的铺子，仍允许点一次「补分享」
+    // （当天标识固定不变，补分享只拿标识、不给暴击加成与种子奖励）。
+    assert.equal(snapshot.daily.shareKeySaved, false);
+    assert.equal(snapshot.actions.share.enabled, true);
+
+    // 标识落盘之后才真正锁死，再分享纯属浪费请求。
+    const withKey = createHarness({
+        seedClaimed: true,
+        shared: true,
+        shareKeys: { 1220537209: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
+    });
+    const locked = await withKey.service.getCurrentYishuHuanfuActivity();
+    assert.equal(locked.daily.shareKeySaved, true);
+    assert.equal(locked.actions.share.enabled, false);
 });
 
 test('yishuhuanfu sell defaults to the own shop and sends cmd 93 with the full balance', async () => {
@@ -333,8 +421,11 @@ test('yishuhuanfu sell defaults to the own shop and sends cmd 93 with the full b
 });
 
 test('yishuhuanfu sell to a friend carries the friend gid and honours an explicit count', async () => {
+    const friendKey = '0d0e525c-1f3e-4133-89d6-da336d845e29';
     const harness = createHarness({
         sweetPotato: '480',
+        // 2026-11-28 起卖好友必须带对方当天的分享标识，没有就一律被拒。
+        shareKeys: { 1014343107: friendKey },
         // 卖好友铺子前会先 cmd 92 查一次行情，确认铺主与剩余额度。
         shopQuotes: { 1014343107: { price: '99', quota: '8000', name: '测试好友' } },
         operateReply: (cmd) => (cmd === 93
@@ -350,6 +441,39 @@ test('yishuhuanfu sell to a friend carries the friend gid and honours an explici
     const sent = types.YshfSellRequest.decode(sellCall.body);
     assert.equal(String(sent.params.shop_gid), '1014343107');
     assert.equal(String(sent.params.count), '155');
+    // 3 号位 shop = {activity_id, gid, share_key}，缺了服务端就不认这条成交。
+    assert.equal(String(sent.params.shop.activity_id), ACTIVITY_ID);
+    assert.equal(String(sent.params.shop.gid), '1014343107');
+    assert.equal(sent.params.shop.share_key, friendKey);
+});
+
+test('yishuhuanfu sell to a friend without a share key is refused before hitting the gateway', async () => {
+    const harness = createHarness({ sweetPotato: '480' });
+    await assert.rejects(
+        () => harness.service.sellYishuHuanfuSweetPotato('1014343107', 100),
+        error => error.code === 'YSHF_SHARE_KEY_MISSING',
+    );
+    // 注定失败的写请求不发：一条都不该出去。
+    assert.equal(harness.operateRequest().length, 0);
+});
+
+test('yishuhuanfu sell drops an expired share key and explains why', async () => {
+    const harness = createHarness({
+        sweetPotato: '480',
+        shareKeys: { 1014343107: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
+        shopQuotes: { 1014343107: { price: '99', quota: '8000', name: '测试好友' } },
+        // 查价成功但下单被告知「分享链接已失效」= 对方在这两步之间重新分享了。
+        operateThrows: cmd => (cmd === 93
+            ? Object.assign(new Error('code=1034184 分享链接已失效，请重新联系店主分享'), { code: 1034184 })
+            : null),
+    });
+    await assert.rejects(
+        () => harness.service.sellYishuHuanfuSweetPotato('1014343107', 10),
+        error => error.code === 'YSHF_SHARE_KEY_EXPIRED'
+            && /已把这条标识移出比价列表/.test(error.message),
+    );
+    // 死链必须删档，否则下一轮还会拿它打网关。
+    assert.equal(harness.shareKeyStore.entries.has('1014343107'), false);
 });
 
 test('yishuhuanfu sell rejects a count larger than the bag', async () => {
@@ -388,27 +512,55 @@ test('yishuhuanfu shop query is read-only and returns the quota', async () => {
     assert.equal(String(sent.params.shop_gid), '1220537209');
 });
 
-test('yishuhuanfu share sends cmd 98 once per day', async () => {
+test('yishuhuanfu share stores the shop share ref and refuses a second reward', async () => {
+    const uuid = '0d0e525c-1f3e-4133-89d6-da336d845e29';
     const harness = createHarness({
         operateReply: () => ({
             yshf_share: {
                 grant: { item_id: '20307', count: '4' },
                 price: '33',
-                shop: { gid: '1220537209', share_key: '42169456c4b948e9a52a383e708ecd31' },
+                // 5 号位 shop_ref 才是分享卡片里的标识；2 号位 invite_key 是 32 位邀请码，
+                // 拿它回传给服务端永远对不上（2026-11-28 抓包纠正的就是这一点）。
+                shop: {
+                    gid: '1220537209',
+                    invite_key: '42169456c4b948e9a52a383e708ecd31',
+                    shop_ref: { activity_id: ACTIVITY_ID, gid: '1220537209', share_key: uuid },
+                },
             },
         }),
     });
     const result = await harness.service.shareYishuHuanfuShop();
     assert.equal(result.count, '4');
-    assert.equal(result.shareKey, '42169456c4b948e9a52a383e708ecd31');
+    assert.equal(result.shareKey, uuid);
+    assert.equal(result.shareKeySaved, true);
+    // 必须落到本账号 gid 名下，面板里其它账号扫描时才能读到并卖进来。
+    assert.equal(harness.shareKeyStore.entries.get('1220537209').shareKey, uuid);
 
     const sent = types.YshfShareRequest.decode(harness.operateRequest()[0].body);
     assert.equal(Number(sent.cmd), 98);
 
+    // 已分享 + 标识已落盘：再点一次纯属浪费，暴击和种子都不会再来。
     await assert.rejects(
         () => harness.service.shareYishuHuanfuShop(),
         error => error.code === 'YSHF_SHARE_ALREADY_DONE',
     );
+});
+
+test('yishuhuanfu share re-runs rewardless when today is already shared but the key is missing', async () => {
+    const uuid = '0d0e525c-1f3e-4133-89d6-da336d845e29';
+    const harness = createHarness({
+        shared: true,
+        operateReply: () => ({
+            yshf_share: {
+                shop: { gid: '1220537209', shop_ref: { activity_id: ACTIVITY_ID, gid: '1220537209', share_key: uuid } },
+            },
+        }),
+    });
+    const result = await harness.service.shareYishuHuanfuShop();
+    assert.equal(result.rewardless, true);
+    assert.equal(result.shareKeySaved, true);
+    assert.match(result.message, /只补了分享标识/);
+    assert.equal(harness.shareKeyStore.entries.get('1220537209').shareKey, uuid);
 });
 
 test('yishuhuanfu catalog maps ten static tiers and is exchangeable', async () => {
@@ -536,6 +688,11 @@ test('yishuhuanfu shop exposes estimated price and quota usage', async () => {
 
 test('yishuhuanfu friend scan ranks shops by price and includes the own shop', async () => {
     const harness = createHarness({
+        // 2026-11-28 之后候选池由「当天分享标识」决定，好友要先贴过标识才进得来。
+        shareKeys: {
+            900001: '0d0e525c-1f3e-4133-89d6-da336d845e29',
+            900002: '0d0e525c-1f3e-4133-89d6-da336d845e30',
+        },
         shopQuotes: {
             1220537209: { price: '116', quota: '7000', bonus: '66' },
             900001: { price: '220', quota: '3000', name: '阿甲' },
@@ -567,11 +724,21 @@ test('yishuhuanfu friend scan ranks shops by price and includes the own shop', a
     // can_sell 逐行透传，默认桩值为可收。
     assert.equal(result.ownShop.canSell, true);
     assert.equal(result.failed, 0);
+    // 查好友铺子必须带对方当天的标识；查自己不带。
+    const queried = harness.operateRequest().map((entry) => {
+        const sent = types.YshfShopQueryRequest.decode(Buffer.from(entry.body));
+        return { gid: String(sent.params?.shop_gid), shop: sent.params?.shop };
+    });
+    const friendQuery = queried.find(entry => entry.gid === '900001');
+    assert.equal(friendQuery.shop.share_key, '0d0e525c-1f3e-4133-89d6-da336d845e29');
+    // 查自己铺子不带 shop 字段（protobufjs 对未设置的 message 字段回 null）。
+    assert.equal(queried.find(entry => entry.gid === '1220537209').shop, null);
 });
 
 test('yishuhuanfu sell refuses a shop whose can_sell is false', async () => {
     const harness = createHarness({
         sweetPotato: '480',
+        shareKeys: { 900003: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
         // 额度还剩很多，但对方当前不收蜜薯——只看 quota 会误判成可以卖。
         shopQuotes: { 900003: { price: '300', quota: '5000', name: '关张铺子', canSell: false } },
     });
@@ -589,6 +756,7 @@ test('yishuhuanfu sell refuses a shop whose can_sell is false', async () => {
 test('yishuhuanfu sell proceeds when the reply omits can_sell', async () => {
     const harness = createHarness({
         sweetPotato: '100',
+        shareKeys: { 900004: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
         // 老版本/精简回包不带字段 2：不能当成 false 把可卖的铺子拦下来。
         shopQuotes: { 900004: { price: '150', quota: '5000', name: '老回包', canSell: null } },
         operateReply: (cmd) => (cmd === 93
@@ -602,6 +770,8 @@ test('yishuhuanfu sell proceeds when the reply omits can_sell', async () => {
 test('yishuhuanfu friend scan tolerates a failing friend and caches the result', async () => {
     const harness = createHarness({
         shopQuotes: { 1220537209: { price: '116', quota: '7000' } },
+        // 这家有当天标识、进得了候选池，但查价会失败（桩里没登记回包）。
+        shareKeys: { 900001: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
         getAllFriends: async () => ({
             game_friends: [{ gid: '900001', name: '离线好友' }],
         }),
@@ -637,6 +807,7 @@ test('yishuhuanfu sell invalidates the friend scan cache', async () => {
 test('yishuhuanfu sell forwards the requested count to cmd 93', async () => {
     const harness = createHarness({
         sweetPotato: '660',
+        shareKeys: { 900001: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
         shopQuotes: { 900001: { price: '220', quota: '3000' } },
     });
     await harness.service.sellYishuHuanfuSweetPotato('900001', '120');
@@ -651,6 +822,7 @@ test('yishuhuanfu shop quote reports the price the game shows (base + bonus)', a
     // 2026-11-25 13:51 抓包：好友 1006086548「风筝有风」的 cmd 92 回包是 field_1=99、price=66，
     // 游戏界面「今日蜜薯收购价」显示 165。只报 price 会让整张比价表偏低 99。
     const harness = createHarness({
+        shareKeys: { 1006086548: '0d0e525c-1f3e-4133-89d6-da336d845e29' },
         shopQuotes: { 1006086548: { price: '66', bonus: '99', quota: '8000', name: '风筝有风' } },
     });
     const quote = await harness.service.queryYishuHuanfuShop('1006086548');
@@ -744,73 +916,99 @@ test('yishuhuanfu commission stays unclaimable when nobody sold into the shop', 
     assert.equal(snapshot.commission.claimable, false);
 });
 
-test('yishuhuanfu scan reads current panel accounts through the default store path', async (t) => {
-    const accounts = require('../dist/models/store/accounts');
-    const gidCache = require('../dist/models/store/gid-cache');
-    let registered = [{ id: '2', name: '另一账号' }];
-    t.mock.method(accounts, 'loadAccounts', () => ({ accounts: registered }));
-    const readCache = t.mock.method(gidCache, 'readKnownFriendGidsCache', () => [910001]);
+test('yishuhuanfu scan pools shops by today share key, rotates the window and reports stale keys', async () => {
+    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const uuid = tail => `0d0e525c-1f3e-4133-89d6-da336d845${tail}`;
     const harness = createHarness({
-        getPanelFriendGids: null,
         shopQuotes: {
-            1220537209: { price: '100', quota: '8000' },
-            910001: { price: '260', quota: '2000', name: '缓存好友' },
+            1220537209: { price: '100', quota: '8000', name: '自己' },
+            910001: { price: '260', quota: '2000', name: 'A号甲' },
+            910002: { price: '230', quota: '2000', name: 'A号乙' },
+            910003: { price: '180', quota: '2000', name: 'B号' },
         },
+        // 候选池完全由分享标识存档决定：当天有效的才进来，跨日的只计数不进池。
+        shareKeys: {
+            910001: { shareKey: uuid('e29'), dateKey: today },
+            910002: { shareKey: uuid('e30'), dateKey: today },
+            // 手填的标识没有日期（dateKey 空串）：按当天算，不能因为缺日期就被丢掉。
+            910003: { shareKey: uuid('e31'), dateKey: '' },
+            920001: { shareKey: uuid('e32'), dateKey: '2000-01-01' },
+        },
+        getAllFriends: async () => ({ game_friends: [{ gid: '910001' }, { gid: '930001' }] }),
     });
 
-    const first = await harness.service.scanYishuHuanfuFriendShops({ force: true });
-    assert.equal(first.panelFriendCount, 1);
-    assert.equal(first.best.gid, '910001');
-    assert.equal(first.best.panelAccount, '另一账号');
-    assert.deepEqual(readCache.mock.calls.map(call => call.arguments), [['2']]);
-
-    registered = [];
-    const next = await harness.service.scanYishuHuanfuFriendShops({ force: true });
-    assert.equal(next.panelFriendCount, 0);
-    assert.equal(readCache.mock.callCount(), 1);
-});
-
-test('yishuhuanfu scan pools friends from every panel account, dedupes and rotates the window', async () => {
-    const quotes = {
-        1220537209: { price: '100', quota: '8000', name: '自己' },
-        900001: { price: '210', quota: '3000', name: '本号好友' },
-        910001: { price: '260', quota: '2000', name: 'A号好友甲' },
-        910002: { price: '230', quota: '2000', name: 'A号好友乙' },
-        910003: { price: '180', quota: '2000', name: 'B号好友' },
-    };
-    const harness = createHarness({
-        shopQuotes: quotes,
-        getAllFriends: async () => ({ game_friends: [{ gid: '900001', name: '本号好友' }] }),
-        getPanelFriendGids: () => [
-            { gid: '910001', accountName: 'A号' },
-            { gid: '910002', accountName: 'A号' },
-            // 和本号好友重复：只能算一次，不能重复打 cmd 92。
-            { gid: '900001', accountName: 'B号' },
-            { gid: '910003', accountName: 'B号' },
-        ],
-    });
-    // 上限 4：自己 + 3 个候选，候选池 4 个好友里有一个要等下一轮。
-    const result = await harness.service.scanYishuHuanfuFriendShops({ force: true, limit: 4 });
-    assert.equal(result.panelFriendCount, 3);
-    assert.equal(result.friendCount, 4);
-    assert.equal(result.scanned, 4);
+    // limit 3 = 自己 + 2 家，剩 1 家留到下一轮。
+    const result = await harness.service.scanYishuHuanfuFriendShops({ force: true, limit: 3 });
+    assert.equal(result.friendCount, 3);
+    assert.equal(result.scanned, 3);
     assert.equal(result.pendingCount, 1);
-    assert.equal(result.limit, 4);
+    assert.equal(result.limit, 3);
+    // 跨日标识只计数，不进候选池、更不会去打网关。
+    assert.equal(result.staleKeyCount, 1);
+    // 好友 930001 没贴过标识：统计出来提醒用户去要链接，但绝不为它发 cmd 92。
+    assert.equal(result.friendMissingKey, 1);
 
     const queried = harness.operateRequest()
         .map(entry => String(types.YshfShopQueryRequest.decode(Buffer.from(entry.body)).params?.shop_gid));
-    assert.equal(new Set(queried).size, queried.length, '重复 GID 不能查两次');
+    assert.equal(new Set(queried).size, queried.length, '同一 gid 不能查两次');
+    assert.equal(queried.includes('920001'), false, '跨日失效的 gid 不该发请求');
+    assert.equal(queried.includes('930001'), false, '没标识的好友不该发请求');
 
-    const panelRows = result.shops.filter(entry => entry.via === 'panel');
-    assert.ok(panelRows.length >= 1);
-    // 面板好友没有本地备注，界面上用 cmd 92 回包的铺主昵称补齐。
-    assert.ok(panelRows.every(entry => entry.name && entry.name !== entry.gid));
-    assert.ok(panelRows.every(entry => entry.panelAccount === 'A号' || entry.panelAccount === 'B号'));
-    assert.equal(result.shops.find(entry => entry.gid === '900001').via, 'friend');
-    assert.equal(result.shops.find(entry => entry.gid === '1220537209').via, 'own');
-
-    // 下一轮从游标接着扫：上一轮没轮到的 GID 必须出现，且自己的铺子仍在。
-    const next = await harness.service.scanYishuHuanfuFriendShops({ force: true, limit: 4 });
+    // 两轮轮换要把可卖铺子全覆盖一遍，自己的铺子每轮都在。
+    const next = await harness.service.scanYishuHuanfuFriendShops({ force: true, limit: 3 });
     const allGids = new Set([...result.shops, ...next.shops].map(entry => entry.gid));
-    assert.equal(allGids.size, 5, '两轮轮换应覆盖自己 + 4 个候选好友');
+    assert.equal(allGids.size, 4, '两轮轮换应覆盖自己 + 3 家可卖铺子');
+    assert.ok(result.shops.some(entry => entry.own));
+    assert.ok(next.shops.some(entry => entry.own));
+});
+
+test('yishuhuanfu scan drops dead share keys and reports them apart from failures', async () => {
+    const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+    const harness = createHarness({
+        shopQuotes: { 1220537209: { price: '100', quota: '8000' } },
+        shareKeys: { 910001: { shareKey: '0d0e525c-1f3e-4133-89d6-da336d845e29', dateKey: today } },
+        // 只有查别人铺子才回 1034184；查自己铺子必须正常。
+        operateThrows: (cmd, gid) => (cmd === 92 && gid !== '1220537209'
+            ? Object.assign(new Error('code=1034184 分享链接已失效，请重新联系店主分享'), { code: 1034184 })
+            : null),
+    });
+    const result = await harness.service.scanYishuHuanfuFriendShops({ force: true });
+    // 死链要单独归类，不能混进 failed 让用户以为是网络问题。
+    assert.equal(result.expiredKeyCount, 1);
+    assert.equal(result.expiredShops[0].gid, '910001');
+    assert.equal(result.failed, 0);
+    assert.equal(result.shops.length, 1);
+    assert.equal(result.shops[0].own, true);
+    // 存档必须清掉，下一轮不再拿死链打网关。
+    assert.equal(harness.shareKeyStore.entries.has('910001'), false);
+    assert.match(result.message, /分享链接失效已移出/);
+});
+
+test('yishuhuanfu import and forget share keys drive the candidate pool', async () => {
+    const harness = createHarness();
+    // 手填一条 UUID：立刻能进候选池。
+    const imported = await harness.service.importYishuHuanfuShareKey('910009', '看这条 https://example.com/card?share_key=0d0e525c-1f3e-4133-89d6-da336d845e29 快来');
+    assert.equal(imported.shareKey, '0d0e525c-1f3e-4133-89d6-da336d845e29');
+    assert.equal(harness.shareKeyStore.entries.get('910009').source, 'manual');
+
+    // 同一 gid 当天自己分享过（source=share）时，手填不能覆盖权威值。
+    harness.shareKeyStore.entries.set('910010', {
+        shareKey: '0d0e525c-1f3e-4133-89d6-da336d845e30', activityId: ACTIVITY_ID, dateKey: '', source: 'share',
+    });
+    await assert.rejects(
+        () => harness.service.importYishuHuanfuShareKey('910010', '11111111-2222-3333-4444-555555555555'),
+        error => error.code === 'YSHF_SHARE_KEY_LOCKED',
+    );
+
+    // 认不出标识时报错，不会写进存档。
+    await assert.rejects(
+        () => harness.service.importYishuHuanfuShareKey('910011', '随便一段话'),
+        error => error.code === 'INVALID_YSHF_SHARE_KEY',
+    );
+    assert.equal(harness.shareKeyStore.entries.has('910011'), false);
+
+    // 移出：存档删掉，候选池里就不再出现。
+    const forgotten = await harness.service.forgetYishuHuanfuShareKey('910009');
+    assert.equal(forgotten.removed, true);
+    assert.equal(harness.shareKeyStore.entries.has('910009'), false);
 });

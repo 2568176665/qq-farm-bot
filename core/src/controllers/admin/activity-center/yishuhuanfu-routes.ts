@@ -30,4 +30,13 @@ export function mountYishuHuanfuActivityRoutes({ app, ctx, withAccount, mountGet
     // 领取收购提成（cmd 99）。
     app.post('/api/activity-center/yishuhuanfu/commission/claim', withAccount((accountId: string) => ctx.provider.claimYishuHuanfuCommission(accountId)));
     app.post('/api/activity-center/yishuhuanfu/share', withAccount((accountId: string) => ctx.provider.shareYishuHuanfuShop(accountId)));
+    // 好友铺子的分享标识（2026-11-28 起 cmd 92/93 必须回传）：
+    // 服务端没有按 gid 反查的接口，只能靠对方分享的卡片/链接补录，或手填 32 位/UUID。
+    app.post('/api/activity-center/yishuhuanfu/share-key/import', withAccount((accountId: string, req: Request) => (
+        ctx.provider.importYishuHuanfuShareKey(accountId, req.body?.gid, req.body?.text)
+    )));
+    // 从比价池里移除一家（删掉它当天的标识存档）。
+    app.post('/api/activity-center/yishuhuanfu/share-key/forget', withAccount((accountId: string, req: Request) => (
+        ctx.provider.forgetYishuHuanfuShareKey(accountId, req.body?.gid)
+    )));
 }

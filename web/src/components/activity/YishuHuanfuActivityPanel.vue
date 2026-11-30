@@ -80,6 +80,10 @@ const manualQuote = ref<YshfFriendShop | null>(null)
 const manualNote = ref('')
 const queryingQuote = ref(false)
 const exchangeCount = ref('1')
+// 好友铺子的分享标识补录：2026-11-28 起 cmd 92/93 都要回传对方当天那串 UUID。
+const shareKeyGid = ref('')
+const shareKeyText = ref('')
+const importingKey = ref(false)
 const busy = computed(() => !!store.pending || store.loading || store.loadingCatalog || store.loadingRecords || store.loadingFriends)
 const sweetPotatoCount = computed(() => store.sweetPotatoCount)
 const luckCoin = computed(() => store.luckCoinBalance)
@@ -91,7 +95,11 @@ const canExchange = computed(() => !!activity.value?.actions.exchange.enabled &&
 const friendOptions = computed(() => [
   { label: '卖给自己的铺子', value: '' },
   ...store.friendShops
-    .filter((shop: YshfFriendShop) => !shop.own && shop.canSell !== false && Number(shop.quota) > 0)
+    // 缺今日标识的铺子卖不进去（服务端必拒），不放进下拉里免得点完报错。
+    .filter((shop: YshfFriendShop) => !shop.own
+      && shop.shareKeyKnown !== false
+      && shop.canSell !== false
+      && Number(shop.quota) > 0)
     .map((shop: YshfFriendShop) => ({
       label: `${shop.name || `铺子 ${shop.gid}`} · 单价 ${shop.totalPrice}`,
       value: shop.gid,
@@ -141,7 +149,10 @@ async function share() {
 async function sell() {
   if (!canSell.value || busy.value)
     return
-  const count = sellCount.value.trim() === '' ? null : Number(sellCount.value)
+  // v-model 绑在 type=number 的输入框上时值可能是 number，直接 .trim() 会抛
+  // “trim is not a function”，所以先转字符串再判空。
+  const countText = String(sellCount.value ?? '').trim()
+  const count = countText === '' ? null : Number(countText)
   if (count !== null && (!Number.isInteger(count) || count <= 0)) {
     toast.error('出售数量必须是正整数')
     return
@@ -169,6 +180,46 @@ async function exchange(index: number) {
   }
   const ok = await store.operate('exchange', { index, count }, accountId.value)
   toast[ok ? 'success' : 'error'](ok ? '兑换成功' : (store.error || '兑换失败'))
+  // 兑换会消耗本档剩余次数（limit − 已兑），目录是独立命令，必须重新拉一次
+  // 才能把「限购 15/28」改成「限购 12/28」，否则界面一直显示旧额度。
+  if (ok)
+    void store.loadCatalog(accountId.value)
+}
+/** 补录好友铺子的分享标识：接受整条分享链接、卡片文本、32 位十六进制或 UUID。 */
+async function importKey() {
+  const gid = shareKeyGid.value.trim()
+  const raw = String(shareKeyText.value ?? '').trim()
+  if (!/^\d+$/.test(gid)) {
+    toast.error('先填铺子主人的 GID')
+    return
+  }
+  if (!raw) {
+    toast.error('把对方分享的链接或标识贴进来')
+    return
+  }
+  if (importingKey.value)
+    return
+  importingKey.value = true
+  try {
+    const ok = await store.importShareKey(accountId.value, gid, raw)
+    if (ok) {
+      toast.success('分享标识已记录，这家铺子可以比价和出售了')
+      shareKeyGid.value = ''
+      shareKeyText.value = ''
+    }
+    else {
+      toast.error(store.error || '导入分享标识失败')
+    }
+  }
+  finally {
+    importingKey.value = false
+  }
+}
+async function forgetKey(gid: string) {
+  if (!window.confirm(`把 ${gid} 移出比价列表？对方下次分享会自动回来。`))
+    return
+  const ok = await store.forgetShareKey(accountId.value, gid)
+  toast[ok ? 'success' : 'error'](ok ? '已移出比价列表' : (store.error || '移出失败'))
 }
 async function claimCommission() {
   if (busy.value)
@@ -386,8 +437,14 @@ onUnmounted(() => {
               </template>
               {{ activity.daily.seedClaimed ? '今日种子已领' : '领取红薯种子' }}
             </BaseButton>
-            <BaseButton variant="secondary" size="sm" :disabled="activity.daily.shared || !activity.actions.share.enabled" :loading="store.pending === 'share'" @click="share">
-              {{ activity.daily.shared ? '今日已分享' : '分享铺子拿暴击' }}
+            <BaseButton
+              variant="secondary" size="sm"
+              :disabled="!activity.actions.share.enabled"
+              :loading="store.pending === 'share'"
+              @click="share"
+            >
+              {{ !activity.daily.shared ? '分享铺子拿暴击'
+                : (activity.daily.shareKeySaved ? '今日已分享' : '补回分享标识') }}
             </BaseButton>
           </div>
           <div class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-[var(--ui-border)] pt-4">
@@ -417,6 +474,14 @@ onUnmounted(() => {
               重新读取设置
             </BaseButton>
           </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            <template v-if="!activity.daily.shareKeySaved">
+              今天还没有落盘的分享标识：别人点你的分享卡片才能把薯卖进你的铺子，点「分享铺子」补一条即可（当天标识固定，不会重复领奖励）。
+            </template>
+            <template v-else>
+              今天的分享标识已记录，好友卖薯时要用它；对方重新分享一次，旧标识会作废。
+            </template>
+          </p>
         </section>
 
         <section class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
@@ -518,8 +583,8 @@ onUnmounted(() => {
             <div class="text-sm font-medium">
               {{ entry.name || `第 ${entry.index} 档` }}
             </div>
-            <div class="mt-2 text-xs text-gray-500">
-              {{ fmt(entry.price) }} 福气币 · 限 {{ fmt(entry.limit) }} 份
+            <div class="mt-2 text-xs text-[var(--ui-muted)]">
+              {{ fmt(entry.price) }} 福气币 · 限购 {{ fmt(entry.remaining) }}/{{ fmt(entry.limit) }}
             </div>
             <div class="mt-1 flex-1 text-xs" :class="entry.exchangeable ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">
               {{ entry.exchangeable ? '可兑换' : '暂不可兑' }}
@@ -555,9 +620,25 @@ onUnmounted(() => {
               {{ store.friendScanAt ? '重新比价' : '开始比价' }}
             </BaseButton>
           </div>
-          <p v-if="store.notes.friends" class="mt-2 text-xs text-gray-500">
+          <p v-if="store.notes.friends" class="mt-2 text-xs text-[var(--ui-muted)]">
             {{ store.notes.friends }}
           </p>
+          <!-- 2026-11-28 起卖薯必须回传对方当天的分享标识，服务端没有反查接口，
+               面板外的好友只能把对方发来的链接/标识贴进来一次。 -->
+          <div class="mt-4 border-t border-[var(--ui-border)] pt-4">
+            <p class="text-xs text-[var(--ui-muted)]">
+              比价只列「有今日分享标识」的铺子。好友把铺子分享给你后，把他的 GID 和链接贴在这里就能加进来。
+            </p>
+            <div class="grid mt-2 gap-2 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto]">
+              <BaseInput v-model="shareKeyGid" label="铺主 GID" placeholder="例如 1006086548" class="min-w-0" />
+              <BaseInput v-model="shareKeyText" label="分享链接 / 标识" placeholder="粘贴整条链接或 32 位标识 / UUID" class="min-w-0" />
+              <div class="flex items-end">
+                <BaseButton variant="secondary" size="sm" :loading="importingKey" block @click="importKey">
+                  记录标识
+                </BaseButton>
+              </div>
+            </div>
+          </div>
         </div>
         <div v-if="!store.friendShops.length" class="rounded-xl bg-white p-10 text-center text-sm text-gray-500 shadow-sm dark:bg-gray-800">
           还没有好友铺子行情，点「开始比价」查询。
@@ -585,13 +666,27 @@ onUnmounted(() => {
             <div class="mt-3 text-xs" :class="shop.canSell === false ? 'text-red-500' : 'text-gray-500'">
               {{ shop.unlimited ? '还可收 不限' : shop.canSell === false ? '当前不收薯' : `还可收 ${fmt(shop.quota)} / ${fmt(shop.quotaCap)}` }}
             </div>
-            <BaseButton
-              variant="secondary" size="sm" class="mt-3" block
-              :disabled="shop.canSell === false || (!shop.unlimited && num(shop.quota) <= 0)"
-              @click="targetGid = shop.gid; tab = 'shop'"
-            >
-              选它出售
-            </BaseButton>
+            <div class="mt-1 text-xs">
+              <span v-if="shop.own" class="text-[var(--ui-subtle)]">自家铺子不需要分享标识</span>
+              <span v-else-if="shop.shareKeyKnown === false" class="text-amber-600">缺今日分享标识，无法交易</span>
+              <span v-else class="text-[var(--ui-muted)]">
+                标识{{ shop.shareKeySource === 'manual' ? '（手填）' : '（对方分享）' }} · {{ (shop.shareKey || '').slice(0, 8) }}…
+              </span>
+            </div>
+            <div class="mt-auto flex items-center gap-2 pt-3">
+              <div class="flex-1">
+                <BaseButton
+                  variant="secondary" size="sm" block
+                  :disabled="shop.shareKeyKnown === false || shop.canSell === false || (!shop.unlimited && num(shop.quota) <= 0)"
+                  @click="targetGid = shop.gid; tab = 'shop'"
+                >
+                  选它出售
+                </BaseButton>
+              </div>
+              <BaseButton v-if="!shop.own" variant="text" size="sm" @click="forgetKey(shop.gid)">
+                移出
+              </BaseButton>
+            </div>
           </div>
         </div>
       </section>

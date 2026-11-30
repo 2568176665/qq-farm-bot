@@ -32,7 +32,13 @@ export interface YshfCatalogEntry {
   nameKnown: boolean
   price: string
   status: number
+  /** 该档限购总数，对应界面「限购 x/y」的分母。 */
   limit: string
+  /** 该档累计已兑换次数（cmd 97 的 6 号位）。 */
+  exchanged: string
+  /** 剩余可兑 = limit − exchanged，界面上要显示这一项而不是 limit。 */
+  remaining: string
+  /** 兼容旧字段名：等价于 exchanged。 */
   exchangedToday: string
   image: string
   exchangeable: boolean
@@ -52,10 +58,16 @@ export interface YshfFriendShop {
   quotaUsed: string
   canSell: boolean | null
   unlimited: boolean
-  /** 铺子来源：own=本人 / friend=本账号好友 / panel=其它账号好友 / manual=手填 GID。 */
+  /** 铺子来源：own=本人 / share-key=有当天分享标识的账号。 */
   via?: string
-  /** 来源账号名（via=panel 时用于标注其它号好友）。 */
+  /** 来源账号名（历史字段，候选池改由标识决定后一般不再下发）。 */
   panelAccount?: string
+  /** 这家铺子当天的分享标识（卖进去必须回传它）。 */
+  shareKey?: string
+  /** 标识来源：share=账号自己分享落盘 / manual=用户手填。 */
+  shareKeySource?: string
+  /** 是否已有当天标识。false 时只能看价、不能卖。 */
+  shareKeyKnown?: boolean
 }
 
 export interface YshfRecord {
@@ -98,7 +110,14 @@ export interface YshfActivity {
   commission: { pending: string, claimable: boolean, flag: string }
   balanceError: string
   balanceStale: boolean
-  daily: { dateKey: string, seedClaimed: boolean, shared: boolean, sharedToday: boolean }
+  daily: {
+    dateKey: string
+    seedClaimed: boolean
+    shared: boolean
+    sharedToday: boolean
+    /** 今天的分享标识是否已落盘：false 时「分享」仍可点，用来把标识补回来。 */
+    shareKeySaved: boolean
+  }
   actions: {
     claimSeed: YshfAction
     sell: YshfAction
@@ -163,6 +182,15 @@ function normalizeItem(value: unknown): { id: string, name: string, image: strin
   return { id: text(item.id, item.item_id), name: text(item.name), image: text(item.image) }
 }
 function normalizeCatalogEntry(entry: Record<string, any>): YshfCatalogEntry {
+  const limit = text(entry.limit, '0')
+  // 后端 2026-11-28 起把 6 号位解成 exchanged 并直接给出 remaining；
+  // 老缓存没有 remaining 时按 limit − exchanged 兜一次，避免界面显示满额。
+  const exchanged = text(entry.exchanged, entry.exchangedToday, entry.exchanged_today, '0')
+  // 兜底计算不能信任服务端一定是数字串，BigInt('') / BigInt('x') 会直接抛。
+  const toBig = (value: string) => (/^\d+$/.test(value) ? BigInt(value) : 0n)
+  const remaining = text(entry.remaining) || (
+    toBig(limit) > toBig(exchanged) ? (toBig(limit) - toBig(exchanged)).toString() : '0'
+  )
   return {
     index: finiteNumber(entry.index),
     itemId: entry.itemId === null || entry.itemId === undefined ? null : text(entry.itemId),
@@ -170,8 +198,10 @@ function normalizeCatalogEntry(entry: Record<string, any>): YshfCatalogEntry {
     nameKnown: bool(entry.nameKnown, entry.name_known),
     price: text(entry.price),
     status: finiteNumber(entry.status),
-    limit: text(entry.limit),
-    exchangedToday: text(entry.exchangedToday, entry.exchanged_today, '0'),
+    limit,
+    exchanged,
+    remaining,
+    exchangedToday: exchanged,
     image: text(entry.image),
     // 后端没带 exchangeable 时按可兑处理，价格够不够由渲染层再判一次。
     exchangeable: entry.exchangeable === null || entry.exchangeable === undefined
@@ -238,6 +268,7 @@ function normalizeActivity(value: unknown): YshfActivity | null {
       seedClaimed: bool(daily.seedClaimed, daily.seed_claimed),
       shared: bool(daily.shared),
       sharedToday: bool(daily.sharedToday, daily.shared_today, daily.quoteGeneratedToday, daily.quote_generated_today),
+      shareKeySaved: bool(daily.shareKeySaved, daily.share_key_saved),
     },
     actions: {
       claimSeed: normalizeAction(actions, 'claimSeed'),
@@ -504,6 +535,9 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
         canSell: payload.canSell === null || payload.canSell === undefined ? null : bool(payload.canSell, payload.can_sell),
         unlimited: bool(payload.own),
         via: 'manual',
+        // 2026-11-28 起查/卖好友铺子都要带对方当天的分享标识，没标识时后端直接报错。
+        shareKey: text(payload.shareKey, payload.share_key),
+        shareKeyKnown: payload.shareKeyKnown === undefined ? bool(payload.own) : bool(payload.shareKeyKnown, payload.share_key_known),
       }
     }
     catch { return null }
@@ -552,6 +586,13 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
           unlimited: bool(entry.unlimited) || bool(entry.own),
           via: text(entry.via),
           panelAccount: text(entry.panelAccount, entry.panel_account),
+          // 比价只会列「有当天标识、能查能卖」的铺子；这两项用于卡片上标出标识来源，
+          // 以及万一后端降级下发时把「缺标识只能看价」这条说明显示出来。
+          shareKey: text(entry.shareKey, entry.share_key),
+          shareKeySource: text(entry.shareKeySource, entry.share_key_source),
+          shareKeyKnown: entry.shareKeyKnown === undefined
+            ? true
+            : bool(entry.shareKeyKnown, entry.share_key_known),
         }
       })
       friendScanAt.value = finiteNumber(payload.scannedAt ?? payload.scanned_at) || Date.now()
@@ -572,6 +613,75 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
     finally {
       if (gen === generation && friendsAccountId.value === targetId)
         loadingFriends.value = false
+    }
+  }
+
+  /**
+   * 补录好友铺子的分享标识。
+   *
+   * 2026-11-28 起 cmd 92/93 都要回传对方当天的 {gid, share_key}，服务端只认分享卡片
+   * 里那串 UUID，且没有按 gid 反查的接口：面板里的账号自己分享会自动落盘，面板外的
+   * 真人好友只能把对方发的链接/标识贴进来一次（当天有效）。
+   */
+  async function importShareKey(id: string, gid: string, raw: string) {
+    const targetId = String(id || '').trim()
+    const targetGid = String(gid || '').trim()
+    if (!targetId)
+      return false
+    if (!/^\d+$/.test(targetGid)) {
+      error.value = '请填写铺子主人的 GID'
+      return false
+    }
+    if (pending.value)
+      return false
+    pending.value = 'share-key/import'
+    error.value = ''
+    try {
+      const { data } = await api.post(
+        `${ACTIVITY_API}/share-key/import`,
+        { gid: targetGid, text: raw },
+        { headers: headers(targetId) },
+      )
+      if (!data?.ok)
+        throw new Error(text(data?.error, '分享标识没能写入'))
+      // 标识变了 = 可卖铺子清单变了，立刻重扫一次，用户不用自己再点「重新比价」。
+      await scanFriendShops(targetId, true)
+      return true
+    }
+    catch (err: any) {
+      error.value = errorMessage(err, '导入分享标识失败')
+      return false
+    }
+    finally {
+      pending.value = ''
+    }
+  }
+
+  /** 把一家铺子移出比价池（删掉它当天的标识存档，对方下次分享会自动回来）。 */
+  async function forgetShareKey(id: string, gid: string) {
+    const targetId = String(id || '').trim()
+    const targetGid = String(gid || '').trim()
+    if (!targetId || !/^\d+$/.test(targetGid) || pending.value)
+      return false
+    pending.value = 'share-key/forget'
+    error.value = ''
+    try {
+      const { data } = await api.post(
+        `${ACTIVITY_API}/share-key/forget`,
+        { gid: targetGid },
+        { headers: headers(targetId) },
+      )
+      if (!data?.ok)
+        throw new Error(text(data?.error, '移除失败'))
+      await scanFriendShops(targetId, true)
+      return true
+    }
+    catch (err: any) {
+      error.value = errorMessage(err, '移出比价失败')
+      return false
+    }
+    finally {
+      pending.value = ''
     }
   }
 
@@ -628,6 +738,8 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
     loadShop,
     queryShopQuote,
     scanFriendShops,
+    importShareKey,
+    forgetShareKey,
     operate,
     clear,
   }

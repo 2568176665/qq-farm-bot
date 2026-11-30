@@ -356,10 +356,14 @@ function createYishuAutomation(deps: {
         }
 
         if (shareEnabled) {
-            if (snapshot.daily?.shared) {
+            // 已分享但标识没落盘时也要补一次：2026-11-28 起卖薯要回传对方当天的分享标识，
+            // 自己没落盘别人就卖不进我的铺子，自己也拿不到提成。补分享只给标识、不给奖励。
+            const needsKey = snapshot.daily?.shared && !snapshot.daily?.shareKeySaved;
+            if (snapshot.daily?.shared && !needsKey) {
                 skip('share', '今日已经分享过铺子，暴击涨价每日只触发一次');
             }
             else {
+                if (needsKey) skip('share', '今日已分享但标识未落盘，这次只补分享标识');
                 await spacing();
                 try {
                     const shouldRun = canRunDailyAction && (() => canRunDailyAction('yishu_share', true));
@@ -372,7 +376,7 @@ function createYishuAutomation(deps: {
                         const report = result?.shareReported === false
                             ? `（分享上报未生效：${result?.shareReportError || '未知原因'}，暴击加成可能没加上）`
                             : '';
-                        done('share', `分享铺子完成${extra}${report}`);
+                        done('share', `${result?.rewardless ? '补录分享标识完成' : '分享铺子完成'}${extra}${report}`);
                     }
                 }
                 catch (e: any) {

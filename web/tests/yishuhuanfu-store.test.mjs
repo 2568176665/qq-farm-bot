@@ -90,6 +90,22 @@ const catalogEntry = overrides => ({
   ...overrides,
 })
 
+test('importing and removing a share key refreshes the friend shops', async () => {
+  const store = freshStore()
+  assert.equal(await store.importShareKey('1001', 'invalid', 'key'), false)
+  assert.equal(calls.length, 0)
+  assert.equal(await store.importShareKey('1001', '123', 'share link'), true)
+  assert.deepEqual(calls.map(call => [call.method, call.url]), [
+    ['POST', '/api/activity-center/yishuhuanfu/share-key/import'],
+    ['GET', '/api/activity-center/yishuhuanfu/friends'],
+  ])
+  assert.deepEqual(calls[0].body, { gid: '123', text: 'share link' })
+  calls.length = 0
+  assert.equal(await store.forgetShareKey('1001', '123'), true)
+  assert.deepEqual(calls.map(call => call.method), ['POST', 'GET'])
+  assert.equal(calls[0].url, '/api/activity-center/yishuhuanfu/share-key/forget')
+})
+
 test('catalog keeps the server exchangeable flag and defaults missing flag to clickable', () => {
   const store = freshStore()
   catalogPayload = [catalogEntry({ exchangeable: true }), catalogEntry({ index: 6, price: '28000', exchangeable: false })]
