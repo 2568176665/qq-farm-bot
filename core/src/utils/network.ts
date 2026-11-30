@@ -1255,7 +1255,7 @@ function connect(code: string | null, onLoginSuccess?: () => void): void {
     (socket as any).on('open', () => {
         if (!isCurrentConnection(context)) return;
         context.phase = 'login';
-        networkScheduler.setTimeoutTask('login_timeout', 20000, () => {
+        networkScheduler.setTimeoutTask('login_timeout', 30000, () => {
             if (!isCurrentConnection(context) || context.phase !== 'login') return;
             logWarn('登录', '登录响应超时，账号将停止运行...');
             finalizeConnection(context, { source: 'login_timeout', reason: '登录响应超时' });

@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { createRequire } = require('node:module');
 const test = require('node:test');
+const ts = require('typescript');
 const { CONFIG } = require('../dist/config/config');
 const { loadProto, types } = require('../dist/utils/proto');
 const { formatDateKeyInTimeZone } = require('../dist/utils/utils');
@@ -14,6 +15,7 @@ function harness() {
     const realRequire = createRequire(filename);
     const tasks = new Map();
     const requests = [];
+    const timeouts = new Map();
     const sockets = [];
     let mono = 0;
     let wall = 100000;
@@ -29,7 +31,7 @@ function harness() {
         'node:perf_hooks': { performance: { now: () => mono } },
         '../services/scheduler': { createScheduler: () => ({
             setIntervalTask: (key, _ms, fn) => tasks.set(key, fn),
-            setTimeoutTask: (key, _ms, fn) => tasks.set(key, fn),
+            setTimeoutTask: (key, ms, fn) => { timeouts.set(key, ms); tasks.set(key, fn); },
             clear: key => tasks.delete(key), clearAll: () => tasks.clear(),
         }) },
         '../services/ace': { startAceRuntime() {}, stopAceRuntime() {}, getAceDiagnostics: () => ({}) },
@@ -45,13 +47,16 @@ function harness() {
         Buffer, console: { warn() {} }, process, URL, URLSearchParams,
         Date: class extends Date { static now() { return wall; } }, requests,
     };
-    vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}
+    const source = fs.readFileSync(path.resolve(__dirname, '../src/utils/network.ts'), 'utf8');
+    const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+    vm.runInNewContext(`${compiled}
         fetchUserSettings = async () => {};
         sendMsg = async (_context, _service, method, body, options) => {
             requests.push({ method, body });
             await options.callback(null, types[method + 'Reply'].encode({ basic: { gid: 1, level: 1 } }).finish());
         };
         module.exports.login = () => sendLogin(currentConnection);
+        module.exports.setLoginSender = fn => { sendMsg = fn; };
         module.exports.setSender = fn => { sendMsgAsync = fn; };
         module.exports.snapshot = () => getConnectionDiagnostics(currentConnection);
     `, sandbox, { filename });
@@ -60,7 +65,7 @@ function harness() {
         requests.push({ method, body });
         return { body: types.PlayerSceneLoginReply.encode({ global_scene_id: 1, farm_scene_ext_data: Buffer.from([8, 1]) }).finish() };
     });
-    return { api, sockets, requests, tasks, advance: ms => { mono += ms; wall += ms; }, jumpWall: ms => { wall += ms; } };
+    return { api, sockets, requests, tasks, timeouts, advance: ms => { mono += ms; wall += ms; }, jumpWall: ms => { wall += ms; } };
 }
 
 test('each session pins its platform version from handshake through login and heartbeat', async () => {
@@ -134,4 +139,20 @@ test('a failed handshake ends once and never reuses its Code', () => {
     assert.equal(disconnects[0].phase, 'connecting');
     assert.equal(h.api.getWs(), null);
     assert.equal(h.sockets.length, 1);
+});
+
+
+test('login response timeout waits 30 seconds before ending the connection', () => {
+    const h = harness();
+    const disconnects = [];
+    h.api.networkEvents.on('disconnected', event => disconnects.push(event));
+    h.api.setLoginSender(() => new Promise(() => {}));
+    h.api.connect('synthetic-code');
+    h.sockets[0].emit('open');
+    assert.equal(h.timeouts.get('login_timeout'), 30000);
+    assert.equal(h.sockets[0].terminated, undefined);
+    h.tasks.get('login_timeout')();
+    assert.equal(h.sockets[0].terminated, true);
+    assert.equal(disconnects.length, 1);
+    assert.equal(disconnects[0].source, 'login_timeout');
 });
