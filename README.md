@@ -216,6 +216,8 @@ NPM_REGISTRY=https://registry.npmmirror.com/
 
 可从 [Releases](https://github.com/2568176665/qq-farm-bot/releases) 下载对应平台文件，也可以自行构建：
 
+推送到 `master` 后，GitHub Actions 会构建四个平台的二进制文件，并以 `build-<完整提交 SHA>` 为标签创建 GitHub Release。每个提交对应一个独立的 Release；重新运行已发布的提交不会覆盖现有文件。
+
 ```bash
 pnpm install
 pnpm package:release
