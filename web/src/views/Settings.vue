@@ -13,6 +13,8 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
+import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
+import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -2178,6 +2180,8 @@ onBeforeUnmount(() => {
 
         <!-- 系统设置 -->
         <div v-else-if="activeTab === 'system'" class="space-y-4">
+          <GameResourceSyncPanel />
+          <GiftCodeRedeemPanel />
           <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
             系统设置
           </h3>
