@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
+import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
-import RunLogPanel from '@/components/RunLogPanel.vue'
 import LevelForecast from '@/components/LevelForecast.vue'
+import RunLogPanel from '@/components/RunLogPanel.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
+import { useFarmStore } from '@/stores/farm'
 import { useStatusStore } from '@/stores/status'
 
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
 const bagStore = useBagStore()
+const farmStore = useFarmStore()
 const {
   status,
   diamondBalance,
@@ -21,6 +24,7 @@ const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 const isOnline = computed(() => !!currentAccount.value?.running && status.value?.connection?.connected === true)
 const { dashboardItems } = storeToRefs(bagStore)
 const lastBagFetchAt = ref(0)
+const forecastRefreshing = ref(false)
 
 const displayName = computed(() => {
   const account = accountStore.currentAccount
@@ -254,6 +258,48 @@ async function refreshDiamond() {
   await statusStore.fetchDiamond(currentAccountId.value)
 }
 
+const lastForecastPrimeAt = new Map<string, number>()
+
+// 升级预测 levelForecast 由 worker 内存里的「土地快照」计算，该快照只在真正拉取
+// AllLands 协议时生成（/api/lands -> getAllLands -> rememberLandForecast）。
+// 概览页自身不拉土地，所以常驻概览时快照容易过期/为空，预测一直显示「等待预测数据」。
+// 这里主动拉一次土地重建快照；worker 每 3s 的 syncStatus 会重算并推送新的 forecast。
+async function primeForecast(force = false) {
+  const id = String(currentAccountId.value || '')
+  if (!id || !currentAccount.value?.running || !status.value?.connection?.connected)
+    return false
+  const now = Date.now()
+  if (!force && now - (lastForecastPrimeAt.get(id) || 0) < 5000)
+    return false
+  lastForecastPrimeAt.set(id, now)
+  try {
+    return await farmStore.fetchLands(id)
+  }
+  catch {
+    return false
+  }
+}
+
+// 手动刷新：拉土地重建快照后，等 worker 下一轮 syncStatus 把重算结果推到主进程，
+// 再主动取一次状态，保证按钮松开时看到的就是最新值。
+async function refreshForecast() {
+  if (forecastRefreshing.value)
+    return
+  const id = String(currentAccountId.value || '')
+  forecastRefreshing.value = true
+  try {
+    const ok = await primeForecast(true)
+    if (ok && currentAccountId.value === id) {
+      await new Promise(resolve => setTimeout(resolve, 3200))
+      if (currentAccountId.value === id)
+        await statusStore.fetchStatus(id)
+    }
+  }
+  finally {
+    forecastRefreshing.value = false
+  }
+}
+
 async function refresh() {
   if (currentAccountId.value) {
     const acc = currentAccount.value
@@ -265,12 +311,12 @@ async function refresh() {
       await statusStore.fetchStatus(currentAccountId.value)
     }
 
-
     // 仅在账号已运行且连接就绪后拉背包，避免启动阶段触发500
     await refreshBag()
+    // 概览页自身不拉土地，升级预测快照容易为空；进页面/切账号时主动重建一次
+    void primeForecast()
   }
 }
-
 
 watch(currentAccountId, async () => {
   diamondBalance.value = 0
@@ -282,6 +328,7 @@ watch(() => status.value?.connection?.connected, (connected) => {
   if (connected) {
     refreshBag(true)
     refreshDiamond()
+    void primeForecast()
   }
 })
 
@@ -331,6 +378,19 @@ useIntervalFn(updateCountdowns, 1000)
               <span v-if="platformLabel" class="ov-presence__item">{{ platformLabel }}</span>
             </div>
           </div>
+          <NButton
+            circle
+            quaternary
+            :loading="forecastRefreshing"
+            :disabled="!isOnline || forecastRefreshing"
+            title="刷新预测数据"
+            aria-label="刷新预测数据"
+            @click="refreshForecast"
+          >
+            <template #icon>
+              <span class="i-carbon-renew" />
+            </template>
+          </NButton>
         </div>
 
         <div class="ov-exp">
@@ -775,5 +835,4 @@ useIntervalFn(updateCountdowns, 1000)
     font-size: clamp(15px, 4.5vw, 18px);
   }
 }
-
 </style>
