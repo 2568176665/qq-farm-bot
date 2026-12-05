@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+require('tsx/cjs');
 const stats = require('../src/services/stats.ts');
 const mystery = require('../src/services/mystery-shop-auto.ts');
 const proto = require('../src/utils/proto.ts');
