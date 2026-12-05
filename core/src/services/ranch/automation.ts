@@ -611,8 +611,13 @@ async function run(options: { farmDeadline?: () => number; canContinue?: () => b
     }
 }
 
+function deferPatrol(ms: number): void {
+    nextCheckAt = Math.max(nextCheckAt, Date.now() + Math.max(1000, ms));
+}
+
 module.exports = {
     run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteBookReward, noteRanchFacilities,
+    deferPatrol,
     resetSchedule: () => {
         requestMarketCheck();
         nextCheckAt = 0;

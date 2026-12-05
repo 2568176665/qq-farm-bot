@@ -171,14 +171,19 @@ function runRanchRoutine(detached = false): Promise<void> {
     return runExclusiveAutomationTask('ranch_routine', async () => {
         if (!loginReady || generation !== runtimeGeneration) return;
         // 排队期间农场可能已到期，拿到锁后重新判断，避免空切一次牧场。
-        if (farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendRunAt)) return;
+        if (farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendRunAt)) {
+            ranchAutomation.deferPatrol(30_000);
+            return;
+        }
         const deferMs = nextBusinessTickDeferMs('ranch');
         if (deferMs > 0) {
             ranchDeferredUntil = Date.now() + deferMs;
+            ranchAutomation.deferPatrol(deferMs);
             return;
         }
         if (!isGatewayIdleForLowPriority(getGatewayLoad())) {
             ranchDeferredUntil = Date.now() + 1000;
+            ranchAutomation.deferPatrol(1000);
             return;
         }
         const state = ranchAutomation.getRoutineState();
