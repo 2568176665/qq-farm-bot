@@ -30,6 +30,28 @@ function growingLand(id, time, options = {}) {
     };
 }
 
+test('manual land upgrade acts only on the requested eligible land', async () => {
+    const calls = [];
+    const status = { harvestable: [], needWeed: [], needBug: [], needWater: [], needInteractionCleanup: [],
+        dead: [], empty: [], unlockable: [2], upgradable: [1, 3], growing: [] };
+    const { runFarmOperation } = load('../dist/services/farm/scheduler', {
+        '../../models/store': { getAutomation: () => ({}), isAutomationOn: () => false },
+        '../../utils/network': { getUserState: () => ({ gid: 1 }), networkEvents: { emit() {} } },
+        '../../utils/utils': { toNum: Number, log() {}, logWarn() {} },
+        '../stats': { recordOperation() {} },
+        './api': {
+            getAllLands: async () => ({ lands: [{ id: 1 }, { id: 2 }, { id: 3 }] }),
+            upgradeLand: async id => { calls.push(`upgrade:${id}`); return { land: { level: 2 } }; },
+            unlockLand: async id => { calls.push(`unlock:${id}`); },
+        },
+        './land-analysis': { analyzeLands: () => status, getCleanableFarmSocialEventItemIds: () => [] },
+    });
+    await runFarmOperation('upgrade', 1, true);
+    await runFarmOperation('upgrade', 2, true);
+    await assert.rejects(runFarmOperation('upgrade', 4, true), /当前不可解锁或升级/);
+    assert.deepEqual(calls, ['upgrade:1', 'unlock:2']);
+});
+
 test('new accounts default to no fertilizer and existing strategies round-trip unchanged', () => {
     const accountId = '__farm_ripening_test__';
     try {
