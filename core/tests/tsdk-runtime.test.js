@@ -23,7 +23,7 @@ const {
     resolveTsdkHostProfile,
 } = require('../dist/utils/tsdk-runtime');
 
-const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from('001292e53ecbc23771eaf71cbff7d33b4a593f8a80a7d22616fa6be3aee3c02ddff16b7eb55f1f5b4e95a019e1f8f7a680e12cd36dead90e0a4654a6b79dc9de70482e42c6075676f96d8c1ad8fe301210574e5f45306335206a2bf54ab2118286abcd', 'hex');
+const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from('001292e53ecbc23771eaf71cbff7d33b4a593f8a80a7d22616fa6be3aee3c02ddff16b7efe721e1b88079ed4b65ef2d3de84587cc2f7e8c3ecc74e36d1844fb64cfa4782eb73bddd40cfbde316ecf0c48beb66313a0ef6a7d113544d1590ebcd86abcd', 'hex');
 
 test('TSDK selects the mini-program host profile by account platform', () => {
     assert.deepEqual(resolveTsdkHostProfile('qq'), {
@@ -55,7 +55,7 @@ test('bundled TSDK matches the audited official QQ build', () => {
     const wasmPath = path.join(__dirname, '..', 'src', 'utils', 'tsdk.wasm');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(wasmPath)).digest('hex');
 
-    assert.equal(TSDK_VERSION, 'v3.9.0.1796042371');
+    assert.equal(TSDK_VERSION, 'v3.9.0.1796373278');
     assert.equal(hash, TSDK_SHA256);
 });
 
@@ -97,8 +97,8 @@ test('QQ host inputs reproduce the synthetic credential regression vector', asyn
 });
 
 test('WeChat normalizes the configured platform and matches the synthetic host regression vector', async () => {
-    // Deterministic synthetic vector for WeChat package 89 (v3.9.0.1796041765), not a live session.
-    const expected = Buffer.from('8949fd272935978066465dde4b2bd8e846cf87227514c28a738243d822a541349169308ea86b4c3a34b1c0cece080e85a5c3b6dce983357299e948d9c982620df2c4168d5172a0e2576cb3e2152d963d7b7e3b9a0e05d0c9f4a49059f19c4f7d1d8ede3de7992a743dc822abf9f874990b26a5996a9b02', 'hex');
+    // Deterministic synthetic vector for WeChat package 89 (v3.9.0.1796372452), not a live session.
+    const expected = Buffer.from('8949fd272935978066465dde4b2bd8e846cf87227514c28a738243d822a541349169308ee72b4c7a9b165c4e5c3fb386326d0309906352dadce6954794ef1d4b6412671430d08b582c896e3cfbd8f1c92922528612b87b2d78e3f4ee25bc3bf129a004abc436f4fe6b3b7c3b655cbb75078bd9b16a9b02', 'hex');
     const { CONFIG } = require('../dist/config/config');
     const originalOs = CONFIG.os;
     const originalDevice = CONFIG.deviceInfo;
@@ -131,7 +131,7 @@ test('WeChat normalizes the configured platform and matches the synthetic host r
 
 test('WeChat loads its audited WASM and reports unsupported host calls without user data', async () => {
     const build = TSDK_BUILDS.wx;
-    assert.equal(build.version, 'v3.9.0.1796041765');
+    assert.equal(build.version, 'v3.9.0.1796372452');
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../src/utils', build.file))).digest('hex'), build.sha256);
     const originalGet = https.get;
     const originalRequest = https.request;

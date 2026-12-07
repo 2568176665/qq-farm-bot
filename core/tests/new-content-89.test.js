@@ -117,12 +117,12 @@ test('新物品图标按已有贴图降级，缺口显式可见', () => {
     assert.equal(frame.rarity, 3);
 });
 
-test('TSDK 升级到 89 版：两端各自独立构建，常量与二进制一致', () => {
+test('TSDK 升级后：两端各自独立构建，常量与二进制一致', () => {
     const runtimeSource = fs.readFileSync(path.join(ROOT, 'core/src/utils/tsdk-runtime.ts'), 'utf8');
-    assert.match(runtimeSource, /'v3\.9\.0\.1796042371'/);
-    assert.equal(TSDK_VERSION, 'v3.9.0.1796042371');
+    assert.match(runtimeSource, /'v3\.9\.0\.1796373278'/);
+    assert.equal(TSDK_VERSION, 'v3.9.0.1796373278');
     assert.equal(TSDK_BUILDS.qq.sha256, TSDK_SHA256);
-    assert.equal(TSDK_BUILDS.wx.version, 'v3.9.0.1796041765');
+    assert.equal(TSDK_BUILDS.wx.version, 'v3.9.0.1796372452');
     assert.notEqual(TSDK_BUILDS.qq.file, TSDK_BUILDS.wx.file);
     assert.notEqual(TSDK_BUILDS.qq.sha256, TSDK_BUILDS.wx.sha256);
 
@@ -131,6 +131,6 @@ test('TSDK 升级到 89 版：两端各自独立构建，常量与二进制一�
     assert.equal(sha256(`core/src/utils/${TSDK_BUILDS.wx.file}`), TSDK_BUILDS.wx.sha256);
 
     // 版本化副本用于单独回退：QQ 与微信各留一份，内容与主文件相同。
-    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1796042371.wasm'), TSDK_BUILDS.qq.sha256);
-    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1796041765.wasm'), TSDK_BUILDS.wx.sha256);
+    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1796373278.wasm'), TSDK_BUILDS.qq.sha256);
+    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1796372452.wasm'), TSDK_BUILDS.wx.sha256);
 });
