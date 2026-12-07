@@ -45,6 +45,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   fertilizer_land_types: FertilizerLandType[];
   fertilizer_smart_seconds: number;
   skip_own_weed_bug: boolean;
+  /**
+   * 巡田自动务农时跳过清理农场里已放置的互动道具（烟花桶 / 小兔子 / 发疯大葱）。
+   * 关掉后一键务农会连带清掉，道具留不到农场主手动点燃；但同种道具同时在场上限为 1，
+   * 不清理就无法继续放置。手动「一键务农」不受该开关影响。
+   */
+  skip_auto_social_cleanup: boolean;
   show_manual_fertilizer: boolean;
   // 以薯换福：领种子 / 分享 / 自动按好友收购价卖薯，数值项控制比价频率与分摊风险。
   yishu_claim_seed: boolean;

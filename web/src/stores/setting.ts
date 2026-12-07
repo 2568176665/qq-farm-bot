@@ -77,6 +77,8 @@ export interface AutomationConfig {
   mystery_shop_arrival_notify?: boolean
   mystery_shop_purchase_notify?: boolean
   skip_own_weed_bug?: boolean
+  /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
+  skip_auto_social_cleanup?: boolean
   show_manual_fertilizer?: boolean
 }
 

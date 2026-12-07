@@ -14,6 +14,7 @@ import { computed, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import CloseFriendPanel from '@/components/friends/CloseFriendPanel.vue'
 import LandCard from '@/components/LandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -140,6 +141,7 @@ function openGidListModal() {
 
 const TABS = [
   { key: 'friends', label: '好友列表', icon: 'i-carbon-user-multiple' },
+  { key: 'close-friend', label: '密友', icon: 'i-carbon-friendship' },
   { key: 'blacklist', label: '好友黑名单', icon: 'i-carbon-rule-cancelled' },
   { key: 'visitors', label: '最近访客', icon: 'i-carbon-recently-viewed' },
 ] as const
@@ -925,6 +927,7 @@ async function handleBatchAddKnownFriendGids() {
     <div class="page-toolbar panel-sticky panel-sticky--page">
       <span class="text-sm text-gray-500">
         <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}/{{ friends.length }} 名好友</template>
+        <template v-else-if="activeTab === 'close-friend'">密友关系与互助记录</template>
         <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
@@ -959,7 +962,11 @@ async function handleBatchAddKnownFriendGids() {
     <EmptyState v-else-if="!currentAccountRunning" title="账号未运行" description="启动账号后读取好友列表" icon="i-carbon-connection-signal-off" />
 
     <template v-else>
-      <div v-if="activeTab === 'friends'" class="space-y-4">
+      <div v-if="activeTab === 'close-friend'" class="space-y-4">
+        <CloseFriendPanel />
+      </div>
+
+      <div v-else-if="activeTab === 'friends'" class="space-y-4">
         <form v-if="currentAccountId && isQqAccount" class="mb-4 border farm-card border-amber-200 rounded-2xl bg-white p-4 shadow-md dark:border-amber-700/50 dark:bg-gray-800" @submit.prevent="handleSaveKnownFriendSettings">
           <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>

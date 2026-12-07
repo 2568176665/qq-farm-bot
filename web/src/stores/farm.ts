@@ -308,6 +308,69 @@ export const useFarmStore = defineStore('farm', () => {
     }
   }
 
+  /**
+   * 自己农场放置农场级道具（烟花桶 / 小兔子 / 发疯大葱），不需要选地块。
+   *
+   * 服务端对「同种道具同时存在数量」有上限（抓包 code=1033011），撞上限时：
+   * - cleanExisting=true：放置前先清掉农场里已放置的道具；
+   * - 否则后端会清理一次并自动重试，仍失败就把 limitReached 与文案交回页面。
+   */
+  async function useSelfFarmItem(accountId: string, itemId: string, options: { cleanExisting?: boolean } = {}) {
+    if (!accountId || !itemId || interactionUsePending.value)
+      return null
+    interactionUsePending.value = true
+    interactionUseError.value = ''
+    try {
+      const res = await api.post('/api/farm/interaction-items/use-farm', {
+        itemId,
+        cleanExisting: options.cleanExisting === true,
+      }, {
+        headers: { 'x-account-id': accountId },
+        skipErrorToast: true,
+      } as any)
+      if (!res.data?.ok) {
+        interactionUseError.value = getApiErrorMessage(res.data, '放置互动道具失败')
+        return null
+      }
+      const result = res.data.data as FriendInteractionBatchDto
+      if (result && typeof result.message === 'string')
+        result.message = normalizeApiErrorMessage(result.message)
+      for (const item of result?.results || []) {
+        if (item && typeof item.message === 'string')
+          item.message = normalizeApiErrorMessage(item.message)
+      }
+      if (Array.isArray(result?.items))
+        interactionItems.value = result.items
+      return result
+    }
+    catch (cause: any) {
+      interactionUseError.value = getApiErrorMessage(cause, '放置互动道具失败')
+      return null
+    }
+    finally {
+      interactionUsePending.value = false
+    }
+  }
+
+  /**
+   * 清理自己农场里已放置的农场级互动道具（点燃烟花 / 点掉兔子）。
+   * itemId 传 0 表示清理全部可清道具；指定 itemId 只清同种。
+   */
+  async function cleanOwnFarmItems(accountId: string, itemId: string | number = 0) {
+    if (!accountId)
+      return null
+    const res = await api.post('/api/farm/interaction-items/clean-farm', { itemId }, {
+      headers: { 'x-account-id': accountId },
+      skipErrorToast: true,
+    } as any)
+    if (!res.data?.ok)
+      throw new Error(getApiErrorMessage(res.data, '清理互动道具失败'))
+    const result = res.data.data
+    if (result && typeof result.message === 'string')
+      result.message = normalizeApiErrorMessage(result.message)
+    return result
+  }
+
   async function fetchSeeds(accountId: string) {
     if (!accountId)
       return
@@ -429,6 +492,8 @@ export const useFarmStore = defineStore('farm', () => {
     operate,
     fetchInteractionItems,
     useInteractionItemBatch,
+    useSelfFarmItem,
+    cleanOwnFarmItems,
     getInteractionUsedLandIds,
     resetInteractionState,
     fertilizeLand,

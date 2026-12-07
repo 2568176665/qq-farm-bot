@@ -1009,6 +1009,44 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'useSelfInteractionItemBatch':
                     result = await require('../services/friend-interaction-items').useSelfInteractionItemBatch(args[0], args[1], args[2] === true);
                     break;
+                // 农场级放置道具：无需选地块，直接放到自己农场；撞同时存在上限时可先清理或自动重试。
+                case 'useSelfFarmPlacementItem':
+                    result = await require('../services/friend-interaction-items').useSelfFarmPlacementItem(args[0], args[1] === true, args[2] || {});
+                    break;
+                case 'cleanOwnFarmPlacementItems':
+                    result = await require('../services/friend-interaction-items').cleanOwnFarmPlacementItems(args[0]);
+                    break;
+                // 密友（CloseFriendService）：读走 30s 缓存概览，写各自串行。
+                case 'getCloseFriendOverview':
+                    result = await require('../services/close-friend').getCloseFriendOverview({ force: args[0] === true });
+                    break;
+                case 'applyCloseFriend':
+                    result = await require('../services/close-friend').applyCloseFriend(args[0], args[1]);
+                    break;
+                case 'acceptCloseFriend':
+                    result = await require('../services/close-friend').acceptCloseFriend(args[0]);
+                    break;
+                case 'rejectCloseFriend':
+                    result = await require('../services/close-friend').rejectCloseFriend(args[0]);
+                    break;
+                case 'dissolveCloseFriend':
+                    result = await require('../services/close-friend').dissolveCloseFriend(args[0]);
+                    break;
+                case 'setCloseFriendRemark':
+                    result = await require('../services/close-friend').setCloseFriendRemark(args[0], args[1]);
+                    break;
+                case 'claimCloseFriendReward':
+                    result = await require('../services/close-friend').claimCloseFriendReward(args[0], args[1]);
+                    break;
+                case 'markCloseFriendInteractionsViewed':
+                    result = await require('../services/close-friend').markInteractionsViewed(args[0]);
+                    break;
+                case 'markCloseFriendApplicationsViewed':
+                    result = await require('../services/close-friend').markApplicationsViewed(args[0]);
+                    break;
+                case 'getCloseFriendOptions':
+                    result = require('../config/closeFriendOptions').getCloseFriendOptions();
+                    break;
                 case 'doFriendOp':
                     result = await doFriendOperation(args[0], args[1], args[2] === true);
                     break;

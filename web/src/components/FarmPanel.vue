@@ -84,6 +84,18 @@ const selectedInteractionItemId = ref<string>()
 const lastInteractionResults = ref<Record<string, FriendInteractionResultDto[]>>({})
 const interactionConfirmVisible = ref(false)
 const interactionConfirmMessage = ref('')
+/** 放置前是否先清掉农场里已有的同类互动道具（服务端同种道具同时在场上限 1）。 */
+const cleanExisting = ref(false)
+const cleanFarmConfirmVisible = ref(false)
+const cleanFarmPending = ref(false)
+/** 自己农场里已放置、农场主可以点燃/清理的农场级道具（烟花桶、小兔子等）。 */
+const placedFarmItems = computed(() => (
+  (Array.isArray(socialEvents.value) ? socialEvents.value : []).filter((event: any) => event?.cleanable)
+))
+const placedFarmItemNames = computed(() => placedFarmItems.value
+  .map((event: any) => String(event?.itemName || event?.itemId || '').trim())
+  .filter(Boolean)
+  .join('、'))
 
 // ---- 选择土地：勾选后批量施肥、务农或使用道具 ----
 const selecting = ref(!!route.query.interactionItem)
@@ -228,6 +240,9 @@ function canSelectLand(land: any) {
   if (batchAction.value === 'farming')
     return isLandFarmingCandidate(root)
   const item = selectedInteractionItem.value
+  // 农场级道具（烟花桶 / 小兔子 / 发疯大葱）不绑定地块，直接放到农场。
+  if (item?.targetKind === 'farm')
+    return false
   return !!item && item.count > 0 && !interactionItemTargetReason(item.itemId, root)
     && !hasConfirmedInteractionEffect(root, item.itemId) && !usedInteractionIdSet(item.itemId).has(String(root.id))
 }
@@ -310,8 +325,21 @@ const itemTargets = computed(() => {
 
 const availableSelectionCount = computed(() => lands.value.filter(land => !land.occupiedByMaster && canSelectLand(land)).length)
 const selectedPlotCount = computed(() => lands.value.filter(isLandSelected).length)
-const activeTargets = computed(() => ({ normal: normalTargets.value, organic: organicTargets.value, farming: farmingTargets.value, item: itemTargets.value })[batchAction.value])
-const applyLabel = computed(() => ({ normal: '施用普通化肥', organic: '施用有机化肥', farming: '开始务农', item: '使用道具' })[batchAction.value])
+/** 农场级道具不需要选地块，只要背包还有库存就可提交。 */
+const farmPlacementReady = computed(() => {
+  const item = selectedInteractionItem.value
+  return !!item && item.targetKind === 'farm' && item.count > 0
+})
+const activeTargets = computed(() => {
+  if (batchAction.value === 'item')
+    return farmPlacementReady.value ? [selectedInteractionItem.value] : itemTargets.value
+  return ({ normal: normalTargets.value, organic: organicTargets.value, farming: farmingTargets.value })[batchAction.value]
+})
+const applyLabel = computed(() => {
+  if (batchAction.value !== 'item')
+    return ({ normal: '施用普通化肥', organic: '施用有机化肥', farming: '开始务农' })[batchAction.value]
+  return farmPlacementReady.value ? '放置到我的农场' : '使用道具'
+})
 
 watch([lands, batchAction, selectedInteractionItem, selectionBusy, showManualFertilizerButtons], () => {
   if (selectionBusy.value)
@@ -487,7 +515,21 @@ async function farmSelected() {
 
 function requestUseInteractionItem() {
   const item = selectedInteractionItem.value
-  if (!currentAccountId.value || !item || selectedInteractionIds().length === 0)
+  if (!currentAccountId.value || !item)
+    return
+  if (item.targetKind === 'farm') {
+    const existing = placedFarmItems.value.length
+    const existingWarning = existing > 0
+      ? `农场里已放置 ${existing} 个互动道具，同种道具同时在场上限 1 个；`
+      : ''
+    const cleanNote = cleanExisting.value
+      ? '放置前会先清理同类道具（点燃烟花还会回经验）。'
+      : '撞上限时后端会尝试清理一次并重试。'
+    interactionConfirmMessage.value = `${existingWarning}将在自己农场放置“${item.name}”。${cleanNote}是否继续？`
+    interactionConfirmVisible.value = true
+    return
+  }
+  if (selectedInteractionIds().length === 0)
     return
   const count = selectedInteractionIds().length
   const saleConditionWarning = item.saleConditionSatisfiedCount > 0
@@ -503,6 +545,30 @@ async function executeUseInteractionItem() {
   interactionConfirmVisible.value = false
   if (!accountId || !item)
     return
+
+  if (item.targetKind === 'farm') {
+    const result = await farmStore.useSelfFarmItem(accountId, item.itemId, {
+      cleanExisting: cleanExisting.value,
+    })
+    if (!result) {
+      toast.error(interactionUseError.value || `${item.name}放置失败`)
+      return
+    }
+    lastInteractionResults.value = {
+      ...lastInteractionResults.value,
+      [interactionSelectionKey(item.itemId)]: result.results || [],
+    }
+    // 业务失败也可能返回 HTTP 200（successCount=0 + limitReached），不能一律当成功提示。
+    if (Number(result.successCount) > 0)
+      toast.success(result.message || `已在我的农场放置${item.name}`)
+    else
+      toast.warning(result.message || `未能放置${item.name}`)
+    if (cleanExisting.value)
+      cleanExisting.value = false
+    void farmStore.fetchLands(accountId)
+    return
+  }
+
   const landIds = selectedInteractionIds()
   if (landIds.length === 0)
     return
@@ -526,6 +592,30 @@ async function executeUseInteractionItem() {
     toast.warning(result.message || `成功 ${successCount} 块，跳过 ${failureCount} 块`)
   else
     toast.warning(result.message || `所选地块当前均不可使用${item.name}`)
+}
+
+async function executeCleanFarm(itemId = 0) {
+  const accountId = currentAccountId.value
+  if (!accountId || cleanFarmPending.value)
+    return
+  cleanFarmPending.value = true
+  try {
+    const result = await farmStore.cleanOwnFarmItems(accountId, itemId)
+    const cleaned = Number(result?.cleanedCount) || 0
+    if (cleaned > 0)
+      toast.success(result?.message || `已清理 ${cleaned} 种互动道具`)
+    else
+      toast.warning(result?.message || '自己农场当前没有已放置的互动道具')
+    lastInteractionResults.value = {}
+    await farmStore.fetchLands(accountId)
+  }
+  catch (cause: any) {
+    toast.error(cause?.response?.data?.error || cause?.message || '清理互动道具失败')
+  }
+  finally {
+    cleanFarmPending.value = false
+    cleanFarmConfirmVisible.value = false
+  }
 }
 
 async function refreshFarmData() {
@@ -787,12 +877,35 @@ onUnmounted(() => {
               <p v-if="selectedInteractionItem && selectedInteractionItem.saleConditionSatisfiedCount > 0" class="farm-item-error">
                 部分道具可能已过活动或有效期，使用时可能失败。
               </p>
+              <template v-if="selectedInteractionItem?.targetKind === 'farm'">
+                <!-- 农场级道具：服务端对「同种道具同时在场上限」有约束，撞上限必须由农场主先点燃/清理。 -->
+                <div v-if="placedFarmItems.length > 0" class="farm-item-note">
+                  <span>
+                    农场已有 {{ placedFarmItems.length }} 个互动道具（{{ placedFarmItemNames }}），同种道具同时在场上限 1 个。
+                  </span>
+                  <button type="button" :disabled="cleanFarmPending" @click="cleanFarmConfirmVisible = true">去清理</button>
+                </div>
+                <label v-if="placedFarmItems.length > 0" class="farm-item-check">
+                  <input v-model="cleanExisting" type="checkbox">
+                  放置前先清掉同类道具（点燃烟花还会回经验）
+                </label>
+              </template>
               <details v-if="interactionFailures().length" class="farm-item-error">
-                <summary>{{ interactionFailures().length }} 块土地未成功使用</summary>
-                <p v-for="result in interactionFailures()" :key="result.landId">
-                  #{{ result.landId }}：{{ result.message }}
+                <summary>{{ interactionFailures().length }} 项未成功使用</summary>
+                <p v-for="(result, index) in interactionFailures()" :key="`${result.landId || index}:${result.message}`">
+                  <template v-if="result.landId">#{{ result.landId }}：</template>{{ result.message }}
                 </p>
               </details>
+            </div>
+            <!-- 已放置的农场级道具：常驻入口，农场刚刷新或刚清完时也能点，不依赖库存里是否有同类道具。 -->
+            <div class="farm-placement-clean">
+              <span>
+                <template v-if="placedFarmItems.length > 0">农场里已放置 {{ placedFarmItems.length }} 个互动道具（{{ placedFarmItemNames }}）</template>
+                <template v-else>农场里暂无已放置的互动道具</template>
+              </span>
+              <button type="button" :disabled="cleanFarmPending" @click="cleanFarmConfirmVisible = true">
+                {{ placedFarmItems.length > 0 ? `清理互动道具（${placedFarmItems.length}）` : '检查并清理' }}
+              </button>
             </div>
           </div>
 
@@ -848,11 +961,23 @@ onUnmounted(() => {
 
     <ConfirmModal
       :show="interactionConfirmVisible"
-      title="确认使用互动道具"
+      :title="selectedInteractionItem?.targetKind === 'farm' ? '确认放置互动道具' : '确认使用互动道具'"
       :message="interactionConfirmMessage"
       :loading="interactionUsePending"
       @confirm="executeUseInteractionItem"
       @cancel="interactionConfirmVisible = false"
+    />
+
+    <ConfirmModal
+      :show="cleanFarmConfirmVisible"
+      title="清理农场互动道具"
+      :message="placedFarmItems.length > 0
+        ? `确认点燃/清理农场里已放置的 ${placedFarmItems.length} 个互动道具（${placedFarmItemNames}）？清理后同种道具可以再次放置，点燃烟花还会获得经验。`
+        : '农场里暂未检测到已放置的互动道具，仍可执行一次检查，服务端会返回最新状态。'"
+      confirm-text="清理"
+      :loading="cleanFarmPending"
+      @confirm="executeCleanFarm(0)"
+      @cancel="cleanFarmConfirmVisible = false"
     />
   </div>
 </template>
@@ -946,6 +1071,70 @@ onUnmounted(() => {
 .farm-item-error button {
   margin-left: 8px;
   color: var(--ui-primary);
+}
+
+.farm-item-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  background: var(--ui-warning-soft);
+  padding: 6px 10px;
+  color: var(--ui-warning);
+}
+
+.farm-item-note button {
+  flex: none;
+  color: var(--ui-primary);
+  font-size: 12px;
+}
+
+.farm-item-note button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.farm-item-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.farm-item-check input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--ui-primary);
+}
+
+.farm-placement-clean {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  border-top: 1px solid var(--ui-border);
+  padding-top: 10px;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.farm-placement-clean button {
+  flex: none;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  padding: 3px 10px;
+  color: var(--ui-ink);
+  font-size: 12px;
+}
+
+.farm-placement-clean button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 
 .farm-selectbar {

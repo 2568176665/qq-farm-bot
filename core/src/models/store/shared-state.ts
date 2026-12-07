@@ -81,6 +81,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_land_types: [...DEFAULT_FERTILIZER_LAND_TYPES],
         fertilizer_smart_seconds: 300,
         skip_own_weed_bug: true,
+        // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
+        skip_auto_social_cleanup: false,
         show_manual_fertilizer: true,
         // 以薯换福按本项目保守默认：会改状态的自动动作全部关闭，由用户主动开启。
         yishu_claim_seed: false,

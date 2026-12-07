@@ -61,6 +61,7 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'miscpb.proto'),
         getResourcePath('proto', 'achievepb.proto'),
         getResourcePath('proto', 'giftcode.proto'),
+        getResourcePath('proto', 'closefriendpb.proto'),
     ], { keepCase: true });
 
     // 网关
@@ -253,6 +254,7 @@ async function loadProto(): Promise<void> {
 
     // 服务器推送通知
     types.LandsNotify = root.lookupType('gamepb.plantpb.LandsNotify');
+    types.FarmSocialEvent = root.lookupType('gamepb.plantpb.FarmSocialEvent');
     types.FarmSocialEventsNotify = root.lookupType('gamepb.plantpb.FarmSocialEventsNotify');
     types.BasicNotify = root.lookupType('gamepb.userpb.BasicNotify');
     types.KickoutNotify = root.lookupType('gatepb.KickoutNotify');
@@ -426,6 +428,42 @@ async function loadProto(): Promise<void> {
     types.CoreItem = root.lookupType('corepb.Item');
     types.RedeemGiftCodeRequest = root.lookupType('gamepb.giftcode.RedeemGiftCodeRequest');
     types.RedeemGiftCodeReply = root.lookupType('gamepb.giftcode.RedeemGiftCodeReply');
+
+    // 密友（CloseFriendService）。字段语义来自 2026-12-05 抓包，详见 proto 注释。
+    for (const name of [
+        'CheckIntimacyWeeklyLimitRequest',
+        'CheckIntimacyWeeklyLimitReply',
+        'GetCloseFriendsRequest',
+        'GetCloseFriendsReply',
+        'GetCloseFriendApplicationsRequest',
+        'GetCloseFriendApplicationsReply',
+        'GetCloseFriendCandidatesRequest',
+        'GetCloseFriendCandidatesReply',
+        'GetCloseFriendInteractionsRequest',
+        'GetCloseFriendInteractionsReply',
+        'ApplyCloseFriendRequest',
+        'ApplyCloseFriendReply',
+        'AcceptCloseFriendRequest',
+        'AcceptCloseFriendReply',
+        'RejectCloseFriendRequest',
+        'RejectCloseFriendReply',
+        'DissolveCloseFriendRequest',
+        'DissolveCloseFriendReply',
+        'SetCloseFriendRemarkRequest',
+        'SetCloseFriendRemarkReply',
+        'ClaimCloseFriendRewardRequest',
+        'ClaimCloseFriendRewardReply',
+        'MarkCloseFriendApplicationsViewedRequest',
+        'MarkCloseFriendApplicationsViewedReply',
+        'MarkCloseFriendCandidatesViewedRequest',
+        'MarkCloseFriendCandidatesViewedReply',
+        'MarkCloseFriendInteractionsViewedRequest',
+        'MarkCloseFriendInteractionsViewedReply',
+        // 亲密度变更推送：{uid, intimacy_gained, weekly_gained, item_id, item_count, weekly_remaining}
+        'CloseFriendIntimacyChangeNotify',
+    ]) {
+        types[name] = root.lookupType(`gamepb.closefriendpb.${name}`);
+    }
 
     // 分享（补充）
     types.GetInviteAwardRequest = root.lookupType('gamepb.sharepb.GetInviteAwardRequest');
