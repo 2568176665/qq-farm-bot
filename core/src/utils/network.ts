@@ -16,6 +16,9 @@ const cryptoWasm = require('./crypto-wasm');
 const { GatewayTokenProvider } = require('./gateway-token');
 const { MAX_HEARTBEAT_MISSES, shouldTerminateForHeartbeat } = require('./keepalive-policy');
 const { countBlockingQueuedRequests, shouldLogRequestPressure } = require('./request-pressure');
+const { TRAFFIC_STATS_LOG_INTERVAL_MS, createTrafficMeter } = require('./traffic-meter');
+const { createStallProbe } = require('./stall-probe');
+const { readSocketQueues } = require('./tcp-queue');
 const {
     LOW_PRIORITY_IDLE_POLL_MS,
     LOW_PRIORITY_IDLE_WAIT_MAX_MS,
@@ -150,6 +153,10 @@ const gatewayTokens = new GatewayTokenProvider();
 let lastHeartbeatMono = performance.now();
 let lastInboundMono = performance.now();
 let heartbeatMissCount = 0;
+// 出站请求 / 入站帧的按秒记账，只用于日志取证，不参与任何调度判定。
+const trafficMeter = createTrafficMeter();
+// 定时器停顿探针：判定「墙钟/单调钟/事件循环/CPU 限流」谁出了问题，同样只用于取证。
+const stallProbe = createStallProbe({ intervalMs: TRAFFIC_STATS_LOG_INTERVAL_MS });
 
 function settleQueuedRequest(request: QueuedRequest, error?: Error, value?: { body: Buffer; meta: any }): void {
     if (request.settled) return;
@@ -273,6 +280,7 @@ function drainRequestQueue(): void {
         } : undefined;
         sendMsg(request.context, request.serviceName, request.methodName, request.bodyBytes, pending, request).then((sent) => {
             if (sent) {
+                trafficMeter.recordOutbound(request.requestClass, request.methodName);
                 if (!request.expectReply) {
                     settleQueuedRequest(request, undefined, { body: Buffer.alloc(0), meta: {} });
                     drainRequestQueue();
@@ -589,6 +597,10 @@ function handleMessage(data: Buffer): void {
         }
 
         const msgType = meta.message_type;
+
+        // 入站计数：分清「服务端在回包」和「服务端只在推东西」，用于判断链路是慢还是死。
+        if (msgType === 3) trafficMeter.recordInbound('push');
+        else if (msgType === 2) trafficMeter.recordInbound('response');
 
         // Notify
         if (msgType === 3) {
@@ -1091,6 +1103,26 @@ function startHeartbeat(context: ConnectionContext): void {
     lastHeartbeatMono = performance.now();
     lastInboundMono = performance.now();
     heartbeatMissCount = 0;
+    trafficMeter.reset();
+    stallProbe.reset();
+
+    // 一分钟一条流量快照：只在真的有过请求时打，空闲连接不产生日志。
+    // 带 gid 是因为多个账号进程的日志写进同一个 combined.log，否则没法按账号统计。
+    networkScheduler.setIntervalTask('traffic_stats', TRAFFIC_STATS_LOG_INTERVAL_MS, () => {
+        // 停顿探测放在最前面：连接掉到非 online、或者这一分钟没流量而提前返回时，
+        // 恰恰是最需要知道进程有没有被卡住的时刻。
+        const stall = stallProbe.tick();
+        if (stall) {
+            logWarn('系统', `Gateway 停顿: ${stallProbe.format(stall)}, 在途=${pendingCallbacks.size}, 排队=${requestQueue.length}`, {
+                gid: userState.gid,
+            });
+        }
+        if (!isCurrentConnection(context) || context.phase !== 'online') return;
+        const stats = trafficMeter.snapshot(TRAFFIC_STATS_LOG_INTERVAL_MS);
+        if (stats.outbound + stats.responseIn + stats.pushIn === 0) return;
+        log('系统', `Gateway 流量: ${trafficMeter.formatWindow(TRAFFIC_STATS_LOG_INTERVAL_MS)}, `
+            + `在途=${pendingCallbacks.size}, 排队=${requestQueue.length}, ${formatTcpSnapshot(context.socket)}`, { gid: userState.gid });
+    }, { preventOverlap: true });
 
     networkScheduler.setIntervalTask('heartbeat_interval', CONFIG.heartbeatInterval, async () => {
         if (!isCurrentConnection(context) || context.phase !== 'online' || !userState.gid) return;
@@ -1106,9 +1138,16 @@ function startHeartbeat(context: ConnectionContext): void {
             );
             if (!isCurrentConnection(context)) return;
             heartbeat.replies += 1;
+            const recoveredMisses = heartbeatMissCount;
+            const heartbeatOutageMs = Math.max(0, performance.now() - lastHeartbeatMono);
             networkEvents.emit('sessionTelemetry');
             lastHeartbeatMono = performance.now();
             heartbeatMissCount = 0;
+            if (recoveredMisses > 0) {
+                logWarn('心跳', `心跳恢复: 连续 ${recoveredMisses}/${MAX_HEARTBEAT_MISSES} 次未响应后重新收到回包，`
+                    + `静默 ${Math.round(heartbeatOutageMs / 1000)}s, 近60s ${trafficMeter.formatWindow(60000)}`,
+                    { gid: userState.gid, event: 'heartbeat_recovered', misses: recoveredMisses });
+            }
             try {
                 const reply = types.HeartbeatReply.decode(replyBody);
                 if (reply.server_time) syncServerTime(toNum(reply.server_time));
@@ -1124,14 +1163,18 @@ function startHeartbeat(context: ConnectionContext): void {
                 '心跳',
                 `心跳未响应 (miss=${heartbeatMissCount}/${MAX_HEARTBEAT_MISSES}, `
                 + `heartbeat=${Math.round(heartbeatSilenceMs / 1000)}s, inbound=${Math.round(inboundSilenceMs / 1000)}s, `
-                + `pending=${pendingCallbacks.size}, queued=${requestQueue.length}, active=${describePendingRequests()})`,
+                + `pending=${pendingCallbacks.size}, queued=${requestQueue.length}, active=${describePendingRequests()}, `
+                + `近60s ${trafficMeter.formatWindow(60000)}, ${formatTcpSnapshot(context.socket)})`,
+                { gid: userState.gid },
             );
             if (!shouldTerminateForHeartbeat(heartbeatMissCount, inboundSilenceMs)) return;
 
             log('心跳', '连续心跳超时且连接无入站数据，账号将停止运行...');
             finalizeConnection(context, {
                 source: 'heartbeat_timeout',
-                reason: `${Math.round(inboundSilenceMs / 1000)}s 无入站数据，连续 ${heartbeatMissCount} 次心跳失败`,
+                reason: `${Math.round(inboundSilenceMs / 1000)}s 无入站数据，连续 ${heartbeatMissCount} 次心跳失败，`
+                    + `掉线前 60s 流量: ${trafficMeter.formatWindow(60000)}，停顿: ${stallProbe.summary()}，`
+                    + `${formatTcpSnapshot(context.socket)}`,
             });
             try { (context.socket as any).terminate(); } catch {}
         }
@@ -1168,9 +1211,39 @@ function getConnectionDiagnostics(context: ConnectionContext | null) {
         heartbeatMissCount,
         pendingRequests: describePendingRequests(),
         queuedRequests: describeQueuedRequests(),
+        traffic: trafficMeter.formatWindow(60000),
+        stall: stallProbe.summary(),
         ace: context?.phase === 'online' ? getAceDiagnostics() : null,
         tsdk: cryptoWasm.getDiagnostics(),
     };
+}
+
+/**
+ * TCP 层快照：从 ws 内部的 net.Socket 取内核记的收发字节数与发送缓冲水位。
+ * 用途只有一个 —— 分清「包没离开我们」和「包出去了没回来」。取不到就返回 null（测试桩、浏览器端）。
+ */
+function getTcpSnapshot(socket: any): Record<string, any> | null {
+    try {
+        const raw = socket?._socket;
+        if (!raw) return null;
+        const queues = readSocketQueues(Number(raw.localPort) || 0, Number(raw.remotePort) || 0, String(raw.remoteAddress || ''));
+        return {
+            bytesRead: Number(raw.bytesRead) || 0,
+            bytesWritten: Number(raw.bytesWritten) || 0,
+            writableLength: Number(raw.writableLength) || 0,
+            remote: `${raw.remoteAddress || ''}:${raw.remotePort || ''}`,
+            ...(queues || {}),
+        };
+    } catch {
+        return null;
+    }
+}
+
+function formatTcpSnapshot(socket: any): string {
+    const tcp = getTcpSnapshot(socket);
+    if (!tcp) return 'tcp=不可用';
+    const queues = tcp.txQueue === undefined ? '' : `,队列=tx=${tcp.txQueue},rx=${tcp.rxQueue}`;
+    return `tcp[read=${tcp.bytesRead},write=${tcp.bytesWritten},缓冲=${tcp.writableLength},peer=${tcp.remote}${queues}]`;
 }
 
 function finalizeConnection(context: ConnectionContext, details: DisconnectDetails): void {
@@ -1254,6 +1327,8 @@ function connect(code: string | null, onLoginSuccess?: () => void): void {
 
     (socket as any).on('open', () => {
         if (!isCurrentConnection(context)) return;
+        // 内核层探测：只用于事后定性这条流通不通，不参与断线判定（探测失败约 11 分钟后才报错）。
+        try { (socket as any)._socket?.setKeepAlive?.(true, 15000); } catch {}
         context.phase = 'login';
         networkScheduler.setTimeoutTask('login_timeout', 30000, () => {
             if (!isCurrentConnection(context) || context.phase !== 'login') return;
