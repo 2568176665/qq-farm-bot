@@ -28,6 +28,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   friend_help: boolean;
   friend_bad: boolean;
   friend_help_protect_dog_ignore_exp_limit: boolean;
+  /** 自动给白名单好友投放农场级道具（小兔子 / 发疯大葱 / 烟花桶）；默认关闭。 */
+  friend_item_auto_place: boolean;
   task: boolean;
   fertilizer_gift: boolean;
   fertilizer_buy_organic: boolean;
@@ -105,6 +107,12 @@ export interface AccountConfig {
   knownFriendGidSyncCooldownSec: number;
   friendsListCacheTtlSec: number;
   friendBlacklist: number[];
+  /** 自动投放道具的目标好友白名单（gid）；为空时该自动化不动作。 */
+  friendItemAutoPlaceGids: number[];
+  /** 自动投放的农场级道具 id；为空时退化为「全部可投放好友的农场级道具」，通常应显式指定。 */
+  friendItemAutoPlaceItemIds: number[];
+  /** 自动投放扫描间隔（分钟，1-1440，默认 30）。 */
+  friendItemAutoPlaceIntervalMinutes: number;
   ranchFriendBlacklist: number[];
   plantBlacklist: number[];
   stealDelaySeconds: number;

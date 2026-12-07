@@ -7,15 +7,20 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
+import { useFarmStore } from '@/stores/farm'
+import { useFriendStore } from '@/stores/friend'
 import { usePetStore } from '@/stores/pet'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 
 const accountStore = useAccountStore()
 const bagStore = useBagStore()
+const farmStore = useFarmStore()
+const friendStore = useFriendStore()
 const petStore = usePetStore()
 const statusStore = useStatusStore()
 const toastStore = useToastStore()
@@ -26,6 +31,42 @@ const { snapshot: petSnapshot, activeDog, error: petError } = storeToRefs(petSto
 const { status, loading: statusLoading, error: statusError, realtimeConnected } = storeToRefs(statusStore)
 
 const imageErrors = ref<Record<string, boolean>>({})
+
+/**
+ * 农场级道具的「投放」弹窗。
+ *
+ * 小兔子 / 发疯大葱 / 烟花桶这类道具服务端只认 item + target.host_gid，不绑地块；
+ * 好友投放接口早就存在（/api/friend/:gid/interaction-items/use-farm），但背包里一直没入口，
+ * 只能在好友页逐个好友卡片里去找。这里补上「选好友投放」。
+ *
+ * 能放自己农场还是只能放好友农场由服务端清单决定（小兔子只写了好友农场，
+ * 烟花桶/大葱写了自己农场或好友农场），前端不猜描述文本。
+ */
+const placement = ref({
+  show: false,
+  loading: false,
+  submitting: false,
+  item: null as any,
+  selfAvailable: false,
+  friendAvailable: false,
+  target: 'self' as 'self' | 'friend',
+  friendGid: '',
+})
+
+const friendOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
+  .map((friend: any) => ({
+    label: `${String(friend?.name || '好友')}（${String(friend?.gid || '')}）`,
+    value: String(friend?.gid || ''),
+  }))
+  .filter(option => !!option.value))
+
+const placementTitle = computed(() => `投放${placement.value.item?.name || ''}`)
+const placementConfirmText = computed(() => (placement.value.target === 'friend' ? '投放到好友农场' : '投放到我的农场'))
+
+/** 农场级投放道具：type=23 且没有 interaction_type（地块级道具才有该字段）。 */
+function isFarmPlacementItem(item: any) {
+  return Number(item?.itemType || 0) === 23 && !String(item?.interactionType || '').trim()
+}
 
 const CATEGORY_OPTIONS = [
   { label: '全部', value: 'all' },
@@ -234,7 +275,7 @@ function canBatchSell(item: any) {
 
 function canUse(item: any) {
   const itemType = Number(item?.itemType || 0)
-  return ([11, 33].includes(itemType) || isDogFood(item) || isFertilizer(item)) && item?.locked !== true
+  return ([11, 33].includes(itemType) || isDogFood(item) || isFertilizer(item) || isFarmPlacementItem(item)) && item?.locked !== true
 }
 
 function isLockable(item: any) {
@@ -349,6 +390,10 @@ function handleSellClick(item: any) {
 }
 
 async function handleUseClick(item: any) {
+  if (isFarmPlacementItem(item)) {
+    await openPlacementModal(item)
+    return
+  }
   if (isDogFood(item)) {
     const accountId = String(currentAccountId.value || '')
     const hasCurrentSnapshot = petStore.accountId === accountId && !!petSnapshot.value
@@ -377,6 +422,91 @@ async function handleUseClick(item: any) {
     useCount: 1,
     selectedItems: [],
   }
+}
+
+async function openPlacementModal(item: any) {
+  const accountId = String(currentAccountId.value || '')
+  if (!accountId)
+    return
+  const itemId = String(item?.id ?? '')
+  placement.value = {
+    show: true,
+    loading: true,
+    submitting: false,
+    item,
+    selfAvailable: false,
+    friendAvailable: false,
+    target: 'self',
+    friendGid: '',
+  }
+  // 两份清单都读：自己农场清单只含「描述里写了自己农场」的道具，好友清单含全部农场级道具。
+  await Promise.all([
+    farmStore.fetchInteractionItems(accountId),
+    friendStore.fetchInteractionItems(accountId),
+  ])
+  const available = (list: any[]) => list.some((entry: any) => (
+    String(entry?.itemId || '') === itemId && entry?.targetKind === 'farm' && Number(entry?.count) > 0
+  ))
+  const selfAvailable = available(Array.isArray(farmStore.interactionItems) ? farmStore.interactionItems : [])
+  const friendAvailable = available(Array.isArray(friendStore.interactionItems) ? friendStore.interactionItems : [])
+  if (friendAvailable && !friendStore.friends.length)
+    await friendStore.fetchFriends(accountId)
+  placement.value = {
+    ...placement.value,
+    loading: false,
+    selfAvailable,
+    friendAvailable,
+    // 只能放好友农场时直接切到好友模式（小兔子就是这样）。
+    target: selfAvailable || !friendAvailable ? 'self' : 'friend',
+  }
+  if (!selfAvailable && !friendAvailable) {
+    placement.value.show = false
+    toastStore.warning(`${item?.name || `物品${item?.id}`}当前没有可投放的农场`)
+  }
+}
+
+async function confirmPlacement() {
+  const { item, target, friendGid } = placement.value
+  const accountId = String(currentAccountId.value || '')
+  if (!accountId || !item || placement.value.loading || placement.value.submitting)
+    return
+  if (target === 'friend' && !friendGid) {
+    toastStore.warning('请选择要投放的好友')
+    return
+  }
+  const itemName = item.name || `物品${item.id}`
+  placement.value.submitting = true
+  try {
+    if (target === 'self') {
+      const result = await farmStore.useSelfFarmItem(accountId, String(item.id))
+      if (!result) {
+        toastStore.error(farmStore.interactionUseError || `投放${itemName}失败`)
+        return
+      }
+      finishPlacement(result)
+      return
+    }
+    const result = await friendStore.useFarmInteractionItem(accountId, friendGid, String(item.id))
+    if (!result) {
+      toastStore.error(friendStore.interactionUseError || `投放${itemName}失败`)
+      return
+    }
+    finishPlacement(result)
+  }
+  finally {
+    placement.value.submitting = false
+  }
+}
+
+/** 业务失败也可能 HTTP 200（successCount=0 + limitReached），不能一律当成功。 */
+function finishPlacement(result: any) {
+  if (Number(result?.successCount) > 0) {
+    toastStore.success(result?.message || '投放成功')
+    placement.value.show = false
+    void loadBag()
+    return
+  }
+  toastStore.warning(result?.message || '未能投放')
 }
 
 async function handleConfirm() {
@@ -915,6 +1045,45 @@ useIntervalFn(loadBag, 60000)
     </ConfirmModal>
 
     <ConfirmModal
+      :show="placement.show"
+      :title="placementTitle"
+      message=""
+      :loading="placement.submitting"
+      :confirm-text="placementConfirmText"
+      @confirm="confirmPlacement"
+      @cancel="placement.show = false"
+    >
+      <div class="placement-picker">
+        <p v-if="placement.loading" class="placement-picker__hint">
+          正在确认可投放的农场…
+        </p>
+        <template v-else>
+          <p class="placement-picker__hint">
+            {{ placement.item?.name }} 每次投放 1 个；同一农场同类道具同时在场上限 1 个。
+          </p>
+          <label v-if="placement.selfAvailable" class="placement-option">
+            <input v-model="placement.target" type="radio" value="self">
+            投放到我的农场
+          </label>
+          <label v-if="placement.friendAvailable" class="placement-option">
+            <input v-model="placement.target" type="radio" value="friend">
+            投放到好友农场
+          </label>
+          <BaseSelect
+            v-if="placement.target === 'friend'"
+            v-model="placement.friendGid"
+            :options="friendOptions"
+            filterable
+            placeholder="选择要投放的好友"
+          />
+          <p v-if="placement.target === 'friend' && !friendOptions.length" class="placement-picker__hint">
+            好友列表为空，请先在「好友」页刷新好友列表。
+          </p>
+        </template>
+      </div>
+    </ConfirmModal>
+
+    <ConfirmModal
       :show="viewModal.show"
       title="香囊寄语"
       :message="viewDescription(viewModal.item)"
@@ -1339,5 +1508,34 @@ useIntervalFn(loadBag, 60000)
   color: var(--n-text-color);
   font-size: 15px;
   line-height: 1.55;
+}
+
+/* 投放弹窗：先选农场归属，再选好友；窄屏下下拉仍占满整行。 */
+.placement-picker {
+  display: grid;
+  gap: 10px;
+  margin: 0.75rem 0 1rem;
+}
+
+.placement-picker__hint {
+  margin: 0;
+  color: var(--n-text-color-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.placement-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--n-text-color);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.placement-option input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--theme-primary, #438d63);
 }
 </style>

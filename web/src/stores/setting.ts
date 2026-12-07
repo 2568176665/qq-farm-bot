@@ -66,6 +66,8 @@ export interface AutomationConfig {
   friend_bad?: boolean
   friend_help_exp_limit?: boolean
   friend_help_protect_dog_ignore_exp_limit?: boolean
+  /** 自动给白名单好友投放农场级道具；默认关闭。 */
+  friend_item_auto_place?: boolean
   fertilizer_gift?: boolean
   fertilizer_buy_organic?: boolean
   fertilizer_buy_normal?: boolean
@@ -320,6 +322,9 @@ export interface SettingsState {
   autoAcceptHarvestStealEnabled: boolean
   autoAcceptHarvestStealHarvest: number
   autoAcceptHarvestStealSteal: number
+  friendItemAutoPlaceGids: number[]
+  friendItemAutoPlaceItemIds: number[]
+  friendItemAutoPlaceIntervalMinutes: number
 }
 
 type SaveableSettingsKey
@@ -346,6 +351,9 @@ type SaveableSettingsKey
     | 'autoAcceptHarvestStealEnabled'
     | 'autoAcceptHarvestStealHarvest'
     | 'autoAcceptHarvestStealSteal'
+    | 'friendItemAutoPlaceGids'
+    | 'friendItemAutoPlaceItemIds'
+    | 'friendItemAutoPlaceIntervalMinutes'
 
 export type SettingsSavePayload = Partial<Pick<SettingsState, SaveableSettingsKey>>
 
@@ -373,6 +381,9 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'autoAcceptHarvestStealEnabled',
   'autoAcceptHarvestStealHarvest',
   'autoAcceptHarvestStealSteal',
+  'friendItemAutoPlaceGids',
+  'friendItemAutoPlaceItemIds',
+  'friendItemAutoPlaceIntervalMinutes',
 ]
 
 function createDefaultSettings(): SettingsState {
@@ -402,6 +413,9 @@ function createDefaultSettings(): SettingsState {
     autoAcceptHarvestStealEnabled: true,
     autoAcceptHarvestStealHarvest: 8,
     autoAcceptHarvestStealSteal: 1,
+    friendItemAutoPlaceGids: [],
+    friendItemAutoPlaceItemIds: [],
+    friendItemAutoPlaceIntervalMinutes: 30,
   }
 }
 
@@ -462,6 +476,9 @@ export const useSettingStore = defineStore('setting', () => {
       autoAcceptHarvestStealEnabled: data.autoAcceptHarvestStealEnabled ?? defaults.autoAcceptHarvestStealEnabled,
       autoAcceptHarvestStealHarvest: data.autoAcceptHarvestStealHarvest ?? defaults.autoAcceptHarvestStealHarvest,
       autoAcceptHarvestStealSteal: data.autoAcceptHarvestStealSteal ?? defaults.autoAcceptHarvestStealSteal,
+      friendItemAutoPlaceGids: cloneValue(data.friendItemAutoPlaceGids ?? defaults.friendItemAutoPlaceGids),
+      friendItemAutoPlaceItemIds: cloneValue(data.friendItemAutoPlaceItemIds ?? defaults.friendItemAutoPlaceItemIds),
+      friendItemAutoPlaceIntervalMinutes: data.friendItemAutoPlaceIntervalMinutes ?? defaults.friendItemAutoPlaceIntervalMinutes,
     }
   }
 

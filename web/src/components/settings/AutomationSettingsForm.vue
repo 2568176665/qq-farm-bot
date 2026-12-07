@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { SettingsState } from '@/stores/setting'
 import { NCheckbox, NCheckboxGroup } from 'naive-ui/es/checkbox'
-import { computed } from 'vue'
+import { NSelect } from 'naive-ui/es/select'
+import { computed, onMounted, reactive, watch } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -9,6 +10,7 @@ import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
 import { useActivityClock } from '@/views/activity-center/useActivityClock'
+import { useFriendStore } from '@/stores/friend'
 import RanchCubPriority from './RanchCubPriority.vue'
 
 export type AutomationSettingsFormModel = Pick<
@@ -24,9 +26,12 @@ export type AutomationSettingsFormModel = Pick<
   | 'autoAcceptHarvestStealEnabled'
   | 'autoAcceptHarvestStealHarvest'
   | 'autoAcceptHarvestStealSteal'
+  | 'friendItemAutoPlaceGids'
+  | 'friendItemAutoPlaceItemIds'
+  | 'friendItemAutoPlaceIntervalMinutes'
 > & { emailClaimHour: number | string }
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   inRanch?: boolean
   panel?: 'automation' | 'strategy'
   /** 页面级统一保存时隐藏表单自带的底部按钮。 */
@@ -53,6 +58,40 @@ const yishuSellTimeOptions = [{ label: '不限', value: '' }, ...Array.from({ le
   const time = `${String(Math.floor(index / 2)).padStart(2, '0')}:${index % 2 ? '30' : '00'}`
   return { label: time, value: time }
 })]
+
+// 自动投放道具的好友 / 道具候选：好友列表按需加载，道具清单跟随物品表按 type=23 + 无 interaction_type 判定。
+const friendStore = useFriendStore()
+const friendItemOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
+  .map((friend: any) => ({
+    label: `${String(friend?.name || friend?.remark || '好友')}（${String(friend?.gid || '')}）`,
+    value: toNumber(friend?.gid),
+  }))
+  .filter((option: { value: number }) => Number.isFinite(option.value) && option.value > 0))
+
+// 可投放好友农场的农场级道具（type=23、无 interaction_type）。实际能否投放仍由后端清单逐项校验。
+const FRIEND_PLACEMENT_ITEMS: Array<{ label: string, value: number }> = [
+  { label: '小兔子（6011，+10 亲密度）', value: 6011 },
+  { label: '发疯大葱（6012，+20 亲密度）', value: 6012 },
+  { label: '烟花·玉兔望月（6001）', value: 6001 },
+  { label: '烟花·花好月圆（6002）', value: 6002 },
+]
+const friendItemItemOptions = computed(() => FRIEND_PLACEMENT_ITEMS)
+
+function toNumber(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : 0
+}
+
+onMounted(() => {
+  if (props.accountId && props.connected)
+    void friendStore.fetchFriends(props.accountId)
+})
+
+watch(() => [props.accountId, props.connected], ([accountId, connected]) => {
+  if (accountId && connected)
+    void friendStore.fetchFriends(String(accountId))
+})
+
 const ripeningOnly = computed(() => ['normal_ripen', 'organic_ripen'].includes(settings.value.automation.fertilizer ?? 'none'))
 const ripeningEnabled = computed(() => ripeningOnly.value || settings.value.automation.fertilizer === 'smart')
 const ripeningFertilizerLabel = computed(() => settings.value.automation.fertilizer === 'normal_ripen' ? '普通化肥' : '有机化肥')
@@ -402,6 +441,33 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" class="automation-setting-item" label="护主犬经验满仍帮忙" />
               </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.friend_item_auto_place" class="automation-setting-item" label="自动投放道具" />
+              </div>
+            </div>
+
+            <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-blue-200 pt-3 dark:border-blue-800">
+              <NSelect
+                v-model:value="settings.friendItemAutoPlaceGids"
+                multiple
+                filterable
+                clearable
+                :options="friendItemOptions"
+                placeholder="选择要投放的好友（可多选）"
+              />
+              <NSelect
+                v-model:value="settings.friendItemAutoPlaceItemIds"
+                multiple
+                :options="friendItemItemOptions"
+                placeholder="选择投放的道具（可多选，每轮每个好友只投第一种）"
+              />
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-gray-600 dark:text-gray-300">扫描间隔（分钟）</span>
+                <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
+              </div>
+              <p class="text-xs text-gray-500 dark:text-gray-400">
+                只投给选中的好友（黑名单优先）。撞「同时在场上限」只会跳过并记日志，不会替对方清理；道具从自己背包扣除，请确认库存充足。
+              </p>
             </div>
           </div>
 

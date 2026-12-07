@@ -104,6 +104,9 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         knownFriendGidSyncCooldownSec: cfg.knownFriendGidSyncCooldownSec,
         friendsListCacheTtlSec: cfg.friendsListCacheTtlSec,
         friendBlacklist: [...(cfg.friendBlacklist || [])],
+        friendItemAutoPlaceGids: [...(cfg.friendItemAutoPlaceGids || [])],
+        friendItemAutoPlaceItemIds: [...(cfg.friendItemAutoPlaceItemIds || [])],
+        friendItemAutoPlaceIntervalMinutes: cfg.friendItemAutoPlaceIntervalMinutes,
         ranchFriendBlacklist: [...(cfg.ranchFriendBlacklist || [])],
         plantBlacklist: [...(cfg.plantBlacklist || [])],
         stealDelaySeconds: Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0)),
@@ -197,6 +200,18 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
 
     if (Array.isArray(cfg.ranchFriendBlacklist)) {
         next.ranchFriendBlacklist = cfg.ranchFriendBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+
+    if (Array.isArray(cfg.friendItemAutoPlaceGids)) {
+        next.friendItemAutoPlaceGids = cfg.friendItemAutoPlaceGids.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+
+    if (Array.isArray(cfg.friendItemAutoPlaceItemIds)) {
+        next.friendItemAutoPlaceItemIds = cfg.friendItemAutoPlaceItemIds.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+
+    if (cfg.friendItemAutoPlaceIntervalMinutes !== undefined) {
+        next.friendItemAutoPlaceIntervalMinutes = Math.max(1, Math.min(1440, Number(cfg.friendItemAutoPlaceIntervalMinutes) || 30));
     }
 
     if (cfg.knownFriendGids !== undefined) {
@@ -429,6 +444,19 @@ function addFriendToBlacklist(accountId: unknown, gid: unknown): boolean {
     return true;
 }
 
+function getFriendItemAutoPlaceConfig(accountId?: unknown): {
+    gids: number[];
+    itemIds: number[];
+    intervalMinutes: number;
+} {
+    const cfg = getAccountConfigSnapshot(accountId);
+    return {
+        gids: [...(cfg.friendItemAutoPlaceGids || [])],
+        itemIds: [...(cfg.friendItemAutoPlaceItemIds || [])],
+        intervalMinutes: Math.max(1, Math.min(1440, Number(cfg.friendItemAutoPlaceIntervalMinutes) || 30)),
+    };
+}
+
 function getRanchFriendBlacklist(accountId?: unknown): number[] {
     return [...(getAccountConfigSnapshot(accountId).ranchFriendBlacklist || [])];
 }
@@ -544,6 +572,7 @@ module.exports = {
     setFriendsListCacheTtlSec,
     getFriendBlacklist,
     setFriendBlacklist,
+    getFriendItemAutoPlaceConfig,
     addFriendToBlacklist,
     getRanchFriendBlacklist,
     setRanchFriendBlacklist,

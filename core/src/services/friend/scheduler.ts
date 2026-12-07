@@ -15,6 +15,7 @@ const { setOperationLimitsCallback } = require('../farm');
 const {
     isAutomationOn,
     getFriendBlacklist,
+    getFriendItemAutoPlaceConfig,
     getStealDelaySeconds,
     getAutoAcceptFriendMinLevel,
     getAutoAcceptRequireOwnLevel,
@@ -67,6 +68,11 @@ const operationLimits: Map<number, any> = new Map();
 let canGetHelpExp: boolean = true;
 let helpAutoDisabledByLimit: boolean = false;
 let badOperationLimitReached: boolean = false;
+
+// 自动投放道具：节流状态按日期重置（每个账号一个 worker 进程，天然按账号隔离）。
+let friendItemPlaceDate: string = '';
+let lastFriendItemPlaceAt: number = 0;
+let friendItemPlaceRunning: boolean = false;
 
 // Captured PutWeeds/PutInsects replies both consume operation 10003.
 // PutInsects additionally reports 10004, but 10003 is the shared daily quota.
@@ -268,6 +274,116 @@ export function setCanGetHelpExp(val: boolean): void {
     canGetHelpExp = val;
 }
 
+// ============ 自动给指定好友投放农场级道具 ============
+
+/**
+ * 按白名单给好友投放农场级道具（小兔子 / 发疯大葱 / 烟花桶）。
+ *
+ * 安全边界：
+ * - 开关 `friend_item_auto_place` 与好友总开关 `friend` 必须同时开；
+ * - 白名单 gids 与道具 itemIds 都非空才动作，且只能投当前好友列表里、非黑名单、可扫描的 gid；
+ * - 每次扫描按 `friendItemAutoPlaceIntervalMinutes` 节流（默认 30 分钟）；
+ * - 只投背包里 `targetKind==='farm'` 且仍处于可用清单的道具；
+ * - 撞「同时在场上限」时只警告，绝不代清（好友农场只能农场主本人点燃/清理）。
+ */
+async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
+    if (friendItemPlaceRunning) return;
+    if (!isAutomationOn('friend') || !isAutomationOn('friend_item_auto_place')) return;
+
+    const accountId: string = process.env.FARM_ACCOUNT_ID || '';
+    const cfg = getFriendItemAutoPlaceConfig(accountId);
+    if (!cfg.gids.length || !cfg.itemIds.length) return;
+
+    const today: string = getSystemDateKey();
+    if (today !== friendItemPlaceDate) {
+        friendItemPlaceDate = today;
+        lastFriendItemPlaceAt = 0;
+    }
+    const now: number = Date.now();
+    const intervalMs: number = cfg.intervalMinutes * 60 * 1000;
+    if (lastFriendItemPlaceAt > 0 && now - lastFriendItemPlaceAt < intervalMs) return;
+
+    if (inFriendQuietHours() || !isGatewayHealthyForBusiness(getGatewayLoad())) return;
+
+    friendItemPlaceRunning = true;
+    lastFriendItemPlaceAt = now;
+    try {
+        // 只投白名单 ∩ 当前好友 ∩ 非黑名单 ∩ 可扫描，且每个 gid 一轮只投一种道具。
+        const blacklist: Set<number> = new Set(getFriendBlacklist(accountId));
+        const friendGids: Set<number> = new Set(friends.map((f: any) => toNum(f?.gid)).filter((n: number) => n > 0));
+        const targets: number[] = cfg.gids.filter((gid: number) => (
+            friendGids.has(gid) && !blacklist.has(gid) && canScanFriend(gid)
+        ));
+        if (targets.length === 0) {
+            log('好友', '自动投放：白名单里没有可投放的好友（可能已不是好友或在黑名单）', {
+                module: 'friend', event: '自动投放道具', result: 'skip', reason: 'no_target',
+            });
+            return;
+        }
+
+        const { getFriendInteractionItems, useFriendFarmInteractionItem } = require('../friend-interaction-items');
+        // 服务端清单决定「哪些道具现在确实可投好友农场」，避免配置里写了过期/无库存的 id。
+        const inventory: any = await getFriendInteractionItems();
+        const usableIds: Set<number> = new Set((Array.isArray(inventory?.items) ? inventory.items : [])
+            .filter((item: any) => item?.targetKind === 'farm')
+            .map((item: any) => toNum(item?.itemId))
+            .filter((id: number) => id > 0));
+        const itemIds: number[] = cfg.itemIds.filter((id: number) => usableIds.has(id));
+        if (itemIds.length === 0) {
+            log('好友', '自动投放：背包里没有配置的可投放道具', {
+                module: 'friend', event: '自动投放道具', result: 'skip', reason: 'no_item',
+            });
+            return;
+        }
+
+        let placed = 0;
+        let limited = 0;
+        let failed = 0;
+        for (const gid of targets) {
+            if (!isAutomationOn('friend') || !isAutomationOn('friend_item_auto_place')) break;
+            if (inFriendQuietHours()) break;
+            // 一个好友一轮只投一种道具（按配置顺序取第一种可用的），避免刷屏式投放。
+            const itemId = itemIds[0];
+            try {
+                const result: any = await runExclusiveAutomationTask('friend_item_place', () => (
+                    useFriendFarmInteractionItem(gid, itemId, false)
+                ), { detached: true });
+                if (Number(result?.successCount) > 0) {
+                    placed += 1;
+                    log('好友', `自动投放：已在好友 ${result?.ownerName || gid} 的农场放置${result?.itemName || itemId}`, {
+                        module: 'friend', event: '自动投放道具', result: 'ok', friendGid: gid, itemId,
+                    });
+                } else if (result?.limitReached) {
+                    limited += 1;
+                    logWarn('好友', `自动投放：好友 ${result?.ownerName || gid} 的农场同类道具已达上限，等对方处理`, {
+                        module: 'friend', event: '自动投放道具', result: 'limit', friendGid: gid, itemId,
+                    });
+                } else {
+                    failed += 1;
+                    logWarn('好友', `自动投放：好友 ${gid} 放置${itemId}失败：${result?.message || '未知原因'}`, {
+                        module: 'friend', event: '自动投放道具', result: 'error', friendGid: gid, itemId,
+                    });
+                }
+            } catch (e: any) {
+                if (isGatewayYieldError(e) || String(e.message).includes('stage=pending')) throw e;
+                failed += 1;
+                logWarn('好友', `自动投放：好友 ${gid} 执行异常：${e.message}`, {
+                    module: 'friend', event: '自动投放道具', result: 'error', friendGid: gid, itemId,
+                });
+            }
+            await randomDelay(800, 1500);
+        }
+        log('好友', `自动投放完成 → 成功 ${placed} / 上限跳过 ${limited} / 失败 ${failed}`, {
+            module: 'friend', event: '自动投放道具', result: 'done', placed, limited, failed,
+        });
+    } catch (e: any) {
+        if (isGatewayYieldError(e) || String(e.message).includes('stage=pending')) throw e;
+        logWarn('好友', `自动投放异常：${e.message}`, { module: 'friend', event: '自动投放道具', result: 'error' });
+    } finally {
+        friendItemPlaceRunning = false;
+    }
+}
+
 // ============ 好友巡查主循环 ============
 
 interface CheckFriendsOptions {
@@ -302,7 +418,9 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
     const effectiveStealEnabled: boolean = onlySteal ? true : (onlyHelp || onlyBad ? false : stealEnabled);
     const effectiveBadEnabled: boolean = onlyBad ? true : (onlyHelp || onlySteal ? false : badEnabled);
 
-    const hasAnyFriendOp: boolean = effectiveHelpEnabled || effectiveStealEnabled || effectiveBadEnabled;
+    // 自动投放道具也算一种好友操作：偷菜/帮忙/捣乱全关时仍需进循环，否则投放分支永远不可达。
+    const itemPlaceEnabled: boolean = isAutomationOn('friend_item_auto_place');
+    const hasAnyFriendOp: boolean = effectiveHelpEnabled || effectiveStealEnabled || effectiveBadEnabled || itemPlaceEnabled;
     if (isCheckingFriends || !state.gid || !hasAnyFriendOp) return false;
     if (inFriendQuietHours()) return false;
 
@@ -336,6 +454,11 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             log('好友', '没有好友', { module: 'friend', event: '好友扫描', result: 'empty' });
             return false;
         }
+
+        // 自动投放道具独立于偷菜/帮忙/捣乱开关：即使这三项全关，只要投放开关开着也照常执行。
+        // 放在好友列表拿到之后、主巡查之前；内部自带节流，失败也不影响主巡查。
+        await runFriendItemAutoPlacement(friends).catch(() => undefined);
+        if (!canContinue()) return false;
 
         const blacklist: Set<number> = new Set(getFriendBlacklist(accountId));
 
