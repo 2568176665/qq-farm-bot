@@ -506,6 +506,11 @@ function loadTabData() {
   }
 }
 
+useIntervalFn(() => {
+  if (petSyncStopped.value && activeTab.value === 'friends' && currentAccountRunning.value && currentAccountId.value)
+    void loadPetSyncStatus(currentAccountId.value)
+}, 5 * 60 * 1000)
+
 function requestUseFarmInteractionItem(friend: any) {
   const accountId = currentAccountId.value
   const item = selectedInteractionItem.value
