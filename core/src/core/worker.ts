@@ -932,6 +932,10 @@ async function handleApiCall(msg: any): Promise<void> {
         } else if (method === 'reloadGameConfigs') {
             if (typeof loadConfigs === 'function') loadConfigs();
             result = { ok: true };
+        } else if (method === 'stopFriendPetSync' || method === 'getFriendPetSyncStatus') {
+            if (!isRunning || shutdownStarted || !loginReady) throw new Error('账号未连接');
+            const petSync = require('../services/friend/pet-sync');
+            result = method === 'stopFriendPetSync' ? petSync.stopFriendPetSyncForToday() : petSync.getFriendPetSyncStatus();
         } else {
             if (!isRunning || shutdownStarted || !loginReady) {
                 throw new Error('账号未连接');

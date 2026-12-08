@@ -11,7 +11,7 @@ import { NSpin } from 'naive-ui/es/spin'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { getApiErrorMessage } from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import CloseFriendPanel from '@/components/friends/CloseFriendPanel.vue'
@@ -76,6 +76,36 @@ const currentAccountRunning = computed(() => (
 const friendDataLoadScope = computed(() => (
   currentAccountRunning.value ? String(currentAccountId.value || '') : ''
 ))
+const petSyncStopped = ref(false)
+const petSyncStopping = ref(false)
+let petSyncStatusVersion = 0
+
+async function loadPetSyncStatus(accountId: string) {
+  const version = ++petSyncStatusVersion
+  try {
+    const response = await api.get('/api/friends/pet-sync/status', { headers: { 'x-account-id': accountId }, skipErrorToast: true } as any)
+    if (version === petSyncStatusVersion && accountId === currentAccountId.value && response.data?.ok)
+      petSyncStopped.value = !!response.data.data?.stoppedToday
+  }
+  catch { /* 下次打开时重试 */ }
+}
+
+function stopPetSync() {
+  const accountId = String(currentAccountId.value || '')
+  if (!accountId || petSyncStopping.value) return
+  confirmAction('停止今天的好友宠物同步？次日自动恢复。', async () => {
+    if (accountId !== currentAccountId.value) return
+    petSyncStopping.value = true
+    ++petSyncStatusVersion
+    try {
+      const response = await api.post('/api/friends/pet-sync/stop', {}, { headers: { 'x-account-id': accountId } })
+      if (!response.data?.ok) throw new Error(getApiErrorMessage(response.data, '停止同步失败'))
+      if (accountId === currentAccountId.value) petSyncStopped.value = true
+      toast.success('已停止今日同步，当前访问完成后退出')
+    }
+    finally { petSyncStopping.value = false }
+  })
+}
 
 const knownFriendGidCount = computed(() => knownFriendGids.value.length)
 const knownFriendGidSet = computed(() => new Set(knownFriendGids.value.map(Number)))
@@ -462,8 +492,10 @@ function loadTabData() {
   if (!accountId || !currentAccountRunning.value)
     return
 
-  if (activeTab.value === 'friends')
+  if (activeTab.value === 'friends') {
     void loadData()
+    void loadPetSyncStatus(accountId)
+  }
   if (activeTab.value === 'blacklist' && blacklistLoadedAccount.value !== accountId) {
     blacklistLoadedAccount.value = accountId
     void friendStore.fetchBlacklist(accountId)
@@ -499,6 +531,8 @@ useIntervalFn(() => {
 }, 1000)
 
 watch(currentAccountId, () => {
+  ++petSyncStatusVersion
+  petSyncStopped.value = false
   expandedFriends.value.clear()
   selectedInteractionItemId.value = ''
   selectedInteractionLandIds.value = {}
@@ -932,6 +966,9 @@ async function handleBatchAddKnownFriendGids() {
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
       <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
+        <NButton secondary :loading="petSyncStopping" :disabled="!currentAccountRunning || petSyncStopped" @click="stopPetSync">
+          {{ petSyncStopped ? '今日已停止同步' : '停止今日宠物同步' }}
+        </NButton>
         <BaseInput
           v-model="searchKeyword"
           placeholder="搜索好友名称或 GID"

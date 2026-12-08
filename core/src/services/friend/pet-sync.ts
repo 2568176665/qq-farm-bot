@@ -23,6 +23,8 @@ const { runWithRequestClass } = require('../../utils/request-context');
 const { toNum, log, logWarn, sleep, getSystemDateKey } = require('../../utils/utils');
 const { createScheduler } = require('../scheduler');
 const { runExclusiveAutomationTask } = require('../automation-lock');
+const { getDataFile } = require('../../config/runtime-paths');
+const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
 const { getAllFriends, enterFriendFarm, leaveFriendFarm } = require('./api');
 const { canScanFriend, extractReplyFriends, getInvalidKnownFriendGidSet } = require('./gid-manager');
 const {
@@ -83,6 +85,43 @@ let pacingDateKey: string = '';
 // 轮次链是否还在跑，停表之后不再自我续期
 let syncTimerActive: boolean = false;
 let syncGeneration = 0;
+let stoppedDateKey = '';
+let stopStateLoaded = false;
+
+function stopStateFile(): string {
+    const token = require('node:crypto').createHash('sha256').update(String(process.env.FARM_ACCOUNT_ID || 'default')).digest('hex');
+    return getDataFile(`friend-pet-sync-${token}.json`);
+}
+
+export function isFriendPetSyncStoppedToday(): boolean {
+    if (!stopStateLoaded) {
+        stoppedDateKey = String(readJsonFile(stopStateFile(), () => ({}))?.stoppedDateKey || '');
+        stopStateLoaded = true;
+    }
+    return stoppedDateKey === getSystemDateKey();
+}
+
+export function getFriendPetSyncStatus(): any {
+    return { running: syncRunning, stoppedToday: isFriendPetSyncStoppedToday(), date: getSystemDateKey() };
+}
+
+export function stopFriendPetSyncForToday(): any {
+    const date = getSystemDateKey();
+    writeJsonFileAtomic(stopStateFile(), { stoppedDateKey: date });
+    stoppedDateKey = date;
+    stopStateLoaded = true;
+    const wasRunning = syncRunning;
+    stopFriendPetSyncTimer();
+    scheduleStopResumeCheck();
+    return { stopped: true, date, wasRunning };
+}
+
+function scheduleStopResumeCheck(): void {
+    petSyncScheduler.setTimeoutTask('friend_pet_sync_resume', 5 * 60 * 1000, () => {
+        if (isFriendPetSyncStoppedToday()) scheduleStopResumeCheck();
+        else startFriendPetSyncTimer();
+    });
+}
 
 export interface FriendPetSyncResult {
     outcome: 'skipped' | 'fresh' | 'synced' | 'deferred' | 'error';
@@ -226,6 +265,7 @@ export function runFriendPetSync(): Promise<FriendPetSyncResult> {
 
 async function runFriendPetSyncRound(): Promise<FriendPetSyncResult> {
     if (syncRunning) return { outcome: 'skipped', reason: 'running' };
+    if (isFriendPetSyncStoppedToday()) return { outcome: 'skipped', reason: 'stopped_today' };
     const generation = syncGeneration;
 
     const gate: { enabled: boolean; reason: string } = isSyncEnabled();
@@ -415,6 +455,10 @@ function scheduleNextSyncRound(delayMs: number): void {
 
 export function startFriendPetSyncTimer(): void {
     stopFriendPetSyncTimer();
+    if (isFriendPetSyncStoppedToday()) {
+        scheduleStopResumeCheck();
+        return;
+    }
     syncTimerActive = true;
     scheduleNextSyncRound(SYNC_STARTUP_DELAY_MS);
 }

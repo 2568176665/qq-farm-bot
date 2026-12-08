@@ -20,6 +20,20 @@ const {
 
 function mountFriendRoutes(app: Application, ctx: AdminContext): void {
 
+    app.post('/api/friends/pet-sync/stop', async (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        try { res.json({ ok: true, data: await ctx.provider.stopFriendPetSync(id) }); }
+        catch (e: any) { handleApiError(res, e); }
+    });
+
+    app.get('/api/friends/pet-sync/status', async (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        try { res.json({ ok: true, data: await ctx.provider.getFriendPetSyncStatus(id) }); }
+        catch (e: any) { handleApiError(res, e); }
+    });
+
     // API: 好友列表
     app.get('/api/friends', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
