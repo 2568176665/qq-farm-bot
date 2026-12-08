@@ -15,7 +15,7 @@ const { processInviteCodes } = require('../services/invite');
 const { autoBuyFertilizer, checkAndBuyFertilizerBoth, buyFreeGifts, getFreeGiftDailyState } = require('../services/mall');
 const { performDailyMonthCardGift, getMonthCardDailyState } = require('../services/monthcard');
 const { performDailyVipGift, getVipDailyState } = require('../services/qqvip');
-const { runExclusiveAutomationTask } = require('../services/automation-lock');
+const { runExclusiveAutomationTask, setStuckTaskHandler } = require('../services/automation-lock');
 const ranchAutomation = require('../services/ranch/automation');
 const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../config/ranch-automation');
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
@@ -62,6 +62,10 @@ function sendToMaster(payload: Record<string, any>): void {
         parentPort.postMessage(payload);
     }
 }
+
+setStuckTaskHandler((task: string, durationMs: number) => {
+    sendToMaster({ type: 'automation_task_stuck', task, durationMs });
+});
 
 function onMasterMessage(handler: (msg: any) => void): void {
     if (process.send) {

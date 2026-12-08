@@ -136,6 +136,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
             requests: new Map(),
             reqId: 1,
             name: account.name,
+            account,
             nick: account.nick || '',
             avatar: account.avatar || '',
             stopping: false,
@@ -200,18 +201,21 @@ function createWorkerManager(options: WorkerManagerOptions) {
         return true;
     }
 
-    function stopWorker(accountId: string): void {
+    function stopWorker(accountId: string, restarting = false): void {
         const worker = workers[accountId];
         if (!worker) return;
+        if (!restarting) worker.cancelRestart = true;
 
         const proc = worker.process;
         worker.stopping = true;
-        worker.process.send({ type: 'stop' });
+        try { worker.process.send({ type: 'stop' }); } catch {}
         managerScheduler.setTimeoutTask(`force_kill_${accountId}`, 1000, () => {
             const current = workers[accountId];
             if (current && current.process === proc) {
-                current.process.kill();
-                delete workers[accountId];
+                try { current.process.kill(); }
+                catch (error: any) {
+                    log('错误', `账号 ${current.name} 进程终止失败: ${error.message}`, { accountId: String(accountId), accountName: current.name });
+                }
             }
         });
     }
@@ -236,9 +240,10 @@ function createWorkerManager(options: WorkerManagerOptions) {
         return startWorker(account, session?.sessionId);
     }
 
-    async function stopAccountWorker(account: any) {
+    async function stopAccountWorker(account: any, restarting = false) {
         if (!managed) { stopWorker(account.id); return; }
         const worker = workers[account.id];
+        if (worker && !restarting) worker.cancelRestart = true;
         const key = worker?.accountKey || accountSessionKey(account);
         if (worker) await endWorker(worker, 'stop');
         await stopHostedAccount(String(account.id), key);
@@ -250,7 +255,12 @@ function createWorkerManager(options: WorkerManagerOptions) {
     }
 
     function restartWorker(account: any): void | Promise<void> {
-        if (managed && account) return stopAccountWorker(account).then(() => { startWorker(account); });
+        if (managed && account) {
+            const previous = workers[account.id];
+            return stopAccountWorker(account, true).then(() => {
+                if (!previous?.cancelRestart && !shuttingDown && !workers[account.id]) startWorker(account);
+            });
+        }
         if (!account) return;
         const accountId = account.id;
         const worker = workers[accountId];
@@ -261,31 +271,22 @@ function createWorkerManager(options: WorkerManagerOptions) {
             if (started) return;
             started = true;
             managerScheduler.clear(`restart_fallback_${accountId}`);
+            if (worker.cancelRestart || shuttingDown) return;
             const current = workers[accountId];
             if (!current) { startWorker(account); return; }
             if (current.process !== proc) return;
             delete workers[accountId];
             startWorker(account);
         };
-        const killIfStale = () => {
-            const current = workers[accountId];
-            if (!current || current.process !== proc) return false;
-            try {
-                current.process.kill();
-            } catch {}
-            delete workers[accountId];
-            return true;
-        };
         if (typeof proc.exitCode === 'number' || proc.signalCode) {
             startOnce();
             return;
         }
         proc.once('exit', startOnce);
-        stopWorker(accountId);
+        stopWorker(accountId, true);
         managerScheduler.setTimeoutTask(`restart_fallback_${accountId}`, 1500, () => {
             if (started) return;
-            killIfStale();
-            startOnce();
+            log('错误', `账号 ${worker.name} 进程未确认退出，停止重启以避免重复运行`, { accountId: String(accountId), accountName: worker.name });
         });
     }
 
@@ -303,7 +304,16 @@ function createWorkerManager(options: WorkerManagerOptions) {
         const worker = workers[accountId];
         if (!worker || worker.process !== sourceProcess) return;
 
-        if (msg.type === 'status_sync') {
+        if (msg.type === 'automation_task_stuck') {
+            if (worker.stopping || worker.terminalHandled || worker.recovering) return;
+            worker.recovering = true;
+            log('错误', `账号 ${worker.name} 自动任务长时间未结束，准备重启账号进程`, {
+                accountId: String(accountId), accountName: worker.name, task: String(msg.task || ''), durationMs: Number(msg.durationMs) || 0,
+            });
+            Promise.resolve(restartWorker(worker.account)).catch((error: any) => {
+                log('错误', `账号 ${worker.name} 自动恢复失败: ${error.message}`, { accountId: String(accountId), accountName: worker.name });
+            });
+        } else if (msg.type === 'status_sync') {
             worker.status = normalizeStatusForPanel(msg.data, accountId, worker.name);
             if (typeof onStatusSync === 'function') {
                 onStatusSync(accountId, worker.status, worker.name);

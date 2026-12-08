@@ -4,6 +4,12 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const { createModuleLogger } = require('./logger');
 const lockLogger = createModuleLogger('automation-lock');
 const SLOW_TASK_MS = 5 * 60 * 1000;
+const STUCK_TASK_MS = 15 * 60 * 1000;
+let onStuckTask: ((name: string, durationMs: number) => void) | null = null;
+
+function setStuckTaskHandler(handler: (name: string, durationMs: number) => void): void {
+    onStuckTask = handler;
+}
 
 interface AutomationLockStore {
     exclusive: true;
@@ -48,10 +54,15 @@ function runExclusiveAutomationTask<T>(
             });
         }, SLOW_TASK_MS);
         slowTimer.unref();
+        const stuckTimer = setTimeout(() => {
+            if (onStuckTask) onStuckTask(taskName, Date.now() - startedAt);
+        }, STUCK_TASK_MS);
+        stuckTimer.unref();
         try {
             return await storage.run(taskStore, taskFn);
         } finally {
             clearTimeout(slowTimer);
+            clearTimeout(stuckTimer);
             taskStore.active = false;
             running = false;
         }
@@ -67,4 +78,5 @@ function isAutomationTaskRunning(): boolean {
 module.exports = {
     runExclusiveAutomationTask,
     isAutomationTaskRunning,
+    setStuckTaskHandler,
 };
