@@ -139,7 +139,7 @@ const ranchFeedStages = [
   <div class="space-y-4">
     <div class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
       <div v-if="inRanch" class="automation-card-column">
-        <section class="farm-card rounded-2xl p-4">
+        <section v-if="panel === 'automation'" class="farm-card rounded-2xl p-4">
           <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">稀有商店</h4>
           <p class="mt-1 text-xs text-gray-500">每日尝试先购买当前货架、再通过广告刷新并购买新货架；结果不明确时当天不重复尝试。</p>
           <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
