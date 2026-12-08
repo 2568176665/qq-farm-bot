@@ -2,9 +2,13 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const test = require('node:test');
 
+let pushResponse;
+const pushooPath = require.resolve('pushoo');
+require.cache[pushooPath] = { id: pushooPath, filename: pushooPath, loaded: true, exports: { default: async () => pushResponse } };
 const {
     buildDingTalkWebhook,
     createDingTalkSign,
+    sendPushooMessage,
 } = require('../dist/services/push');
 
 test('buildDingTalkWebhook converts a legacy access token to an official webhook', () => {
@@ -41,4 +45,17 @@ test('buildDingTalkWebhook rejects non-DingTalk endpoints', () => {
         () => buildDingTalkWebhook('https://example.com/robot/send?access_token=test', ''),
         /钉钉 Webhook 地址格式无效/,
     );
+});
+
+test('notification result rejects failure status and accepts Bark success', async () => {
+    for (const [response, expected] of [
+        [{ status: 500 }, false],
+        [{ status: 'FAILED', code: 200 }, false],
+        [{ code: 200 }, true],
+        [{ code: 200, error: { message: 'failed' } }, false],
+    ]) {
+        pushResponse = response;
+        const result = await sendPushooMessage({ channel: 'bark', token: 'test', title: 'test', content: 'test' });
+        assert.equal(result.ok, expected);
+    }
 });

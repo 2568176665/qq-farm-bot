@@ -151,7 +151,11 @@ async function sendPushooMessage(payload: any = {}): Promise<{ ok: boolean; code
             : await pushoo(channel, request);
 
     const raw: any = (result && typeof result === 'object') ? result : { data: result };
-    const hasError = Boolean(raw.error) || raw.ok === false || raw.success === false || raw.status === 'failed';
+    const status = String(raw.status ?? '').trim().toLowerCase();
+    const statusCode = Number(status);
+    const hasError = Boolean(raw.error) || raw.ok === false || raw.success === false
+        || ['failed', 'error', 'failure'].includes(status)
+        || (status !== '' && Number.isFinite(statusCode) && statusCode >= 400);
     const code = String(raw.code ?? raw.errcode ?? raw.retcode ?? raw.error_code ?? (hasError ? 'error' : 'ok'));
     const accepted = code === 'ok' || code === '0'
         || (code === '200' && ['pushplus', 'pushplushxtrip', 'bark'].includes(channel))

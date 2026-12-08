@@ -13,6 +13,7 @@ const { pushChannelError, sendPushChannels } = require('../../services/push');
 const { addOrUpdateAccount, deleteAccount } = store;
 const { findAccountByRef } = require('../../services/account-resolver');
 const { updateRuntimeConfig, getRuntimeConfig, getDefaultSystemConfig, getDevicePresets, getTimeZoneOptions } = require('../../config/config');
+const { formatSystemDateTime24 } = require('../../utils/utils');
 
 const {
     getAccId,
@@ -343,7 +344,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
             const title = String(body.title ?? saved.title ?? '').trim() || '账号下线提醒';
             const msg = String(body.msg ?? saved.msg ?? '').trim() || '账号下线';
-            const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+            const ts = formatSystemDateTime24();
             const results = await sendPushChannels(targets, { title: `${title}（测试）`, content: `${msg}\n\n这是一条通知测试消息。\n时间: ${ts}` });
             if (single) {
                 const [result] = results;
