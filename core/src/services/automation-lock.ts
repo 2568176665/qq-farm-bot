@@ -1,6 +1,9 @@
 export {};
 
 const { AsyncLocalStorage } = require('node:async_hooks');
+const { createModuleLogger } = require('./logger');
+const lockLogger = createModuleLogger('automation-lock');
+const SLOW_TASK_MS = 5 * 60 * 1000;
 
 interface AutomationLockStore {
     exclusive: true;
@@ -38,9 +41,17 @@ function runExclusiveAutomationTask<T>(
         if (cancelled) return undefined as T;
         running = true;
         const taskStore: AutomationLockStore = { exclusive: true, active: true };
+        const startedAt = Date.now();
+        const slowTimer = setTimeout(() => {
+            lockLogger.warn(`自动任务持锁时间过长: ${taskName}`, {
+                module: 'automation', event: '自动任务锁', task: taskName, durationMs: Date.now() - startedAt,
+            });
+        }, SLOW_TASK_MS);
+        slowTimer.unref();
         try {
             return await storage.run(taskStore, taskFn);
         } finally {
+            clearTimeout(slowTimer);
             taskStore.active = false;
             running = false;
         }
