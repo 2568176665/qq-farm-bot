@@ -1391,7 +1391,7 @@ async function handleApiCall(msg: any): Promise<void> {
                 default:
                     error = 'Unknown method';
                 }
-            }, { waitTimeoutMs: 60_000 });
+            }, { waitTimeoutMs: 5_000 });
         }
     } catch (e: any) {
         error = {

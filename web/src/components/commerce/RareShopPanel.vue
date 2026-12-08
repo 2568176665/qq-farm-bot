@@ -113,7 +113,7 @@ async function confirmRefresh() {
   const ok = await commerceStore.refreshRare(String(currentAccountId.value || ''))
   refreshOpen.value = false
   if (ok)
-    toast.success('已看完广告，稀有种子已刷新')
+    toast.success('稀有货架已刷新')
   else
     toast.error(error.value || '广告刷新失败，请稍后重试')
 }
@@ -282,7 +282,7 @@ onBeforeUnmount(() => {
       >
         <div v-if="!rareRefreshing" class="rare-dialog__body">
           <p>本架未购买的稀有种子会被替换。</p>
-          <p>看广告刷新需要你在手机上自行看完广告；这里只是代为提交广告奖励请求，服务端按广告平台回执判定，自动领取大概率失败。每自然日只尝试一次。</p>
+          <p>看广告刷新需要你在手机上自行看完广告；这里只是代为提交广告奖励请求，服务端按广告平台回执判定，领取可能失败。</p>
         </div>
         <div v-else class="rare-dialog__playing">
           <span class="i-svg-spinners-90-ring-with-bg" />
