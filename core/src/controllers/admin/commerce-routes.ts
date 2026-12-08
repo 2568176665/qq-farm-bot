@@ -110,6 +110,12 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
         ctx.provider.purchaseMallProduct(accountId, req.body?.goodsId, req.body?.count, req.body?.slotType, req.body?.expectedPrice)
     )));
 
+    app.get('/api/rare-shop', withAccount((accountId: string) => ctx.provider.getRareShop(accountId)));
+    app.post('/api/rare-shop/refresh', withAccount((accountId: string) => ctx.provider.refreshRareShop(accountId)));
+    app.post('/api/rare-shop/purchase', withAccount((accountId: string, req: Request) => (
+        ctx.provider.purchaseRareShop(accountId, req.body?.index, req.body?.count, req.body?.expected)
+    )));
+
     app.get('/api/mystery-shop', withAccount((accountId: string) => (
         ctx.provider.getMysteryShop(accountId)
     )));

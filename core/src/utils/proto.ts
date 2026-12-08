@@ -26,6 +26,7 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'plantpb.proto'),
         getResourcePath('proto', 'corepb.proto'),
         getResourcePath('proto', 'shoppb.proto'),
+        getResourcePath('proto', 'iaapb.proto'),
         getResourcePath('proto', 'friendpb.proto'),
         getResourcePath('proto', 'weatherpb.proto'),
         getResourcePath('proto', 'visitpb.proto'),
@@ -158,6 +159,12 @@ async function loadProto(): Promise<void> {
     types.ShopProfilesReply = root.lookupType('gamepb.shoppb.ShopProfilesReply');
     types.ShopInfoRequest = root.lookupType('gamepb.shoppb.ShopInfoRequest');
     types.ShopInfoReply = root.lookupType('gamepb.shoppb.ShopInfoReply');
+    for (const name of ['RefreshShopInfoRequest', 'RefreshShopInfoReply', 'RefreshShopBuyRequest', 'RefreshShopBuyReply']) {
+        types[name] = root.lookupType(`gamepb.shoppb.${name}`);
+    }
+    for (const name of ['RequestAdRequest', 'RequestAdReply', 'ReportAdRequest', 'ReportAdReply']) {
+        types[name] = root.lookupType(`gamepb.iaapb.${name}`);
+    }
     types.BuyGoodsRequest = root.lookupType('gamepb.shoppb.BuyGoodsRequest');
     types.BuyGoodsReply = root.lookupType('gamepb.shoppb.BuyGoodsReply');
     types.GetMonthCardInfosRequest = root.lookupType('gamepb.mallpb.GetMonthCardInfosRequest');
