@@ -30,6 +30,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   friend_help_protect_dog_ignore_exp_limit: boolean;
   /** 自动给白名单好友投放农场级道具（小兔子 / 发疯大葱 / 烟花桶）；默认关闭。 */
   friend_item_auto_place: boolean;
+  close_friend_auto_reward: boolean;
   task: boolean;
   fertilizer_gift: boolean;
   fertilizer_buy_organic: boolean;

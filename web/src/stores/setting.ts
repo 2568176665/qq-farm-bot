@@ -68,6 +68,7 @@ export interface AutomationConfig {
   friend_help_protect_dog_ignore_exp_limit?: boolean
   /** 自动给白名单好友投放农场级道具；默认关闭。 */
   friend_item_auto_place?: boolean
+  close_friend_auto_reward?: boolean
   fertilizer_gift?: boolean
   fertilizer_buy_organic?: boolean
   fertilizer_buy_normal?: boolean

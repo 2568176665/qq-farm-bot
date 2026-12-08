@@ -73,6 +73,7 @@ let badOperationLimitReached: boolean = false;
 let friendItemPlaceDate: string = '';
 let lastFriendItemPlaceAt: number = 0;
 let friendItemPlaceRunning: boolean = false;
+let lastCloseFriendRewardAt: number = 0;
 
 // Captured PutWeeds/PutInsects replies both consume operation 10003.
 // PutInsects additionally reports 10004, but 10003 is the shared daily quota.
@@ -420,7 +421,8 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
 
     // 自动投放道具也算一种好友操作：偷菜/帮忙/捣乱全关时仍需进循环，否则投放分支永远不可达。
     const itemPlaceEnabled: boolean = isAutomationOn('friend_item_auto_place');
-    const hasAnyFriendOp: boolean = effectiveHelpEnabled || effectiveStealEnabled || effectiveBadEnabled || itemPlaceEnabled;
+    const rewardEnabled: boolean = isAutomationOn('close_friend_auto_reward');
+    const hasAnyFriendOp: boolean = effectiveHelpEnabled || effectiveStealEnabled || effectiveBadEnabled || itemPlaceEnabled || rewardEnabled;
     if (isCheckingFriends || !state.gid || !hasAnyFriendOp) return false;
     if (inFriendQuietHours()) return false;
 
@@ -443,6 +445,22 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
     }
 
     try {
+        if (rewardEnabled && Date.now() - lastCloseFriendRewardAt >= 30 * 60 * 1000 && canContinue()) {
+            lastCloseFriendRewardAt = Date.now();
+            try {
+                await runExclusiveAutomationTask('close_friend_reward', () => (
+                    require('../close-friend-auto-reward').claimCloseFriendRewards({
+                        accountId,
+                        canContinue: () => canContinue() && isAutomationOn('close_friend_auto_reward'),
+                        onError: (error: any, gid: string) => logWarn('密友', `自动领奖未确认（${gid}）：${error.message}`),
+                    })
+                ), { detached: true });
+            } catch (error: any) {
+                logWarn('密友', `自动领奖失败：${error.message}`);
+            }
+        }
+        if (!effectiveHelpEnabled && !effectiveStealEnabled && !effectiveBadEnabled && !itemPlaceEnabled) return true;
+        if (!canContinue()) return false;
         const friendsReply: any = await runExclusiveAutomationTask('friend_list', () => (
             canContinue() ? getAllFriends() : null
         ), { detached: true });

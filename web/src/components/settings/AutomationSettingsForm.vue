@@ -460,7 +460,14 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.friend_item_auto_place" class="automation-setting-item" label="自动投放道具" />
               </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.close_friend_auto_reward" class="automation-setting-item" label="自动领取密友升级奖励" />
+              </div>
             </div>
+
+            <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。
+            </p>
 
             <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-blue-200 pt-3 dark:border-blue-800">
               <NSelect
