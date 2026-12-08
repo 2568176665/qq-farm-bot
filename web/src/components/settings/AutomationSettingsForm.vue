@@ -140,6 +140,22 @@ const ranchFeedStages = [
     <div class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
       <div v-if="inRanch" class="automation-card-column">
         <section class="farm-card rounded-2xl p-4">
+          <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">稀有商店</h4>
+          <p class="mt-1 text-xs text-gray-500">每日尝试先购买当前货架、再通过广告刷新并购买新货架；结果不明确时当天不重复尝试。</p>
+          <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BaseSwitch v-model="settings.automation.rare_shop_auto_refresh" label="自动刷新并购买" />
+            <BaseSwitch v-model="settings.automation.rare_shop_allow_gold" label="允许金币" :disabled="!settings.automation.rare_shop_auto_refresh" />
+            <BaseSwitch v-model="settings.automation.rare_shop_allow_diamond" label="允许钻石" :disabled="!settings.automation.rare_shop_auto_refresh" />
+            <BaseSwitch v-model="settings.automation.rare_shop_only_missing_illustrated" label="仅购买未解锁图鉴" :disabled="!settings.automation.rare_shop_auto_refresh" />
+            <BaseSwitch v-model="settings.automation.rare_shop_purchase_notify" label="购买提醒" :disabled="!settings.automation.rare_shop_auto_refresh" />
+          </div>
+          <div v-if="settings.automation.rare_shop_auto_refresh" class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+            <label>执行时间 <input v-model="settings.automation.rare_shop_execute_time" type="time"></label>
+            <label>错峰分钟 <input v-model.number="settings.automation.rare_shop_stagger_minutes" type="number" min="0" max="59" class="w-16"></label>
+          </div>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600 dark:bg-green-900/25 dark:text-green-400">
               <span class="i-fa-solid-paw text-xl" />

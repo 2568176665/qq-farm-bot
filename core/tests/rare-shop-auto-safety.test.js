@@ -1,0 +1,44 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const auto = require('../dist/services/rare-shop-auto');
+
+test('未知购买和刷新结果当日不重复执行', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rare-auto-'));
+    const filePath = path.join(dir, 'state.json');
+    let buys = 0;
+    let refreshes = 0;
+    const options = {
+        filePath, accountId: 'test',
+        automation: { rare_shop_auto_refresh: true, rare_shop_allow_gold: true },
+        getShop: async () => ({ goods: [{ index: 1, reward: { id: 42 }, price: { id: 1001, count: 5, balance: 100 }, remaining: 2, available: true, affordable: true }] }),
+        buy: async () => { buys++; throw new Error('结果未知'); },
+        refresh: async () => { refreshes++; throw new Error('结果未知'); },
+    };
+    try {
+        await auto.checkRareShopTick(options);
+        await auto.checkRareShopTick(options);
+        assert.equal(buys, 1);
+        assert.equal(refreshes, 1);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('图鉴未知时不自动购买', () => {
+    const decision = auto.decideRareShopTick({ goods: [{ available: true, affordable: true, reward: { id: 42 }, price: { id: 1001 } }] },
+        { rare_shop_auto_refresh: true, rare_shop_allow_gold: true, rare_shop_only_missing_illustrated: true },
+        auto.emptyState(), '2026-01-01', { unlockedIllustratedSeedIds: null });
+    assert.deepEqual(decision.buyCandidates, []);
+});
+
+test('状态文件损坏时不执行任何操作', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rare-auto-'));
+    const filePath = path.join(dir, 'state.json');
+    fs.writeFileSync(filePath, '{');
+    let calls = 0;
+    try {
+        await assert.rejects(auto.checkRareShopTick({ filePath, accountId: 'test', automation: { rare_shop_auto_refresh: true }, getShop: async () => { calls++; } }));
+        assert.equal(calls, 0);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

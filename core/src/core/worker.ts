@@ -475,6 +475,18 @@ function stopMysteryShopTimer(): void {
     workerScheduler.clear('mystery_shop_after_save');
 }
 
+function startRareShopTimer(): void {
+    workerScheduler.clear('rare_shop_interval');
+    const auto = require('../services/rare-shop-auto');
+    if (!loginReady || !auto.isRareShopAutomationEnabled(getAutomation())) return;
+    workerScheduler.setIntervalTask('rare_shop_interval', auto.RARE_SHOP_CHECK_INTERVAL_MS, () => {
+        runExclusiveAutomationTask('rare_shop', () => runWithRequestClass('background', () => auto.checkRareShopTick()))
+            .then((result: any) => {
+                if (result.notifications?.length) sendToMaster({ type: 'push_notify', candidates: result.notifications });
+            }).catch((error: any) => logWarn('商城', `稀有商店自动任务失败: ${error.message}`));
+    }, { phaseMs: 7 * 60 * 1000 });
+}
+
 
 /**
  * 登录完成后的启动序列。
@@ -517,6 +529,7 @@ function startBusinessLoops(): void {
     startUnifiedScheduler();
     startDailyRoutineTimer(false);
     startMysteryShopTimer();
+    startRareShopTimer();
     startYishuTimer(workerScheduler, () => loginReady);
 }
 
@@ -615,6 +628,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             }
 
             startMysteryShopTimer();
+            startRareShopTimer();
             startYishuTimer(workerScheduler, () => loginReady);
         }
     }
