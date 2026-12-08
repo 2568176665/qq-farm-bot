@@ -43,3 +43,23 @@ test('automation lock allows nested calls in the same task', async () => {
 
     assert.equal(maxActive, 2);
 });
+
+test('queue timeout cancels only the waiting task and preserves the held lock', async () => {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    let timedOutTaskRan = false;
+    let nextTaskRan = false;
+    const first = runExclusiveAutomationTask('held', () => held);
+    const expired = runExclusiveAutomationTask('expired', () => { timedOutTaskRan = true; }, { waitTimeoutMs: 10 });
+    const next = runExclusiveAutomationTask('next', () => { nextTaskRan = true; });
+    await assert.rejects(expired, { code: 'AUTOMATION_LOCK_WAIT_TIMEOUT' });
+    assert.equal(nextTaskRan, false);
+    release();
+    await Promise.all([first, next]);
+    assert.equal(timedOutTaskRan, false);
+    assert.equal(nextTaskRan, true);
+});
+
+test('queue timeout stops counting when a task starts', async () => {
+    await runExclusiveAutomationTask('slow', () => new Promise(resolve => setTimeout(resolve, 30)), { waitTimeoutMs: 5 });
+});
