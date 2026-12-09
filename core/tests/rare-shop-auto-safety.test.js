@@ -3,9 +3,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const auto = require('../dist/services/rare-shop-auto');
+const auto = require('../src/services/rare-shop-auto');
 
-test('未知购买和刷新结果当日不重复执行', async () => {
+test('未知购买结果当日不重复执行，不发起广告刷新', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rare-auto-'));
     const filePath = path.join(dir, 'state.json');
     let buys = 0;
@@ -21,7 +21,7 @@ test('未知购买和刷新结果当日不重复执行', async () => {
         await auto.checkRareShopTick(options);
         await auto.checkRareShopTick(options);
         assert.equal(buys, 1);
-        assert.equal(refreshes, 1);
+        assert.equal(refreshes, 0);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -30,6 +30,23 @@ test('图鉴未知时不自动购买', () => {
         { rare_shop_auto_refresh: true, rare_shop_allow_gold: true, rare_shop_only_missing_illustrated: true },
         auto.emptyState(), '2026-01-01', { unlockedIllustratedSeedIds: null });
     assert.deepEqual(decision.buyCandidates, []);
+});
+
+test('自动购买当前货架时不发起广告刷新', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rare-auto-'));
+    const filePath = path.join(dir, 'state.json');
+    const calls = [];
+    try {
+        const result = await auto.checkRareShopTick({ filePath, accountId: 'test',
+            automation: { rare_shop_auto_refresh: true, rare_shop_allow_gold: true },
+            getShop: async () => ({ goods: [{ index: 1, reward: { id: 42 }, price: { id: 1001, count: 5, balance: 100 }, remaining: 2, available: true, affordable: true }] }),
+            buy: async (...args) => { calls.push(args); return {}; },
+            refresh: async () => { throw new Error('不应发起广告请求'); },
+        });
+        assert.equal(calls.length, 1);
+        assert.equal(result.bought.length, 1);
+        assert.equal(result.refreshed, false);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('状态文件损坏时不执行任何操作', async () => {

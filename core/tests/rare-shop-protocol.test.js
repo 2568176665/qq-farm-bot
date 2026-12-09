@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const network = require('../dist/utils/network');
-const { loadProto, types } = require('../dist/utils/proto');
+const network = require('../src/utils/network');
+const { loadProto, types } = require('../src/utils/proto');
 const calls = [];
 let stock = 4;
 network.sendMsgAsync = async (_service, method) => {
@@ -11,7 +11,7 @@ network.sendMsgAsync = async (_service, method) => {
     if (method === 'ReportAd') return { body: types.ReportAdReply.encode({ success: true }).finish() };
     throw new Error(`unexpected ${method}`);
 };
-const shop = require('../dist/services/rare-shop');
+const shop = require('../src/services/rare-shop');
 
 test('稀有商店协议解析库存及价格，超过库存不下单', async () => {
     await loadProto();
@@ -21,8 +21,8 @@ test('稀有商店协议解析库存及价格，超过库存不下单', async ()
     assert.equal(calls.includes('RefreshShopBuy'), false);
 });
 
-test('广告上报成功但货架未变化时不宣称刷新成功', async () => {
+test('广告刷新不可用时不向服务端提交广告请求', async () => {
     calls.length = 0;
-    await assert.rejects(shop.refreshWithAd(), { code: 'RARE_SHOP_REFRESH_UNCONFIRMED' });
-    assert.deepEqual(calls, ['RefreshShopInfo', 'RequestAd', 'ReportAd', 'RefreshShopInfo', 'RefreshShopInfo']);
+    await assert.rejects(shop.refreshWithAd(), { code: 'RARE_SHOP_AD_UNAVAILABLE' });
+    assert.deepEqual(calls, []);
 });

@@ -1,17 +1,15 @@
 export {};
 /**
- * 稀有商店每日自动化：看一次广告刷新货架，再把新刷出来的稀有种子买下来。
+ * 稀有商店自动化：按设置购买当前货架中的稀有种子。
  *
  * 一天一次是按系统时区自然日判定的，状态写在 data/rare-shop-state.json。
- * 执行顺序刻意是「先买当前货架 → 再看广告刷新 → 再买新货架」：
- * 官方提示未购买货架会被刷新替换，先买不会浪费当前这一架。
  */
 
 import type { PushNotification } from '../config/notification-types';
 
 const { getDataFile } = require('../config/runtime-paths');
 const { readJsonFileStrict, writeJsonFileAtomic } = require('./json-db');
-const { getSystemDateKey, getServerTimeSec, log, logWarn } = require('../utils/utils');
+const { getSystemDateKey, log, logWarn } = require('../utils/utils');
 
 const crypto = require('node:crypto');
 const GOLD_ITEM_ID = 1001;
@@ -142,7 +140,7 @@ function decideRareShopTick(shop: any, automation: any = {}, state: RareShopStat
         if (onlyMissing && (!(unlockedIllustrated instanceof Set) || unlockedIllustrated.has(Math.max(0, Number(slot?.reward?.id) || 0)))) return false;
         return !bought.has(slotKey(slot));
     });
-    return { shouldRefresh: !normalized.refreshed, buyCandidates, dateKey };
+    return { shouldRefresh: false, buyCandidates, dateKey };
 }
 
 function readState(options: StateOptions = {}): Record<string, any> {
@@ -229,7 +227,6 @@ async function checkRareShopTick(options: StateOptions & {
     automation?: any;
     accountId?: string;
     getShop?: () => Promise<any>;
-    refresh?: () => Promise<any>;
     buy?: (index: number, count: number, expected: any) => Promise<any>;
 } = {}): Promise<{ skipped?: string; refreshed?: boolean; bought: any[]; notifications: PushNotification[] }> {
     const automation = options.automation || require('../models/store').getAutomation() || {};
@@ -251,7 +248,6 @@ async function checkRareShopTick(options: StateOptions & {
     };
     const commerce = require('./commerce');
     const getShop = options.getShop || commerce.getRareShop;
-    const refresh = options.refresh || commerce.refreshRareShop;
     const buy = options.buy || ((index: number, count: number, expected: any) => commerce.purchaseRareShop(index, count, expected));
 
     let shop: any;
@@ -264,36 +260,13 @@ async function checkRareShopTick(options: StateOptions & {
         return { skipped: 'error', bought: [], notifications: [] };
     }
 
-    let decision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
+    const decision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
     if (decision.skipped === 'waiting') {
         // 还没到配置的执行时刻：保持状态不动，下一轮（30 分钟后）再看。
         return { skipped: 'waiting', bought: [], notifications: [] };
     }
     const bought = await buySlots(decision.buyCandidates, buy, state, accountId, options);
 
-    let refreshed = false;
-    if (decision.shouldRefresh) {
-        state.refreshed = true;
-        saveAccountState(accountId, state, options);
-        try {
-            shop = await refresh();
-            refreshed = true;
-            state.refreshed = true;
-            state.refreshedAt = getServerTimeSec() * 1000;
-            log('商城', '稀有商店已通过免费广告刷新一架', {
-                module: 'shop', event: '稀有商店广告刷新', result: 'success',
-            });
-        } catch (error: any) {
-            logWarn('商城', `稀有商店广告刷新失败: ${error.message}`, {
-                module: 'shop', event: '稀有商店广告刷新', result: 'error',
-            });
-        }
-    }
-
-    if (refreshed) {
-        decision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
-        bought.push(...await buySlots(decision.buyCandidates, buy, state, accountId, options));
-    }
     saveAccountState(accountId, state, options);
 
     const notifications: PushNotification[] = [];
@@ -308,7 +281,7 @@ async function checkRareShopTick(options: StateOptions & {
             content: lines.join('、'),
         } as PushNotification);
     }
-    return { refreshed, bought, notifications };
+    return { refreshed: false, bought, notifications };
 }
 
 module.exports = {

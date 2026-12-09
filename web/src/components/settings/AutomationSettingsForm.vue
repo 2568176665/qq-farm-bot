@@ -152,9 +152,9 @@ const ranchFeedStages = [
       <div v-if="inRanch" class="automation-card-column">
         <section v-if="panel === 'automation'" class="farm-card rounded-2xl p-4">
           <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">稀有商店</h4>
-          <p class="mt-1 text-xs text-gray-500">每日尝试先购买当前货架、再通过广告刷新并购买新货架；结果不明确时当天不重复尝试。</p>
+          <p class="mt-1 text-xs text-gray-500">定时检查当前货架；购买结果不明确时当天不重复尝试。广告刷新需在游戏内完成。</p>
           <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <BaseSwitch v-model="settings.automation.rare_shop_auto_refresh" label="自动刷新并购买" />
+            <BaseSwitch v-model="settings.automation.rare_shop_auto_refresh" label="自动购买稀有种子" />
             <BaseSwitch v-model="settings.automation.rare_shop_allow_gold" label="允许金币" :disabled="!settings.automation.rare_shop_auto_refresh" />
             <BaseSwitch v-model="settings.automation.rare_shop_allow_diamond" label="允许钻石" :disabled="!settings.automation.rare_shop_auto_refresh" />
             <BaseSwitch v-model="settings.automation.rare_shop_only_missing_illustrated" label="仅购买未解锁图鉴" :disabled="!settings.automation.rare_shop_auto_refresh" />

@@ -14,7 +14,7 @@ export {};
 
 const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { toLong, toNum, sleep } = require('../utils/utils');
+const { toLong, toNum } = require('../utils/utils');
 
 const SHOP_SERVICE = 'gamepb.shoppb.ShopService';
 const IAA_SERVICE = 'gamepb.iaapb.IaaService';
@@ -92,29 +92,8 @@ async function reportAd(token: string): Promise<void> {
     if (reply?.success !== true) throw businessError('RARE_SHOP_AD_REPORT_FAILED', '广告观看未确认，稀有商店尚未刷新');
 }
 
-function goodsSignature(shop: any): string {
-    return (Array.isArray(shop?.goods) ? shop.goods : [])
-        .map((item: any) => `${item.index}:${item.itemId}:${item.remaining}:${item.priceId}:${item.price}`)
-        .sort()
-        .join('|');
-}
-
-/** 领取广告奖励后重读货架；上报回包可能早于服务端换架，未变化时短暂等待再读一次。 */
 async function refreshWithAd(): Promise<any> {
-    return serialize(async () => {
-        const before = await getShopInfo();
-        const token = await requestAd();
-        await reportAd(token);
-        let after = await getShopInfo();
-        if (goodsSignature(before) === goodsSignature(after)) {
-            await sleep(400);
-            after = await getShopInfo();
-        }
-        if (goodsSignature(before) === goodsSignature(after) && after.adRemaining >= before.adRemaining) {
-            throw businessError('RARE_SHOP_REFRESH_UNCONFIRMED', '广告上报后未确认刷新，请在游戏中核对');
-        }
-        return after;
-    });
+    throw businessError('RARE_SHOP_AD_UNAVAILABLE', '请在游戏内观看广告刷新，再返回面板重新读取货架');
 }
 
 /**
