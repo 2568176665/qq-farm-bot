@@ -78,6 +78,10 @@ function getProtocolErrorMessage(err: any): string {
 }
 
 function handleApiError(res: Response, err: any): void {
+    if (err?.code === 'AUTOMATION_LOCK_WAIT_TIMEOUT') {
+        res.json({ ok: false, code: err.code, error: '后台任务繁忙，请稍后重试' });
+        return;
+    }
     const protocolMessage = getProtocolErrorMessage(err);
     const payload: any = {
         ok: false,

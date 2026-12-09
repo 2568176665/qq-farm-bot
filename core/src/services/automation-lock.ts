@@ -19,6 +19,7 @@ interface AutomationLockStore {
 const storage: any = new AsyncLocalStorage();
 let tail: Promise<void> = Promise.resolve();
 let running = false;
+let runningTask = '';
 
 function runExclusiveAutomationTask<T>(
     taskName: string,
@@ -35,6 +36,9 @@ function runExclusiveAutomationTask<T>(
         ? new Promise<never>((_resolve, reject) => {
             waitTimer = setTimeout(() => {
                 cancelled = true;
+                lockLogger.warn(`自动任务锁等待超时: ${taskName}`, {
+                    module: 'automation', event: '自动任务锁等待超时', task: taskName, owner: runningTask, waitMs: waitTimeout,
+                });
                 reject(Object.assign(new Error(`等待自动任务锁超时: ${taskName}`), {
                     code: 'AUTOMATION_LOCK_WAIT_TIMEOUT', taskName,
                 }));
@@ -46,6 +50,7 @@ function runExclusiveAutomationTask<T>(
         if (waitTimer) clearTimeout(waitTimer);
         if (cancelled) return undefined as T;
         running = true;
+        runningTask = taskName;
         const taskStore: AutomationLockStore = { exclusive: true, active: true };
         const startedAt = Date.now();
         const slowTimer = setTimeout(() => {
@@ -65,6 +70,7 @@ function runExclusiveAutomationTask<T>(
             clearTimeout(stuckTimer);
             taskStore.active = false;
             running = false;
+            runningTask = '';
         }
     });
     tail = run.then(() => undefined, () => undefined);

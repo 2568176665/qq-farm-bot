@@ -34,9 +34,19 @@ export const useBagStore = defineStore('bag', () => {
     loading.value = true
     const request = (async () => {
       try {
-        const res = await api.get('/api/bag', {
+        let res = await api.get('/api/bag', {
           headers: { 'x-account-id': requestedId },
-        })
+          skipErrorToast: true,
+        } as any)
+        if (res.data?.code === 'AUTOMATION_LOCK_WAIT_TIMEOUT') {
+          await new Promise(resolve => setTimeout(resolve, 1000))
+          if (String(useAccountStore().currentAccountId || '') !== requestedId)
+            return
+          res = await api.get('/api/bag', {
+            headers: { 'x-account-id': requestedId },
+            skipErrorToast: true,
+          } as any)
+        }
         const acc = useAccountStore()
         const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
         if (curId !== requestedId)
@@ -46,7 +56,7 @@ export const useBagStore = defineStore('bag', () => {
           originalItems.value = Array.isArray(res.data.data.originalItems) ? res.data.data.originalItems : []
           systemItems.value = Array.isArray(res.data.data.systemItems) ? res.data.data.systemItems : []
         }
-        else if (res.data && res.data.ok === false && res.data.error) {
+        else if (res.data && res.data.ok === false && res.data.error && res.data.code !== 'AUTOMATION_LOCK_WAIT_TIMEOUT') {
           allItems.value = []
           originalItems.value = []
           systemItems.value = []
