@@ -51,7 +51,7 @@ const waitingForAnimalOptions = computed(() => needsAnimalOptions.value && !ranc
 
 /** 只把牧场相关开关交给后端，避免整份账号配置被覆盖。 */
 function ranchAutomationOnly(automation: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(automation || {}).filter(([key]) => key.startsWith('ranch_')))
+  return Object.fromEntries(Object.entries(automation || {}).filter(([key]) => key.startsWith('ranch_') || key.startsWith('rare_shop_')))
 }
 
 function syncFromStore() {

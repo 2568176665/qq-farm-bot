@@ -157,7 +157,7 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
                 (next.automation as any)[k] = normalizeRanchSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
-            } else if (YISHU_TUNING_KEYS.has(k)) {
+            } else if (YISHU_TUNING_KEYS.has(k) || k === 'rare_shop_execute_time' || k === 'rare_shop_stagger_minutes') {
                 // setAccountConfigSnapshot normalizes these values before saving.
                 (next.automation as any)[k] = v;
             } else {

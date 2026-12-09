@@ -412,6 +412,14 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
             } else if (k === 'fertilizer_smart_seconds') {
                 cfg.automation.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
+            } else if (k === 'rare_shop_execute_time') {
+                const match = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
+                const hour = Number(match?.[1]);
+                const minute = Number(match?.[2]);
+                cfg.automation.rare_shop_execute_time = match && hour < 24 && minute < 60
+                    ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : '';
+            } else if (k === 'rare_shop_stagger_minutes') {
+                cfg.automation.rare_shop_stagger_minutes = Math.max(0, Math.min(59, Math.floor(Number(v) || 0)));
             } else if (k === 'yishu_scan_friend_limit') {
                 (cfg.automation as any)[k] = Math.max(1, Math.min(200, Number.parseInt(String(v), 10) || 60));
             } else if (k === 'yishu_scan_interval_minutes') {
