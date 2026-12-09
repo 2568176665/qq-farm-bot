@@ -137,3 +137,12 @@ test('calendar only claims configured, unclaimed season rewards', async () => {
     await assert.rejects(h.service.operateSolarCalendar('season', { id: 4 }));
     await assert.rejects(h.service.operateSolarCalendar('unknown', { id: 4 }));
 });
+
+test('后续节令题库包含正确答案', () => {
+    const { events } = require('../dist/activity-data/solar-calendar.json');
+    for (const [id, answer] of [[406, '汤圆'], [407, '梅花'], [408, '腊八粥'], [409, '最后一个']]) {
+        const event = events.find(item => item.id === id);
+        assert.ok(event);
+        assert.ok(event.answer.split(';')[event.answer_index].includes(answer));
+    }
+});
