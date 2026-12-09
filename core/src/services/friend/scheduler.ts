@@ -327,8 +327,8 @@ async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
         const inventory: any = await getFriendInteractionItems();
         const usableIds: Set<number> = new Set((Array.isArray(inventory?.items) ? inventory.items : [])
             .filter((item: any) => item?.targetKind === 'farm')
-            .map((item: any) => toNum(item?.itemId))
-            .filter((id: number) => id > 0));
+            .map((item: any) => Number(toNum(item?.itemId)))
+            .filter((id: number) => Number.isSafeInteger(id) && id > 0));
         const itemIds: number[] = cfg.itemIds.filter((id: number) => usableIds.has(id));
         if (itemIds.length === 0) {
             log('好友', '自动投放：背包里没有配置的可投放道具', {
