@@ -11,6 +11,16 @@
 | `ccpopy` | `https://github.com/ccpopy/qq-farm-bot-upstream.git` | `master` | 原上游 PR #112–#188 主要贡献者维护；侧重协议版本对齐、双端 TSDK/WASM 更新、完整游戏配置与贴图资源、基础活动接口 |
 | `shufflewzc` | `https://github.com/shufflewzc/qq-farm-bot.git` | `master` | 基于旧上游最后版本 `5049f69` 继续维护；侧重「以薯换福」好友比价与自动挂机、回归测试修复、专题文档与个人自用部署脚本 |
 
+## 其他值得跟踪的项目
+
+这些仓库未配置为 Git remote；比较前先确认默认分支、提交与许可证，按功能审查后再决定是否复用代码。
+
+| 仓库 | 默认分支 | 关注方向 |
+| --- | --- | --- |
+| [muyuewang/qq-farm-bot-404](https://github.com/muyuewang/qq-farm-bot-404) | `main` | 牧场、活动、操作流水、微信登录恢复与网络稳定性 |
+| [muyuewang/qq-farm-bot-li](https://github.com/muyuewang/qq-farm-bot-li) | `main` | 原上游衍生项目，关注密友互动、游戏配置及商店修复 |
+| [BUGDey/qq-farm-bot](https://github.com/BUGDey/qq-farm-bot) | `main` | 登录与好友导入、农场工具、部署和稳定性 |
+
 ## 2026-11-27 组合合并清单
 
 ### 合自 `ccpopy/qq-farm-bot-upstream`（基线 `2563ff9` / `d6a3b25`）
