@@ -23,6 +23,12 @@ test('自动投放道具：配置字段贯通前端 store 与设置表单', () =
     assert.ok(form.includes('v-model="settings.automation.friend_item_auto_place"'), '设置页缺少自动投放总开关')
     assert.ok(form.includes('v-model:value="settings.friendItemAutoPlaceGids"'), '设置页缺少好友白名单多选')
     assert.ok(form.includes('v-model:value="settings.friendItemAutoPlaceItemIds"'), '设置页缺少道具多选')
+    assert.ok(settings.includes(':account-id="currentAccountId || \'\'"'))
+    assert.ok(settings.includes(':connected="!!currentAccountId && isAccountConnected(currentAccountId)"'))
+    assert.ok(form.includes('friendStore.fetchFriends(accountId)'))
+    assert.ok(form.includes('friendStore.fetchInteractionItems(accountId)'))
+    assert.ok(form.includes("item.targetKind === 'farm'"))
+    assert.ok(form.includes('留空自动选择可用道具'))
 })
 
 test('自动投放道具：后端按白名单 + 库存清单 + 上限约束执行', () => {
@@ -32,8 +38,7 @@ test('自动投放道具：后端按白名单 + 库存清单 + 上限约束执�
     // 白名单/道具/间隔配置必须由后端提供，否则定时逻辑拿不到。
     assert.ok(config.includes('getFriendItemAutoPlaceConfig'))
 
-    // 三项缺一不可：空白名单不动作，空道具列表不动作。
-    assert.ok(scheduler.includes('if (!cfg.gids.length || !cfg.itemIds.length) return;'))
+    assert.ok(scheduler.includes('if (!cfg.gids.length) return;'))
     assert.ok(scheduler.includes('friendGids.has(gid) && !blacklist.has(gid) && canScanFriend(gid)'),
         '白名单必须再过一遍好友/黑名单/可扫描校验')
 

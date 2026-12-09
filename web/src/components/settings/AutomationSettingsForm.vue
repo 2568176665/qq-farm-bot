@@ -2,15 +2,15 @@
 import type { SettingsState } from '@/stores/setting'
 import { NCheckbox, NCheckboxGroup } from 'naive-ui/es/checkbox'
 import { NSelect } from 'naive-ui/es/select'
-import { computed, onMounted, reactive, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import HourInput from '@/components/ui/HourInput.vue'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
-import { useActivityClock } from '@/views/activity-center/useActivityClock'
 import { useFriendStore } from '@/stores/friend'
+import { useActivityClock } from '@/views/activity-center/useActivityClock'
 import RanchCubPriority from './RanchCubPriority.vue'
 
 export type AutomationSettingsFormModel = Pick<
@@ -59,7 +59,6 @@ const yishuSellTimeOptions = [{ label: '不限', value: '' }, ...Array.from({ le
   return { label: time, value: time }
 })]
 
-// 自动投放道具的好友 / 道具候选：好友列表按需加载，道具清单跟随物品表按 type=23 + 无 interaction_type 判定。
 const friendStore = useFriendStore()
 const friendItemOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
   .map((friend: any) => ({
@@ -68,29 +67,41 @@ const friendItemOptions = computed(() => (Array.isArray(friendStore.friends) ? f
   }))
   .filter((option: { value: number }) => Number.isFinite(option.value) && option.value > 0))
 
-// 可投放好友农场的农场级道具（type=23、无 interaction_type）。实际能否投放仍由后端清单逐项校验。
-const FRIEND_PLACEMENT_ITEMS: Array<{ label: string, value: number }> = [
-  { label: '小兔子（6011，+10 亲密度）', value: 6011 },
-  { label: '发疯大葱（6012，+20 亲密度）', value: 6012 },
-  { label: '烟花·玉兔望月（6001）', value: 6001 },
-  { label: '烟花·花好月圆（6002）', value: 6002 },
-]
-const friendItemItemOptions = computed(() => FRIEND_PLACEMENT_ITEMS)
+const placementItems = ref<Array<{ label: string, value: number }>>([])
+const friendItemItemOptions = computed(() => {
+  const options = [...placementItems.value]
+  for (const id of settings.value.friendItemAutoPlaceItemIds || []) {
+    if (!options.some(option => option.value === id))
+      options.push({ label: `道具 ${id}（当前不可用）`, value: id })
+  }
+  return options
+})
 
 function toNumber(value: unknown): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : 0
 }
 
-onMounted(() => {
-  if (props.accountId && props.connected)
-    void friendStore.fetchFriends(props.accountId)
-})
+let placementRequest = 0
+async function loadPlacementOptions() {
+  const request = ++placementRequest
+  const accountId = props.accountId
+  placementItems.value = []
+  if (!accountId || !props.connected || !settings.value.automation.friend_item_auto_place)
+    return
+  void friendStore.fetchFriends(accountId)
+  const loaded = await friendStore.fetchInteractionItems(accountId)
+  if (request !== placementRequest || accountId !== props.accountId || !loaded)
+    return
+  placementItems.value = friendStore.interactionItems
+    .filter(item => item.targetKind === 'farm')
+    .map(item => ({ label: `${item.name}（库存 ${item.count}）`, value: toNumber(item.itemId) }))
+    .filter(option => Number.isSafeInteger(option.value) && option.value > 0)
+}
 
-watch(() => [props.accountId, props.connected], ([accountId, connected]) => {
-  if (accountId && connected)
-    void friendStore.fetchFriends(String(accountId))
-})
+watch(() => [props.accountId, props.connected, settings.value.automation.friend_item_auto_place], () => {
+  void loadPlacementOptions()
+}, { immediate: true })
 
 const ripeningOnly = computed(() => ['normal_ripen', 'organic_ripen'].includes(settings.value.automation.fertilizer ?? 'none'))
 const ripeningEnabled = computed(() => ripeningOnly.value || settings.value.automation.fertilizer === 'smart')
@@ -476,20 +487,32 @@ const ranchFeedStages = [
                 filterable
                 clearable
                 :options="friendItemOptions"
+                :loading="friendStore.loading"
                 placeholder="选择要投放的好友（可多选）"
               />
+              <p v-if="friendStore.friendsError" class="text-xs text-red-600">
+                {{ friendStore.friendsError }} <button type="button" @click="loadPlacementOptions">
+                  重试
+                </button>
+              </p>
               <NSelect
                 v-model:value="settings.friendItemAutoPlaceItemIds"
                 multiple
                 :options="friendItemItemOptions"
-                placeholder="选择投放的道具（可多选，每轮每个好友只投第一种）"
+                :loading="friendStore.interactionItemsLoading"
+                placeholder="留空自动选择可用道具，或指定投放道具"
               />
+              <p v-if="friendStore.interactionItemsError" class="text-xs text-red-600">
+                {{ friendStore.interactionItemsError }} <button type="button" @click="loadPlacementOptions">
+                  重试
+                </button>
+              </p>
               <div class="flex items-center gap-2">
                 <span class="text-xs text-gray-600 dark:text-gray-300">扫描间隔（分钟）</span>
                 <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
               </div>
               <p class="text-xs text-gray-500 dark:text-gray-400">
-                只投给选中的好友（黑名单优先）。撞「同时在场上限」只会跳过并记日志，不会替对方清理；道具从自己背包扣除，请确认库存充足。
+                只投给选中的好友（黑名单优先）。不指定道具时自动选择背包中的可用农场道具；每轮每位好友投放一种。道具从自己背包扣除，达到上限时跳过。
               </p>
             </div>
           </div>
