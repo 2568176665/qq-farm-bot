@@ -4,16 +4,17 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-test('自动投放将字符串库存 ID 与数字白名单匹配', async () => {
+test('自动投放匹配字符串库存 ID，未指定道具时自动选择可用道具', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../dist/services/friend/scheduler.js'), 'utf8');
     const start = source.indexOf('async function runFriendItemAutoPlacement(');
     const end = source.indexOf('\nasync function ', start + 1);
     assert.ok(start >= 0 && end > start);
     const calls = [];
+    let selected = [6011];
     const box = {
         friendItemPlaceRunning: false, friendItemPlaceDate: '', lastFriendItemPlaceAt: 0,
         isAutomationOn: () => true, process: { env: {} },
-        getFriendItemAutoPlaceConfig: () => ({ gids: [123], itemIds: [6011], intervalMinutes: 30 }),
+        getFriendItemAutoPlaceConfig: () => ({ gids: [123], itemIds: selected, intervalMinutes: 30 }),
         getSystemDateKey: () => 'today', inFriendQuietHours: () => false,
         isGatewayHealthyForBusiness: () => true, getGatewayLoad: () => ({}),
         getFriendBlacklist: () => [], canScanFriend: () => true, toNum: v => v || 0,
@@ -25,6 +26,14 @@ test('自动投放将字符串库存 ID 与数字白名单匹配', async () => {
     vm.runInNewContext(`${source.slice(start, end)}; this.run = runFriendItemAutoPlacement`, box);
     await box.run([{ gid: 123 }]);
     assert.deepEqual(calls, [[123, 6011]]);
+    box.lastFriendItemPlaceAt = 0;
+    selected = [];
+    await box.run([{ gid: 123 }]);
+    assert.deepEqual(calls, [[123, 6011], [123, 6011]]);
+    box.lastFriendItemPlaceAt = 0;
+    selected = [9999];
+    await box.run([{ gid: 123 }]);
+    assert.equal(calls.length, 2);
 });
 
 test('牧场福利只领取免费每日罐头并核对返回商品', async () => {

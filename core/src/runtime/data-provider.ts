@@ -395,6 +395,9 @@ function createDataProvider(options: DataProviderOptions) {
                 'autoAcceptHarvestStealEnabled',
                 'autoAcceptHarvestStealHarvest',
                 'autoAcceptHarvestStealSteal',
+                'friendItemAutoPlaceGids',
+                'friendItemAutoPlaceItemIds',
+                'friendItemAutoPlaceIntervalMinutes',
             ]) {
                 copyIfPresent(key);
             }

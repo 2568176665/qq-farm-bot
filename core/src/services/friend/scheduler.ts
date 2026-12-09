@@ -293,7 +293,7 @@ async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
 
     const accountId: string = process.env.FARM_ACCOUNT_ID || '';
     const cfg = getFriendItemAutoPlaceConfig(accountId);
-    if (!cfg.gids.length || !cfg.itemIds.length) return;
+    if (!cfg.gids.length) return;
 
     const today: string = getSystemDateKey();
     if (today !== friendItemPlaceDate) {
@@ -329,7 +329,7 @@ async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
             .filter((item: any) => item?.targetKind === 'farm')
             .map((item: any) => Number(toNum(item?.itemId)))
             .filter((id: number) => Number.isSafeInteger(id) && id > 0));
-        const itemIds: number[] = cfg.itemIds.filter((id: number) => usableIds.has(id));
+        const itemIds: number[] = cfg.itemIds.length ? cfg.itemIds.filter((id: number) => usableIds.has(id)) : [...usableIds];
         if (itemIds.length === 0) {
             log('好友', '自动投放：背包里没有配置的可投放道具', {
                 module: 'friend', event: '自动投放道具', result: 'skip', reason: 'no_item',

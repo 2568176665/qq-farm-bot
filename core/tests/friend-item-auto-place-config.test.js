@@ -35,3 +35,24 @@ test('自动投放配置：账号之间隔离', () => {
     assert.deepEqual(other.gids, []);
     assert.deepEqual(other.itemIds, []);
 });
+
+test('自动投放配置经过保存接口和读取接口完整往返', async () => {
+    const { createDataProvider } = require('../dist/runtime/data-provider');
+    const { mountAccountRoutes } = require('../dist/controllers/admin/account-routes');
+    const accountId = '__test_friend_item_routes__';
+    let revision = 0;
+    const safeStore = { ...store, applyConfigSnapshot: (snapshot, options) => store.applyConfigSnapshot(snapshot, { ...options, persist: false }) };
+    const provider = createDataProvider({ workers: {}, globalLogs: [], accountLogs: [], store: safeStore,
+        getAccounts: () => ({ accounts: [{ id: accountId }] }), nextConfigRevision: () => ++revision,
+        buildConfigSnapshotForAccount: () => ({}), callWorkerApi: async () => ({}) });
+    const fields = { friendItemAutoPlaceGids: [123], friendItemAutoPlaceItemIds: [6011], friendItemAutoPlaceIntervalMinutes: 45 };
+    const saved = await provider.saveSettings(accountId, fields);
+    for (const key of Object.keys(fields)) assert.deepEqual(saved[key], fields[key]);
+    const routes = new Map();
+    const app = { get: (route, handler) => routes.set(route, handler), post: () => {}, put: () => {}, delete: () => {} };
+    mountAccountRoutes(app, { provider });
+    let reply;
+    await routes.get('/api/settings')({ headers: { 'x-account-id': accountId }, query: {} }, { json: value => { reply = value; } });
+    assert.equal(reply.ok, true);
+    for (const key of Object.keys(fields)) assert.deepEqual(reply.data[key], fields[key]);
+});
