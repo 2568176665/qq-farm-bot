@@ -17,6 +17,7 @@ function createService(goods, replyCount) {
         } },
         './model': model,
         './daily-share': { getState: () => ({ dateKey: 'today' }) },
+        '../operation-ledger': { recordLedger: () => {} },
         './operation-state': { forCurrentAccount: () => ({ withLock: fn => fn(), spend: (_input, fn) => fn() }) },
     })[name] };
     vm.runInNewContext(code, box);

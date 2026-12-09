@@ -25,6 +25,19 @@ const {
 
 function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
+    app.get('/api/operation-ledger', (req: Request, res: Response) => {
+        try {
+            const accountId = getAccId(ctx, req);
+            if (!accountId || !findAccountByRef(getAccountList(ctx), accountId)) return res.status(404).json({ ok: false, error: '账号不存在' });
+            const space = String(req.query.space || 'farm');
+            if (!['farm', 'ranch'].includes(space)) return res.status(400).json({ ok: false, error: '流水类型无效' });
+            const data = require('../../services/operation-ledger').readLedger(accountId, space, Number(req.query.days), Number(req.query.limit));
+            res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     // API: 账号管理
     app.get('/api/accounts', (req: Request, res: Response) => {
         try {

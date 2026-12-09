@@ -40,6 +40,7 @@ async function claim(): Promise<any> {
             }
             const claimed = boughtCount >= BigInt(state.limitCount);
             cached = { ...state, claimed, available: false, boughtCount: String(boughtCount) };
+            require('../operation-ledger').recordLedger('ranch', 'dailyBenefit', '领取每日福利', { count: 1, rewards: reply.reward_items.map(itemDto) });
             return { skipped: false, claimed, rewards: reply.reward_items.map(itemDto) };
         });
     }));

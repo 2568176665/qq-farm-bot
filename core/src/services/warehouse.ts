@@ -92,7 +92,9 @@ async function sellItems(items: any[]): Promise<any> {
     const payload: any[] = requested.map(toSellItem);
     const body: Uint8Array = types.SellRequest.encode(types.SellRequest.create({ items: payload })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'Sell', body);
-    return types.SellReply.decode(replyBody);
+    const reply = types.SellReply.decode(replyBody);
+    if (reply.sell_items?.length) require('./operation-ledger').recordLedger('farm', 'sell', '出售物品', { costs: reply.sell_items.map((item: any) => ({ id: String(item.id), name: getItemById(toNum(item.id))?.name || '', count: String(item.count) })), rewards: (reply.get_items || []).map((item: any) => ({ id: String(item.id), name: getItemById(toNum(item.id))?.name || '', count: String(item.count) })) });
+    return reply;
 }
 
 async function useItem(itemId: number, count: number = 1, landIds: number[] = [], uid: number = 0): Promise<any> {

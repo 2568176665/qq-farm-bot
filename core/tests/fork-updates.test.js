@@ -52,6 +52,7 @@ test('牧场福利只领取免费每日罐头并核对返回商品', async () =>
     const box = { module: { exports: {} }, exports: {}, require: name => ({
         './transport': { rpc, inScene: fn => fn() }, './model': model,
         './daily-share': { getState: () => ({ dateKey: 'today' }) },
+        '../operation-ledger': { recordLedger: () => {} },
         './operation-state': { forCurrentAccount: () => ({ withLock: fn => fn(), spend: (_input, fn) => fn() }) },
     })[name] };
     vm.runInNewContext(source, box);

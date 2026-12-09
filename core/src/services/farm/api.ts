@@ -61,7 +61,9 @@ async function harvest(landIds: number[], isAll = true): Promise<any> {
         is_all: isAll,
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body);
-    return decodeChangedLands(types.HarvestReply, replyBody);
+    const reply = decodeChangedLands(types.HarvestReply, replyBody);
+    if (reply.land?.length) require('../operation-ledger').recordLedger('farm', 'harvest', '收获作物', { count: reply.land.length });
+    return reply;
 }
 
 async function waterLand(landIds: number[]): Promise<any> {
@@ -256,7 +258,9 @@ async function buyGoods(goodsId: number, num: number, price: number): Promise<an
         price: toLong(price),
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.shoppb.ShopService', 'BuyGoods', body);
-    return types.BuyGoodsReply.decode(replyBody);
+    const reply = types.BuyGoodsReply.decode(replyBody);
+    require('../operation-ledger').recordLedger('farm', 'buy', '购买商品', { goodsId, count: num, costs: (reply.cost_items || []).map((item: any) => ({ id: String(item.id), count: String(item.count) })), rewards: (reply.get_items || []).map((item: any) => ({ id: String(item.id), count: String(item.count) })) });
+    return reply;
 }
 
 // ============ 变异图鉴 ============

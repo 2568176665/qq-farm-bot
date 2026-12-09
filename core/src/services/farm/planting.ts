@@ -183,6 +183,7 @@ async function plantSeeds(seedId: number | string, landIds: number[], options: {
             }
 
             plantedLandIds.push(resolvedMasterId);
+            require('../operation-ledger').recordLedger('farm', 'plant', `种植${getPlantNameBySeedId(toNum(seedId))}`, { seedId: String(seedId), count: 1, landIds: resolvedOccupiedIds });
             for (const occupiedId of resolvedOccupiedIds) occupiedLandIds.add(occupiedId);
             for (const expectedId of layout.landIds) reservedLandIds.add(expectedId);
         } catch (e: any) {
