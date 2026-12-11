@@ -121,7 +121,7 @@ onMounted(load)
 <template>
   <section :class="embedded ? '' : 'farm-card rounded-lg p-4'">
     <div v-if="!embedded" class="mb-4 flex items-start gap-3">
-      <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-900/25 dark:text-emerald-400">
+      <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
         <span class="i-carbon-email text-xl" />
       </div>
       <div>
@@ -139,7 +139,7 @@ onMounted(load)
         v-for="preset in PRESETS"
         :key="preset.host"
         type="button"
-        class="rounded-md border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-emerald-400 hover:text-emerald-600"
+        class="rounded-md border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-success hover:text-success"
         @click="applyPreset(preset)"
       >
         {{ preset.label }}
@@ -169,10 +169,10 @@ onMounted(load)
       QQ / 163 邮箱需要在网页端开启 SMTP 服务并生成“授权码”；587 端口请关闭 SSL。
     </p>
 
-    <div v-if="message" class="mt-3 rounded-md bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-900/20 dark:text-green-300">
+    <div v-if="message" class="mt-3 rounded-md bg-success-soft px-3 py-2 text-xs text-success">
       {{ message }}
     </div>
-    <div v-if="error" class="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
+    <div v-if="error" class="mt-3 rounded-md bg-danger-soft px-3 py-2 text-xs text-danger">
       {{ error }}
     </div>
 

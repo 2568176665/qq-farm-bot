@@ -439,7 +439,7 @@ function itemDescription(item: any): string {
 
       <!-- Loading -->
       <div v-if="loading" class="flex justify-center py-16">
-        <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
+        <div class="i-svg-spinners-90-ring-with-bg text-4xl text-success" />
       </div>
 
       <!-- ============ 种子列表 ============ -->
@@ -508,7 +508,7 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.seasons === 2 ? 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400' : 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400'"
+                      :class="item.seasons === 2 ? 'bg-accent-soft text-accent ' : 'bg-success-soft text-success '"
                     >
                       {{ item.seasons === 2 ? '双季' : '单季' }}
                     </span>
@@ -522,7 +522,7 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2 text-ink-3">
                     {{ item.exp || '-' }}
                   </td>
-                  <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
+                  <td class="px-4 py-2 text-warning font-medium">
                     {{ formatPrice(item.price, item.priceId) }}
                   </td>
                   <td class="sticky right-0 bg-surface1 px-4 py-2 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] group-hover:bg-surface3">
@@ -565,7 +565,7 @@ function itemDescription(item: any): string {
                   <span class="text-ink font-bold">{{ item.name }}</span>
                   <span
                     class="rounded-full px-1.5 py-0.5 text-xs"
-                    :class="item.seasons === 2 ? 'bg-purple-100 text-purple-600' : 'bg-green-100 text-green-600'"
+                    :class="item.seasons === 2 ? 'bg-accent-soft text-accent' : 'bg-success-soft text-success'"
                   >
                     {{ item.seasons === 2 ? '双季' : '单季' }}
                   </span>
@@ -574,7 +574,7 @@ function itemDescription(item: any): string {
                   <span>ID:{{ item.seedId }}</span>
                   <span>Lv.{{ item.requiredLevel }}</span>
                   <span>{{ formatGrowTime(item.growTime) }}</span>
-                  <span class="text-amber-600">{{ formatPrice(item.price, item.priceId) }}</span>
+                  <span class="text-warning">{{ formatPrice(item.price, item.priceId) }}</span>
                 </div>
               </div>
             </div>
@@ -655,7 +655,7 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2 text-ink-3">
                     {{ item.seedId || '-' }}
                   </td>
-                  <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
+                  <td class="px-4 py-2 text-warning font-medium">
                     {{ formatPrice(item.price, item.priceId) }}
                   </td>
                   <td class="px-4 py-2 text-ink-3">
@@ -664,7 +664,7 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-surface2 text-ink-3'"
+                      :class="item.rarity >= 3 ? 'bg-accent-soft text-accent' : item.rarity >= 1 ? 'bg-info-soft text-info' : 'bg-surface2 text-ink-3'"
                     >
                       {{ rarityLabelMap[item.rarity] || '普通' }}
                     </span>
@@ -693,7 +693,7 @@ function itemDescription(item: any): string {
                   <span class="text-ink font-bold">{{ item.name }}</span>
                   <span
                     class="rounded-full px-1.5 py-0.5 text-xs"
-                    :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : 'bg-surface2 text-ink-3'"
+                    :class="item.rarity >= 3 ? 'bg-accent-soft text-accent' : 'bg-surface2 text-ink-3'"
                   >
                     {{ rarityLabelMap[item.rarity] || '普通' }}
                   </span>
@@ -701,7 +701,7 @@ function itemDescription(item: any): string {
                 <div class="mt-1 flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>ID:{{ item.id }}</span>
                   <span v-if="item.plantName">{{ item.plantName }}</span>
-                  <span class="text-amber-600">{{ formatPrice(item.price, item.priceId) }}</span>
+                  <span class="text-warning">{{ formatPrice(item.price, item.priceId) }}</span>
                 </div>
               </div>
             </div>
@@ -767,17 +767,17 @@ function itemDescription(item: any): string {
                     {{ item.id }}
                   </td>
                   <td class="px-4 py-2">
-                    <span class="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-600 font-medium dark:bg-blue-900/30 dark:text-blue-400">
+                    <span class="rounded-full bg-info-soft px-2 py-0.5 text-xs text-info font-medium">
                       {{ itemTypeLabelMap[item.type] || `类型${item.type}` }}
                     </span>
                   </td>
-                  <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
+                  <td class="px-4 py-2 text-warning font-medium">
                     {{ item.price > 0 ? formatPrice(item.price, item.priceId) : '-' }}
                   </td>
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.canUse ? 'bg-green-100 text-green-600' : 'bg-surface2 text-ink-3'"
+                      :class="item.canUse ? 'bg-success-soft text-success' : 'bg-surface2 text-ink-3'"
                     >
                       {{ item.canUse ? '是' : '否' }}
                     </span>
@@ -788,7 +788,7 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-surface2 text-ink-3'"
+                      :class="item.rarity >= 3 ? 'bg-accent-soft text-accent' : item.rarity >= 1 ? 'bg-info-soft text-info' : 'bg-surface2 text-ink-3'"
                     >
                       {{ rarityLabelMap[item.rarity] || '普通' }}
                     </span>
@@ -819,14 +819,14 @@ function itemDescription(item: any): string {
               <div class="min-w-0 flex-1 overflow-hidden">
                 <div class="min-w-0 flex items-center gap-2">
                   <span class="min-w-0 flex-1 truncate text-ink font-bold" :title="item.name">{{ item.name }}</span>
-                  <span class="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-xs text-blue-600">
+                  <span class="shrink-0 rounded-full bg-info-soft px-1.5 py-0.5 text-xs text-info">
                     {{ itemTypeLabelMap[item.type] || `类型${item.type}` }}
                   </span>
                 </div>
                 <div class="mt-1 flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>ID:{{ item.id }}</span>
-                  <span v-if="item.price > 0" class="text-amber-600">{{ formatPrice(item.price, item.priceId) }}</span>
-                  <span v-if="item.canUse" class="text-green-600">可使用</span>
+                  <span v-if="item.price > 0" class="text-warning">{{ formatPrice(item.price, item.priceId) }}</span>
+                  <span v-if="item.canUse" class="text-success">可使用</span>
                 </div>
                 <OverflowTooltip
                   v-if="item.desc || item.effectDesc"

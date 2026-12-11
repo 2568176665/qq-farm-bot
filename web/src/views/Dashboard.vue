@@ -170,14 +170,14 @@ function formatDuration(seconds: number) {
 }
 
 const OP_META: Record<string, { label: string, icon: string, color: string }> = {
-  harvest: { label: '收获', icon: 'i-carbon-wheat', color: 'text-green-500' },
-  fertilize: { label: '施肥', icon: 'i-carbon-chemistry', color: 'text-emerald-500' },
-  plant: { label: '种植', icon: 'i-carbon-sprout', color: 'text-lime-500' },
-  steal: { label: '偷菜', icon: 'i-carbon-run', color: 'text-orange-500' },
-  helpFarming: { label: '帮务农', icon: 'i-carbon-collaborate', color: 'text-yellow-400' },
-  taskClaim: { label: '任务', icon: 'i-carbon-task-complete', color: 'text-indigo-500' },
-  sell: { label: '出售', icon: 'i-carbon-currency-dollar', color: 'text-pink-500' },
-  guardGift: { label: '同气连枝礼包', icon: 'i-carbon-gift', color: 'text-rose-500' },
+  harvest: { label: '收获', icon: 'i-carbon-wheat', color: 'text-success' },
+  fertilize: { label: '施肥', icon: 'i-carbon-chemistry', color: 'text-success' },
+  plant: { label: '种植', icon: 'i-carbon-sprout', color: 'text-success' },
+  steal: { label: '偷菜', icon: 'i-carbon-run', color: 'text-warning' },
+  helpFarming: { label: '帮务农', icon: 'i-carbon-collaborate', color: 'text-warning' },
+  taskClaim: { label: '任务', icon: 'i-carbon-task-complete', color: 'text-accent' },
+  sell: { label: '出售', icon: 'i-carbon-currency-dollar', color: 'text-danger' },
+  guardGift: { label: '同气连枝礼包', icon: 'i-carbon-gift', color: 'text-danger' },
 }
 
 const filteredOperations = computed(() => {
@@ -419,25 +419,25 @@ useIntervalFn(updateCountdowns, 1000)
         </h3>
         <div class="ov-tiles">
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-coins text-yellow-500" />金币</span>
+            <span class="ov-tile__label"><span class="i-fas-coins text-warning" />金币</span>
             <strong class="ov-tile__value">{{ formatAssetAmount(status?.status?.gold) }}</strong>
             <small v-if="(status?.sessionGoldGained || 0) !== 0" class="ov-tile__delta" :class="(status?.sessionGoldGained || 0) > 0 ? 'is-up' : 'is-down'">
               本次 {{ (status?.sessionGoldGained || 0) > 0 ? '+' : '' }}{{ formatPlainNumber(status?.sessionGoldGained) }}
             </small>
           </div>
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-ticket-alt text-emerald-500" />点券</span>
+            <span class="ov-tile__label"><span class="i-fas-ticket-alt text-success" />点券</span>
             <strong class="ov-tile__value">{{ formatAssetAmount(status?.status?.coupon) }}</strong>
             <small v-if="(status?.sessionCouponGained || 0) !== 0" class="ov-tile__delta" :class="(status?.sessionCouponGained || 0) > 0 ? 'is-up' : 'is-down'">
               本次 {{ (status?.sessionCouponGained || 0) > 0 ? '+' : '' }}{{ formatPlainNumber(status?.sessionCouponGained) }}
             </small>
           </div>
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-seedling text-amber-500" />金豆豆</span>
+            <span class="ov-tile__label"><span class="i-fas-seedling text-warning" />金豆豆</span>
             <strong class="ov-tile__value">{{ formatAssetAmount(status?.status?.goldBean) }}</strong>
           </div>
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-gem text-cyan-500" />钻石</span>
+            <span class="ov-tile__label"><span class="i-fas-gem text-info" />钻石</span>
             <strong class="ov-tile__value">{{ formatAssetAmount(diamondBalance) }}</strong>
           </div>
         </div>
@@ -450,19 +450,19 @@ useIntervalFn(updateCountdowns, 1000)
         </h3>
         <div class="ov-tiles">
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-flask text-emerald-500" />普通化肥</span>
+            <span class="ov-tile__label"><span class="i-fas-flask text-success" />普通化肥</span>
             <strong class="ov-tile__value">{{ formatBucketTime(fertilizerNormal) }}</strong>
           </div>
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-vial text-emerald-500" />有机化肥</span>
+            <span class="ov-tile__label"><span class="i-fas-vial text-success" />有机化肥</span>
             <strong class="ov-tile__value">{{ formatBucketTime(fertilizerOrganic) }}</strong>
           </div>
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-bookmark text-violet-400" />普通收藏点</span>
+            <span class="ov-tile__label"><span class="i-fas-bookmark text-accent" />普通收藏点</span>
             <strong class="ov-tile__value">{{ formatPlainNumber(collectionNormal?.count) }}</strong>
           </div>
           <div class="ov-tile">
-            <span class="ov-tile__label"><span class="i-fas-gem text-violet-400" />典藏收藏点</span>
+            <span class="ov-tile__label"><span class="i-fas-gem text-accent" />典藏收藏点</span>
             <strong class="ov-tile__value">{{ formatPlainNumber(collectionRare?.count) }}</strong>
           </div>
         </div>
@@ -489,7 +489,7 @@ useIntervalFn(updateCountdowns, 1000)
           <div class="flex flex-col justify-center gap-4">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-2 text-ink-2">
-                <span class="i-carbon-sprout text-lg text-green-500" />
+                <span class="i-carbon-sprout text-lg text-success" />
                 <span>农场</span>
               </div>
               <div class="text-lg tabular-nums font-bold">
@@ -498,7 +498,7 @@ useIntervalFn(updateCountdowns, 1000)
             </div>
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-2 text-ink-2">
-                <span class="i-carbon-collaborate text-lg text-blue-500" />
+                <span class="i-carbon-collaborate text-lg text-info" />
                 <span>好友任务</span>
               </div>
               <div class="text-lg tabular-nums font-bold">

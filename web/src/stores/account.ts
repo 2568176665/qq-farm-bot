@@ -33,9 +33,9 @@ export function getPlatformLabel(p?: string) {
 
 export function getPlatformClass(p?: string) {
   if (p === 'qq')
-    return 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400'
+    return 'bg-info-soft text-info  '
   if (p === 'wx')
-    return 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400'
+    return 'bg-success-soft text-success  '
   return ''
 }
 

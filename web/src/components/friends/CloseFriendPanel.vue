@@ -170,13 +170,13 @@ function relationIcon(type: number) {
 function relationTagClass(type: number) {
   switch (Number(type)) {
     case 1:
-      return 'bg-pink-50 text-pink-600 dark:bg-pink-900/30 dark:text-pink-300'
+      return 'bg-danger-soft text-danger  '
     case 2:
-      return 'bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-300'
+      return 'bg-accent-soft text-accent  '
     case 3:
-      return 'bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300'
+      return 'bg-info-soft text-info  '
     case 4:
-      return 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300'
+      return 'bg-success-soft text-success  '
     default:
       return 'bg-surface2 text-ink-3  '
   }
@@ -347,7 +347,7 @@ onMounted(() => load(false))
         <span class="i-carbon-friendship self-center text-ink-3" />
         <strong class="text-base text-ink">{{ friends.length }}</strong> 密友
       </span>
-      <span class="flex items-baseline gap-1.5 border-l border-line pl-4 text-xs text-ink-3" :class="{ 'text-amber-600 dark:text-amber-400': unreadApplications > 0 }">
+      <span class="flex items-baseline gap-1.5 border-l border-line pl-4 text-xs text-ink-3" :class="{ 'text-warning ': unreadApplications > 0 }">
         <span class="i-carbon-user-follow self-center" />
         待处理 <strong class="text-base">{{ applications.length }}</strong> 条
         <span v-if="unreadApplications"> · {{ unreadApplications }} 未读</span>
@@ -371,7 +371,7 @@ onMounted(() => load(false))
       账号未运行，启动账号后才能读取密友数据
     </div>
     <div v-else-if="loading && !overview" class="border border-line rounded-lg bg-surface1 px-4 py-10 text-center text-sm text-ink-3">
-      <span class="i-svg-spinners-90-ring-with-bg mb-2 block text-2xl text-blue-500" />
+      <span class="i-svg-spinners-90-ring-with-bg mb-2 block text-2xl text-info" />
       正在向游戏服务端拉取密友数据…
     </div>
 
@@ -386,7 +386,7 @@ onMounted(() => load(false))
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ friends.length }} 人</span>
         </header>
 
-        <p v-if="overview?.friendsError" class="px-4 py-3 text-xs text-red-500 dark:text-red-400">
+        <p v-if="overview?.friendsError" class="px-4 py-3 text-xs text-danger">
           {{ overview.friendsError }}
         </p>
         <p v-else-if="friends.length === 0" class="px-4 py-6 text-center text-sm text-ink-3">
@@ -426,11 +426,11 @@ onMounted(() => load(false))
             <div class="min-w-[9rem] flex-1">
               <div class="flex items-baseline gap-1.5 text-xs text-ink-2">
                 <img src="/friend-assets/icon-heart.png" alt="" width="16" height="13" class="self-center">
-                <strong class="text-sm text-pink-600 dark:text-pink-300">{{ formatNumber(friend.intimacy) }}</strong>
-                <span v-if="friend.relationLevel > 0" class="rounded-full bg-amber-50 px-1.5 text-2xs text-amber-600 dark:bg-amber-900/40 dark:text-amber-300">{{ friend.relationLevel }} 级</span>
+                <strong class="text-sm text-danger">{{ formatNumber(friend.intimacy) }}</strong>
+                <span v-if="friend.relationLevel > 0" class="rounded-full bg-warning-soft px-1.5 text-2xs text-warning">{{ friend.relationLevel }} 级</span>
                 <span v-if="friend.intimacyNext > 0" class="text-2xs text-ink-3">本级还差 {{ formatNumber(friend.intimacyNext) }}</span>
               </div>
-              <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-pink-100 dark:bg-pink-900/30">
+              <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-danger-soft">
                 <div
                   class="relative h-full min-w-[3px] overflow-hidden rounded-full bg-gradient-to-r from-pink-400 to-orange-300 shadow-[0_0_6px_rgba(232,116,154,0.35)] transition-all"
                   :style="{ width: `${intimacyPercent(friend)}%` }"
@@ -441,7 +441,7 @@ onMounted(() => load(false))
               <div
                 v-if="weeklyFor(friend.gid)"
                 class="mt-1 text-2xs"
-                :class="(weeklyFor(friend.gid)?.remaining ?? 1) <= 0 ? 'text-amber-600 dark:text-amber-400' : 'text-ink-3'"
+                :class="(weeklyFor(friend.gid)?.remaining ?? 1) <= 0 ? 'text-warning ' : 'text-ink-3'"
               >
                 本周剩余 {{ formatNumber(weeklyFor(friend.gid)!.remaining) }} / {{ formatNumber(weeklyFor(friend.gid)!.limit) }}
               </div>
@@ -486,11 +486,11 @@ onMounted(() => load(false))
           <h3 class="flex-1 text-sm text-ink-2 font-semibold">
             收到的密友申请
           </h3>
-          <span v-if="unreadApplications" class="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{{ unreadApplications }} 未读</span>
+          <span v-if="unreadApplications" class="rounded-full bg-warning-soft px-2 py-0.5 text-xs text-warning">{{ unreadApplications }} 未读</span>
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ applications.length }} 条</span>
         </header>
 
-        <p v-if="overview?.applicationsError" class="px-4 py-3 text-xs text-red-500 dark:text-red-400">
+        <p v-if="overview?.applicationsError" class="px-4 py-3 text-xs text-danger">
           {{ overview.applicationsError }}
         </p>
         <p v-else-if="applications.length === 0" class="px-4 py-6 text-center text-sm text-ink-3">
@@ -516,10 +516,10 @@ onMounted(() => load(false))
               <div class="flex items-center gap-1.5">
                 <span class="truncate text-sm text-ink font-medium">{{ app.name || `GID:${app.gid}` }}</span>
                 <span v-if="app.level > 0" class="rounded bg-surface2 px-1.5 text-2xs text-ink-3">Lv.{{ app.level }}</span>
-                <span v-if="app.unread" class="h-1.5 w-1.5 rounded-full bg-amber-500" title="未读" />
+                <span v-if="app.unread" class="h-1.5 w-1.5 rounded-full bg-warning-soft0" title="未读" />
               </div>
               <p class="text-xs text-ink-3">
-                想成为<em class="not-italic text-pink-600 dark:text-pink-300">{{ relationLabel(app.relationType, app.relationTypeName) }}</em>
+                想成为<em class="not-italic text-danger">{{ relationLabel(app.relationType, app.relationTypeName) }}</em>
                 <span class="ml-2 text-2xs text-ink-3">{{ formatTime(app.createdAt) }}</span>
               </p>
             </div>
@@ -545,7 +545,7 @@ onMounted(() => load(false))
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ candidates.length }} 人</span>
         </header>
 
-        <p v-if="overview?.candidatesError" class="px-4 py-3 text-xs text-red-500 dark:text-red-400">
+        <p v-if="overview?.candidatesError" class="px-4 py-3 text-xs text-danger">
           {{ overview.candidatesError }}
         </p>
         <p v-else-if="candidates.length === 0" class="px-4 py-6 text-center text-sm text-ink-3">
@@ -594,7 +594,7 @@ onMounted(() => load(false))
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ interactions.length }} 条</span>
         </header>
 
-        <p v-if="overview?.interactionsError" class="px-4 py-3 text-xs text-red-500 dark:text-red-400">
+        <p v-if="overview?.interactionsError" class="px-4 py-3 text-xs text-danger">
           {{ overview.interactionsError }}
         </p>
         <p v-else-if="interactions.length === 0" class="px-4 py-6 text-center text-sm text-ink-3">
@@ -646,7 +646,7 @@ onMounted(() => load(false))
     <div v-if="relationModal.show" class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 backdrop-blur-[2px]" @click.self="relationModal = { ...relationModal, show: false }">
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
         <div class="flex items-center gap-2 border-b border-line px-5 py-4">
-          <span class="i-carbon-user-multiple text-lg text-blue-500" />
+          <span class="i-carbon-user-multiple text-lg text-info" />
           <h3 class="flex-1 text-base text-ink font-semibold">
             建立密友关系
           </h3>
@@ -662,7 +662,7 @@ onMounted(() => load(false))
               :key="option.type"
               type="button"
               class="border rounded-lg px-3 py-2 text-left transition"
-              :class="relationModal.type === option.type ? 'border-pink-400 bg-pink-50 dark:border-pink-500 dark:bg-pink-900/30' : 'border-line bg-surface1 hover:border-pink-300 dark:hover:border-pink-500'"
+              :class="relationModal.type === option.type ? 'border-danger bg-danger-soft ' : 'border-line bg-surface1 hover:border-danger-border '"
               @click="relationModal = { ...relationModal, type: option.type }"
             >
               <span class="flex items-center gap-2">
@@ -696,7 +696,7 @@ onMounted(() => load(false))
     <div v-if="remarkModal.show" class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 backdrop-blur-[2px]" @click.self="remarkModal = { ...remarkModal, show: false }">
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
         <div class="flex items-center gap-2 border-b border-line px-5 py-4">
-          <span class="i-carbon-edit text-lg text-pink-500" />
+          <span class="i-carbon-edit text-lg text-danger" />
           <h3 class="flex-1 text-base text-ink font-semibold">
             修改称谓
           </h3>

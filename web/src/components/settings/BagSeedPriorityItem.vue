@@ -66,8 +66,8 @@ function handleLandTypesChange(value: (string | number)[]) {
 
 <template>
   <div
-    class="flex flex-col gap-2 border cartoon-card border-amber-200 rounded-xl bg-surface1 px-3 py-2.5 dark:border-amber-700/50"
-    :class="{ 'opacity-60 ring-2 ring-amber-400': dragging }"
+    class="flex flex-col gap-2 border cartoon-card border-warning-border rounded-xl bg-surface1 px-3 py-2.5"
+    :class="{ 'opacity-60 ring-2 ring-warning': dragging }"
     draggable="true"
     @dragstart="emit('dragStart', $event)"
     @dragend="emit('dragEnd')"
@@ -75,10 +75,10 @@ function handleLandTypesChange(value: (string | number)[]) {
     @drop="emit('drop', $event)"
   >
     <div class="flex items-center gap-2">
-      <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-100 text-xs text-amber-700 font-bold dark:bg-amber-900/50 dark:text-amber-300">
+      <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-xs text-warning font-bold">
         {{ index + 1 }}
       </div>
-      <div class="h-9 w-9 flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-amber-50">
+      <div class="h-9 w-9 flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-warning-soft">
         <img
           v-if="seed.image && !imageFailed"
           :src="seed.image"
@@ -87,14 +87,14 @@ function handleLandTypesChange(value: (string | number)[]) {
           loading="lazy"
           @error="imageFailed = true"
         >
-        <span v-else class="i-carbon-sprout text-lg text-amber-500 dark:text-amber-300" />
+        <span v-else class="i-carbon-sprout text-lg text-warning" />
       </div>
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5">
           <div class="truncate text-sm text-ink font-semibold">
             {{ seed.name }}
           </div>
-          <span class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700 font-semibold dark:bg-amber-900/50 dark:text-amber-300">
+          <span class="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-[10px] text-warning font-semibold">
             {{ seed.plantSize }}x{{ seed.plantSize }}
           </span>
         </div>
@@ -128,11 +128,11 @@ function handleLandTypesChange(value: (string | number)[]) {
       </div>
     </div>
 
-    <div class="border-t border-amber-100 pt-2 dark:border-amber-800/40" @mousedown.stop>
+    <div class="border-t border-warning-border pt-2" @mousedown.stop>
       <button
         type="button"
         class="w-full flex items-center justify-between gap-2 rounded text-left text-xs"
-        :class="restricted ? 'text-amber-700 font-medium dark:text-amber-300' : 'text-ink-3 '"
+        :class="restricted ? 'text-warning font-medium ' : 'text-ink-3 '"
         @click="editing = !editing"
       >
         <span class="truncate">土地：{{ restrictionLabel }}</span>

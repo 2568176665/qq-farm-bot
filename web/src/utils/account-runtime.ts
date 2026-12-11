@@ -27,17 +27,17 @@ export function isAccountBusy(account: AccountRuntime) {
 export function getAccountRuntimeStatus(account: AccountRuntime) {
   switch (account.runtimeState) {
     case 'logging_in':
-      return { text: '登录中', dotClass: 'bg-blue-500' }
+      return { text: '登录中', dotClass: 'bg-info-soft0' }
     case 'running':
-      return { text: '运行中', dotClass: 'bg-green-500' }
+      return { text: '运行中', dotClass: 'bg-success-soft0' }
     case 'stopping':
-      return { text: '停止中', dotClass: 'bg-amber-500' }
+      return { text: '停止中', dotClass: 'bg-warning-soft0' }
     case 'stopped':
       return { text: '已停止', dotClass: 'bg-gray-300' }
     default:
       return {
         text: account.running ? '运行中' : '已停止',
-        dotClass: account.running ? 'bg-green-500' : 'bg-gray-300',
+        dotClass: account.running ? 'bg-success-soft0' : 'bg-gray-300',
       }
   }
 }

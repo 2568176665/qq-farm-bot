@@ -286,8 +286,8 @@ const paginatedFriends = computed(() => {
 
 // 好友上场宠物徽标：后端按天缓存，进好友农场时顺手更新，另有每日同步补齐，展示不触发任何请求
 const PET_BADGE_CLASSES: Record<string, string> = {
-  protect: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-300',
-  other: 'bg-sky-50 text-sky-700 dark:bg-sky-900/20 dark:text-sky-300',
+  protect: 'bg-success-soft text-success  ',
+  other: 'bg-info-soft text-info  ',
   none: 'bg-surface2 text-ink-3  ',
   unknown: 'bg-surface2 text-ink-3  ',
 }
@@ -822,11 +822,11 @@ function handleInteractAvatarError(record: any) {
 
 function getInteractBadgeClass(actionType: number) {
   if (Number(actionType) === 1)
-    return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
+    return 'bg-info-soft text-info  '
   if (Number(actionType) === 2)
-    return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
+    return 'bg-success-soft text-success  '
   if (Number(actionType) === 3)
-    return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+    return 'bg-danger-soft text-danger  '
   return 'bg-surface2 text-ink-2  '
 }
 
@@ -981,10 +981,10 @@ async function handleBatchAddKnownFriendGids() {
         <span class="inline-flex items-center gap-2">
           <span :class="tab.icon" />
           {{ tab.label }}
-          <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="text-xs text-red-500">
+          <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="text-xs text-danger">
             {{ blacklist.length }}
           </span>
-          <span v-if="tab.key === 'steal-blacklist' && stealBlacklist.length > 0" class="text-xs text-amber-500">
+          <span v-if="tab.key === 'steal-blacklist' && stealBlacklist.length > 0" class="text-xs text-warning">
             {{ stealBlacklist.length }}
           </span>
         </span>
@@ -1038,11 +1038,11 @@ async function handleBatchAddKnownFriendGids() {
       </div>
 
       <div v-else-if="activeTab === 'friends'" class="space-y-4">
-        <form v-if="currentAccountId && isQqAccount" class="mb-4 border farm-card border-amber-200 rounded-2xl bg-surface1 p-4 shadow-2 dark:border-amber-700/50" @submit.prevent="handleSaveKnownFriendSettings">
+        <form v-if="currentAccountId && isQqAccount" class="mb-4 border farm-card border-warning-border rounded-2xl bg-surface1 p-4 shadow-2" @submit.prevent="handleSaveKnownFriendSettings">
           <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
               <div class="flex items-center gap-2">
-                <span class="i-carbon-list-checked text-lg text-amber-500" />
+                <span class="i-carbon-list-checked text-lg text-warning" />
                 <h3 class="text-lg text-ink-2 font-semibold">
                   QQ 好友自动同步
                 </h3>
@@ -1108,7 +1108,7 @@ async function handleBatchAddKnownFriendGids() {
           </div>
         </form>
 
-        <p v-if="friendListNotice" role="status" class="text-sm text-amber-700 dark:text-amber-300">
+        <p v-if="friendListNotice" role="status" class="text-sm text-warning">
           {{ friendListNotice }}
         </p>
 
@@ -1222,7 +1222,7 @@ async function handleBatchAddKnownFriendGids() {
                 </NButton>
               </div>
               <div v-if="friendLandsLoading[friend.gid]" class="flex justify-center py-6">
-                <div class="i-svg-spinners-90-ring-with-bg text-2xl text-green-600" />
+                <div class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
               </div>
               <EmptyState v-else-if="friendLandsError[friend.gid]" bare tone="error" title="土地读取失败" :description="friendLandsError[friend.gid]" icon="i-carbon-warning-alt">
                 <NButton size="small" secondary @click="refreshFriendLands(friend.gid)">
@@ -1241,12 +1241,12 @@ async function handleBatchAddKnownFriendGids() {
                 >
                   <CareerHarvestSteal :career="friendCareer[friend.gid]" />
                 </div>
-                <div class="mb-3 border border-amber-200 rounded-xl bg-amber-50/80 p-3 dark:border-amber-800 dark:bg-amber-950/25">
-                  <div v-if="interactionItemsLoading" class="flex items-center justify-center gap-2 py-2 text-sm text-amber-700 dark:text-amber-300">
+                <div class="mb-3 border border-warning-border rounded-xl bg-warning-soft p-3">
+                  <div v-if="interactionItemsLoading" class="flex items-center justify-center gap-2 py-2 text-sm text-warning">
                     <span class="i-svg-spinners-90-ring-with-bg" />
                     正在读取特殊互动道具
                   </div>
-                  <div v-else-if="interactionItemsError" class="flex flex-wrap items-center justify-between gap-2 text-sm text-red-600 dark:text-red-300">
+                  <div v-else-if="interactionItemsError" class="flex flex-wrap items-center justify-between gap-2 text-sm text-danger">
                     <span>{{ interactionItemsError }}</span>
                     <NButton size="small" secondary type="error" @click="currentAccountId && friendStore.fetchInteractionItems(currentAccountId)">
                       重新读取
@@ -1255,10 +1255,10 @@ async function handleBatchAddKnownFriendGids() {
                   <template v-else-if="interactionItems.length > 0">
                     <div class="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                       <div class="min-w-0 flex-1">
-                        <div class="mb-2 flex items-center gap-2 text-sm text-amber-950 font-bold dark:text-amber-100">
+                        <div class="mb-2 flex items-center gap-2 text-sm text-warning font-bold">
                           <span class="i-carbon-game-console" />
                           特殊互动道具
-                          <span class="text-xs text-amber-700 font-normal dark:text-amber-300">普通种草、放虫仍由“捣乱”自动化处理</span>
+                          <span class="text-xs text-warning font-normal">普通种草、放虫仍由“捣乱”自动化处理</span>
                         </div>
                         <div class="flex flex-wrap gap-2">
                           <button
@@ -1266,20 +1266,20 @@ async function handleBatchAddKnownFriendGids() {
                             :key="item.itemId"
                             type="button"
                             class="flex items-center gap-2 border rounded-lg bg-surface1 px-2.5 py-2 text-left transition"
-                            :class="selectedInteractionItemId === item.itemId ? 'border-amber-500 ring-2 ring-amber-200 dark:ring-amber-800' : 'border-amber-200 hover:border-amber-400 dark:border-amber-800'"
+                            :class="selectedInteractionItemId === item.itemId ? 'border-warning ring-2 ring-warning ' : 'border-warning-border hover:border-warning '"
                             :aria-pressed="selectedInteractionItemId === item.itemId"
                             @click="toggleInteractionItem(item.itemId)"
                           >
                             <img :src="item.image" alt="" class="h-8 w-8 object-contain">
                             <span>
                               <span class="block text-sm text-ink font-semibold">{{ item.name }}</span>
-                              <span class="block text-xs text-amber-700 dark:text-amber-300">库存 {{ item.count }}</span>
+                              <span class="block text-xs text-warning">库存 {{ item.count }}</span>
                             </span>
                           </button>
                         </div>
-                        <div v-if="selectedInteractionItem" class="mt-2 text-xs text-amber-800 dark:text-amber-200">
+                        <div v-if="selectedInteractionItem" class="mt-2 text-xs text-warning">
                           {{ selectedInteractionItem.description || '选择土地后按编号依次使用。' }}
-                          <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="mt-1 text-red-700 font-medium dark:text-red-300">
+                          <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="mt-1 text-danger font-medium">
                             其中 {{ selectedInteractionItem.saleConditionSatisfiedCount }} 个已满足游戏配置中的出售条件，可能已过活动或有效期，使用时可能失败。
                           </div>
                           <div class="mt-1 text-ink-2">
@@ -1302,7 +1302,7 @@ async function handleBatchAddKnownFriendGids() {
                         </NButton>
                       </div>
                     </div>
-                    <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                    <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-danger">
                       <div class="mb-1 font-semibold">
                         未成功的地块
                       </div>
@@ -1368,7 +1368,7 @@ async function handleBatchAddKnownFriendGids() {
             class="flex items-center justify-between cartoon-card rounded-2xl bg-surface1 p-4 shadow-2"
           >
             <div class="flex items-center gap-3">
-              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-gray-100 dark:ring-gray-700">
+              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-line-strong">
                 <img
                   v-if="item.avatarUrl"
                   :src="item.avatarUrl"
@@ -1414,7 +1414,7 @@ async function handleBatchAddKnownFriendGids() {
             class="flex items-center justify-between cartoon-card rounded-2xl bg-surface1 p-4 shadow-2"
           >
             <div class="flex items-center gap-3">
-              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-gray-100 dark:ring-gray-700">
+              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-line-strong">
                 <img
                   v-if="item.avatarUrl"
                   :src="item.avatarUrl"
@@ -1462,7 +1462,7 @@ async function handleBatchAddKnownFriendGids() {
           </BaseButton>
         </div>
 
-        <div v-if="!!interactError" class="rounded-lg bg-red-50 px-4 py-6 text-center text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
+        <div v-if="!!interactError" class="rounded-lg bg-danger-soft px-4 py-6 text-center text-sm text-danger">
           {{ interactError }}
         </div>
 
@@ -1479,7 +1479,7 @@ async function handleBatchAddKnownFriendGids() {
             :key="record.key"
             class="flex items-start gap-3 cartoon-card rounded-2xl bg-surface1 p-4 shadow-2"
           >
-            <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-gray-100 dark:ring-gray-600">
+            <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-line-strong">
               <img
                 v-if="canShowInteractAvatar(record)"
                 :src="getInteractAvatar(record)"
@@ -1585,13 +1585,13 @@ async function handleBatchAddKnownFriendGids() {
               v-for="item in filteredKnownFriendGids"
               :key="item.gid"
               class="flex items-center justify-between border rounded-lg p-2"
-              :class="item.synced ? 'border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20' : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20'"
+              :class="item.synced ? 'border-success-border bg-success-soft ' : 'border-danger-border bg-danger-soft '"
             >
               <div class="min-w-0">
                 <div class="truncate text-sm font-mono">
                   {{ item.gid }}
                 </div>
-                <div class="text-xs" :class="item.synced ? 'text-green-600' : 'text-red-600'">
+                <div class="text-xs" :class="item.synced ? 'text-success' : 'text-danger'">
                   {{ item.synced ? '已同步' : '未同步' }}
                 </div>
               </div>

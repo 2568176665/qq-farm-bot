@@ -721,7 +721,7 @@ onBeforeUnmount(() => {
             <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
               {{ wxStatus }}
             </p>
-            <p v-if="wxError" class="text-sm text-red-500">
+            <p v-if="wxError" class="text-sm text-danger">
               {{ wxError }}
             </p>
           </div>
@@ -751,7 +751,7 @@ onBeforeUnmount(() => {
             <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
               {{ qqStatus }}
             </p>
-            <p v-if="qqError" class="text-sm text-red-500">
+            <p v-if="qqError" class="text-sm text-danger">
               {{ qqError }}
             </p>
           </div>

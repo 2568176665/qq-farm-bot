@@ -370,10 +370,10 @@ function interactionFailures() {
 }
 
 const summaryItems = computed(() => [
-  { key: 'harvestable', label: '可收', icon: 'i-carbon-wheat text-amber-600 dark:text-amber-400', value: Number(summary.value?.harvestable) || 0 },
-  { key: 'growing', label: '生长', icon: 'i-carbon-sprout text-green-600 dark:text-green-400', value: Number(summary.value?.growing) || 0 },
+  { key: 'harvestable', label: '可收', icon: 'i-carbon-wheat text-warning ', value: Number(summary.value?.harvestable) || 0 },
+  { key: 'growing', label: '生长', icon: 'i-carbon-sprout text-success ', value: Number(summary.value?.growing) || 0 },
   { key: 'empty', label: '空闲', icon: 'text-ink-3', path: 'M12 4 22 9 12 14 2 9 12 4ZM2 14l10 5 10-5', value: Number(summary.value?.empty) || 0 },
-  { key: 'dead', label: '枯萎', icon: 'text-red-600 dark:text-red-400', path: 'M12 21V11c0-4-2-6-5-6M7 5c-3 0-4 2-4 5 3 0 5-1 5-4M12 15c0-3 2-5 5-5m0 0c3 0 4 2 4 5-3 0-5-1-5-4M8 21h8', value: Number(summary.value?.dead) || 0 },
+  { key: 'dead', label: '枯萎', icon: 'text-danger ', path: 'M12 21V11c0-4-2-6-5-6M7 5c-3 0-4 2-4 5 3 0 5-1 5-4M12 15c0-3 2-5 5-5m0 0c3 0 4 2 4 5-3 0-5-1-5-4M8 21h8', value: Number(summary.value?.dead) || 0 },
 ])
 
 // 列数取土地数量的因数，让每一行都排满：24 块地可排成 8×3、6×4、4×6 等。
@@ -708,7 +708,7 @@ onUnmounted(() => {
       <div class="farm-head panel-sticky flex shrink-0 flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center lg:justify-between sm:p-5" :class="{ 'is-selecting': selecting }">
         <div class="farm-heading flex items-center justify-between gap-3">
           <h3 class="flex items-center gap-2 text-lg font-bold">
-            <span class="i-carbon-sprout text-green-600" /> 土地详情
+            <span class="i-carbon-sprout text-success" /> 土地详情
           </h3>
           <div class="farm-mobile-actions">
             <NButton size="small" :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="selectionBusy || !currentAccountRunning || !loaded || !!error" @click="selecting ? exitSelecting() : enterSelecting()">
@@ -815,7 +815,7 @@ onUnmounted(() => {
       <div class="personal-panel__card p-4 sm:p-5">
         <div v-if="loading || !currentAccountId || !currentAccountRunning || error || !loaded || !lands?.length" class="personal-panel__scroll custom-scrollbar" role="region" aria-label="土地状态" tabindex="0">
           <div v-if="loading" class="flex justify-center py-12">
-            <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
+            <div class="i-svg-spinners-90-ring-with-bg text-4xl text-success" />
           </div>
 
           <EmptyState v-else-if="!currentAccountId" bare title="请先选择账号" description="添加并选择账号后查看土地" icon="i-carbon-user-avatar" />
@@ -910,7 +910,7 @@ onUnmounted(() => {
           </div>
 
           <div class="personal-panel__scroll custom-scrollbar" role="region" aria-label="土地列表" tabindex="0">
-            <div v-if="cleanableFarmSocialEvents.length > 0" class="mb-4 flex flex-wrap items-center justify-between gap-2 border border-emerald-200 rounded-xl bg-emerald-50/85 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100">
+            <div v-if="cleanableFarmSocialEvents.length > 0" class="mb-4 flex flex-wrap items-center justify-between gap-2 border border-success-border rounded-xl bg-success-soft px-3 py-2 text-sm text-success">
               <span class="flex items-center gap-2">
                 <span class="i-carbon-pedestrian-child" />
                 好友放置了 {{ cleanableFarmSocialEventNames }}，可一键务农，或选择土地后务农清理。

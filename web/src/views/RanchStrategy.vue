@@ -145,7 +145,7 @@ async function save() {
   <div class="page-stack flex flex-col gap-4">
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后配置牧场自动化与养殖策略" icon="i-carbon-user-avatar" />
     <template v-else>
-      <p v-if="error" class="text-sm text-red-600 dark:text-red-400" role="alert">
+      <p v-if="error" class="text-sm text-danger" role="alert">
         {{ error }}
       </p>
       <p v-if="settingsLoading" class="py-8 text-center text-sm text-ink-3" role="status">

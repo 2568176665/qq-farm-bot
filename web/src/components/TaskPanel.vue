@@ -85,7 +85,7 @@ function formatTaskProgress(task: any) {
     </div>
     <div v-if="dailyGiftsError" class="flex shrink-0 items-center justify-between gap-3 farm-card rounded-xl p-4 text-sm" role="alert">
       <span>{{ dailyGiftsError }}</span>
-      <button class="shrink-0 text-green-600" :disabled="dailyGiftsLoading || !isConnected" @click="refresh">
+      <button class="shrink-0 text-success" :disabled="dailyGiftsLoading || !isConnected" @click="refresh">
         重新加载
       </button>
     </div>
@@ -100,7 +100,7 @@ function formatTaskProgress(task: any) {
         </h3>
         <span
           v-if="growth"
-          class="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs text-blue-600 font-bold dark:bg-blue-900/20 dark:text-blue-400"
+          class="rounded-lg bg-info-soft px-2.5 py-0.5 text-xs text-info font-bold"
         >
           {{ growthCurrentTask ? `${growthCurrentTask.progress}/${growthCurrentTask.totalProgress}` : '暂无任务' }}
         </span>

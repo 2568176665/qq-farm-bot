@@ -175,10 +175,10 @@ function landTypeBadgeClass(level: number) {
   const map: Record<number, string> = {
     0: 'bg-surface2 text-ink-2  ',
     1: 'bg-surface2 text-ink-2  ',
-    2: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+    2: 'bg-danger-soft text-danger  ',
     3: 'bg-surface3 text-ink-2  ',
-    4: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-    5: 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300',
+    4: 'bg-warning-soft text-warning  ',
+    5: 'bg-accent-soft text-accent  ',
   }
   return map[lv] || map[0]
 }
@@ -232,11 +232,11 @@ function interactionEffectBadges(land: any) {
 
 function interactionBadgeClass(itemId: string) {
   if (itemId === '301101')
-    return 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+    return 'bg-warning-soft text-warning  '
   if (itemId === '301102')
-    return 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300'
+    return 'bg-info-soft text-info  '
   if (itemId === '301103')
-    return 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300'
+    return 'bg-danger-soft text-danger  '
   if (itemId === '5006')
     return 'bg-surface3 text-ink  '
   return 'bg-surface2 text-ink-2  '
@@ -245,27 +245,27 @@ function interactionBadgeClass(itemId: string) {
 function mutantBadgeClass(effect: { icon?: string }) {
   const icon = String(effect?.icon || '').toLowerCase()
   const map: Record<string, string> = {
-    golden: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
-    frozen: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-    ice: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-    snow: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
-    love: 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300',
+    golden: 'bg-warning-soft text-warning  ',
+    frozen: 'bg-info-soft text-info  ',
+    ice: 'bg-info-soft text-info  ',
+    snow: 'bg-info-soft text-info  ',
+    love: 'bg-danger-soft text-danger  ',
     dark: 'bg-surface3 text-ink  ',
-    moist: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300',
-    haha: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300',
-    tata: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300',
-    lotus: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300',
-    moon: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300',
+    moist: 'bg-info-soft text-info  ',
+    haha: 'bg-warning-soft text-warning  ',
+    tata: 'bg-warning-soft text-warning  ',
+    lotus: 'bg-danger-soft text-danger  ',
+    moon: 'bg-accent-soft text-accent  ',
     mian: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-300',
-    crystal: 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300',
-    desert: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300',
-    lucky: 'bg-lime-100 text-lime-800 dark:bg-lime-900/40 dark:text-lime-300',
-    luxury: 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300',
-    shinning: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300',
-    lightning: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+    crystal: 'bg-info-soft text-info  ',
+    desert: 'bg-warning-soft text-warning  ',
+    lucky: 'bg-success-soft text-success  ',
+    luxury: 'bg-accent-soft text-accent  ',
+    shinning: 'bg-warning-soft text-warning  ',
+    lightning: 'bg-warning-soft text-warning  ',
     butterfly: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-300',
   }
-  return map[icon] || 'bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300'
+  return map[icon] || 'bg-accent-soft text-accent  '
 }
 
 function mutantIconUrl(effect: any) {
@@ -319,7 +319,7 @@ function markMutantIconFailed(effect: any) {
     <!-- Plant size badge (joint planting) -->
     <div
       v-if="land.plantSize > 1"
-      class="absolute right-2 rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] text-pink-700 shadow-1 font-bold dark:bg-pink-900/30 dark:text-pink-300"
+      class="absolute right-2 rounded-full bg-danger-soft px-1.5 py-0.5 text-[10px] text-danger shadow-1 font-bold"
       :class="selectable ? 'top-8' : 'top-2'"
     >
       合种 {{ getPlantSizeText(land) }}
@@ -347,7 +347,7 @@ function markMutantIconFailed(effect: any) {
 
     <!-- Time/status line -->
     <div class="mb-0.5 mt-0.5 w-full text-center text-[10px]">
-      <span v-if="land.matureInSec > 0" class="text-orange-600 font-bold dark:text-orange-400">
+      <span v-if="land.matureInSec > 0" class="text-warning font-bold">
         <span class="i-carbon-time inline-block align-[-1px]" /> {{ formatTime(land.matureInSec) }}
       </span>
       <span v-else class="text-ink-3">
@@ -424,7 +424,7 @@ function markMutantIconFailed(effect: any) {
       </span>
       <span
         v-if="land.needWeed"
-        class="inline-flex items-center gap-0.5 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] text-green-700 font-bold dark:bg-green-900/40 dark:text-green-300"
+        class="inline-flex items-center gap-0.5 rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] text-success font-bold"
       >
         <span class="i-carbon-clean" /> 杂草
       </span>
@@ -442,7 +442,7 @@ function markMutantIconFailed(effect: any) {
       </span>
       <span
         v-if="land.status === 'stealable'"
-        class="inline-flex items-center gap-0.5 rounded-full bg-purple-100 px-1.5 py-0.5 text-[10px] text-purple-700 font-bold dark:bg-purple-900/40 dark:text-purple-300"
+        class="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent font-bold"
       >
         <span class="i-carbon-touch-1" /> 可偷
       </span>
@@ -454,7 +454,7 @@ function markMutantIconFailed(effect: any) {
       </span>
       <span
         v-if="showFertilizerActions && normalRemainingText"
-        class="inline-flex items-center gap-0.5 rounded-full bg-lime-100 px-1.5 py-0.5 text-[10px] text-lime-800 font-bold dark:bg-lime-900/40 dark:text-lime-300"
+        class="inline-flex items-center gap-0.5 rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] text-success font-bold"
       >
         <span class="i-carbon-chemistry" /> {{ normalRemainingText }}
       </span>

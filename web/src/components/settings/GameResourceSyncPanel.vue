@@ -609,7 +609,7 @@ onBeforeUnmount(() => {
       <pre v-if="status.job.recentLogs.length" class="sync-job__log">{{ status.job.recentLogs.slice(-6).join('\n') }}</pre>
     </div>
 
-    <div v-if="actionError" role="alert" class="text-xs text-red-600 dark:text-red-400">
+    <div v-if="actionError" role="alert" class="text-xs text-danger">
       {{ actionError }}
     </div>
 

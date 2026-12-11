@@ -129,9 +129,26 @@ textarea * {
   --shadow-3: var(--ui-shadow-lg);
   --panel-glow: color-mix(in srgb, var(--ui-primary) 10%, transparent);
   --success: #16a34a;
+  --success-soft: color-mix(in srgb, var(--success) 14%, transparent);
+  --success-border: color-mix(in srgb, var(--success) 38%, transparent);
+  --success-hover: color-mix(in srgb, var(--success) 22%, transparent);
   --warning: var(--ui-warning);
+  --warning-soft: var(--ui-warning-soft);
+  --warning-border: color-mix(in srgb, var(--warning) 38%, transparent);
+  --warning-hover: color-mix(in srgb, var(--warning) 22%, transparent);
   --danger: var(--ui-danger);
+  --danger-soft: var(--ui-danger-soft);
+  --danger-border: color-mix(in srgb, var(--danger) 38%, transparent);
+  --danger-hover: color-mix(in srgb, var(--danger) 22%, transparent);
   --info: var(--ui-primary);
+  --info-soft: var(--ui-primary-soft);
+  --info-border: color-mix(in srgb, var(--info) 38%, transparent);
+  --info-hover: color-mix(in srgb, var(--info) 22%, transparent);
+  /* 强调色：指代原本区分度较低的紫系标签（变异、宝物等）。 */
+  --accent: var(--ui-violet);
+  --accent-soft: var(--ui-violet-soft);
+  --accent-border: color-mix(in srgb, var(--accent) 38%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 22%, transparent);
 
   /* 货币与经验用固定含义色，不随主题变，便于跨页面辨认。 */
   --data-gold: #b45309;
@@ -283,6 +300,9 @@ textarea * {
   /* 主色与状态色提亮、降饱和，深底上可读；淡色背景改为半透明叠加，避免发闷。 */
   --ui-primary: #5bbd88;
   --success: #4ade80;
+  --success-soft: color-mix(in srgb, var(--success) 18%, transparent);
+  --success-border: color-mix(in srgb, var(--success) 42%, transparent);
+  --success-hover: color-mix(in srgb, var(--success) 26%, transparent);
   --ui-primary-soft: rgba(91, 189, 136, 0.14);
   --ui-primary-fill: #3f9c6b;
   --ui-warning-fill: #b9813a;

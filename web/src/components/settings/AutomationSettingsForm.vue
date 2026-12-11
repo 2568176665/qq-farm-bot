@@ -168,7 +168,7 @@ const ranchFeedStages = [
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600 dark:bg-green-900/25 dark:text-green-400">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
               <span class="i-fa-solid-paw text-xl" />
             </div>
             <div>
@@ -226,7 +226,7 @@ const ranchFeedStages = [
                 正在读取牧场动物选项…
               </p>
               <div v-else-if="ranchAnimalOptionsError" class="col-span-full flex flex-wrap items-center gap-2">
-                <p class="text-sm text-red-600 dark:text-red-400" role="alert">
+                <p class="text-sm text-danger" role="alert">
                   {{ ranchAnimalOptionsError }}
                 </p>
                 <BaseButton variant="secondary" size="sm" @click="emit('reloadAnimals')">
@@ -252,7 +252,7 @@ const ranchFeedStages = [
       <div v-if="!inRanch" class="automation-card-column">
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600 dark:bg-green-900/25 dark:text-green-400">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
               <span class="i-carbon-sprout text-xl" />
             </div>
             <div>
@@ -345,7 +345,7 @@ const ranchFeedStages = [
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/25 dark:text-amber-400">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
               <span class="i-carbon-chemistry text-xl" />
             </div>
             <div>
@@ -375,10 +375,10 @@ const ranchFeedStages = [
 
           <div
             v-if="settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal"
-            class="mt-3 rounded-lg bg-green-50 p-3 text-sm space-y-3 dark:bg-green-900/20"
+            class="mt-3 rounded-lg bg-success-soft p-3 text-sm space-y-3"
           >
             <div v-if="settings.automation.fertilizer_buy_organic" class="space-y-2">
-              <div class="text-green-700 font-medium dark:text-green-400">
+              <div class="text-success font-medium">
                 有机化肥设置
               </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -387,7 +387,7 @@ const ranchFeedStages = [
               </div>
             </div>
             <div v-if="settings.automation.fertilizer_buy_normal" class="space-y-2">
-              <div class="text-green-700 font-medium dark:text-green-400">
+              <div class="text-success font-medium">
                 无机化肥设置
               </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -401,8 +401,8 @@ const ranchFeedStages = [
             </p>
           </div>
 
-          <div class="mt-3 border border-amber-200 rounded-lg bg-amber-50/60 p-3 dark:border-amber-800/60 dark:bg-amber-900/10">
-            <div class="mb-2 text-sm text-amber-800 font-medium dark:text-amber-300">
+          <div class="mt-3 border border-warning-border rounded-lg bg-warning-soft p-3">
+            <div class="mb-2 text-sm text-warning font-medium">
               施肥范围
             </div>
             <NCheckboxGroup v-model:value="settings.automation.fertilizer_land_types">
@@ -425,7 +425,7 @@ const ranchFeedStages = [
             <BaseSelect v-model="settings.automation.fertilizer" label="施肥策略" :options="fertilizerOptions" />
             <div
               v-if="ripeningEnabled"
-              class="flex flex-wrap gap-4 rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-900/20"
+              class="flex flex-wrap gap-4 rounded-lg bg-warning-soft p-3 text-sm"
             >
               <BaseInput
                 v-model.number="settings.automation.fertilizer_smart_seconds"
@@ -449,7 +449,7 @@ const ranchFeedStages = [
       <div v-if="!inRanch" class="automation-card-column">
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
               <span class="i-carbon-user-multiple text-xl" />
             </div>
             <div>
@@ -465,8 +465,8 @@ const ranchFeedStages = [
           <div class="automation-setting-item">
             <BaseSwitch v-model="settings.automation.friend" class="automation-setting-item" label="自动好友互动" />
           </div>
-          <div v-if="settings.automation.friend" class="mt-3 rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
-            <div class="mb-2 text-xs text-blue-700 font-medium dark:text-blue-300">
+          <div v-if="settings.automation.friend" class="mt-3 rounded-lg bg-info-soft p-3">
+            <div class="mb-2 text-xs text-info font-medium">
               互动行为
             </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -511,7 +511,7 @@ const ranchFeedStages = [
               每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。
             </p>
 
-            <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-blue-200 pt-3 dark:border-blue-800">
+            <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-info-border pt-3">
               <NSelect
                 v-model:value="settings.friendItemAutoPlaceGids"
                 multiple
@@ -521,7 +521,7 @@ const ranchFeedStages = [
                 :loading="friendStore.loading"
                 placeholder="选择要投放的好友（可多选）"
               />
-              <p v-if="friendStore.friendsError" class="text-xs text-red-600">
+              <p v-if="friendStore.friendsError" class="text-xs text-danger">
                 {{ friendStore.friendsError }} <button type="button" @click="loadPlacementOptions">
                   重试
                 </button>
@@ -533,7 +533,7 @@ const ranchFeedStages = [
                 :loading="friendStore.interactionItemsLoading"
                 placeholder="留空自动选择可用道具，或指定投放道具"
               />
-              <p v-if="friendStore.interactionItemsError" class="text-xs text-red-600">
+              <p v-if="friendStore.interactionItemsError" class="text-xs text-danger">
                 {{ friendStore.interactionItemsError }} <button type="button" @click="loadPlacementOptions">
                   重试
                 </button>
@@ -548,7 +548,7 @@ const ranchFeedStages = [
             </div>
           </div>
 
-          <div class="mt-3 rounded-lg bg-blue-50 p-3 space-y-3 dark:bg-blue-900/20">
+          <div class="mt-3 rounded-lg bg-info-soft p-3 space-y-3">
             <BaseSwitch v-model="settings.automation.friend_auto_accept" class="automation-setting-item" label="自动通过好友申请" />
             <template v-if="settings.automation.friend_auto_accept">
               <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
@@ -589,7 +589,7 @@ const ranchFeedStages = [
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-900/25 dark:text-violet-400">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
               <span class="i-carbon-store text-xl" />
             </div>
             <div>

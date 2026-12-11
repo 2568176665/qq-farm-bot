@@ -265,7 +265,7 @@ const connectionStatus = computed(() => {
   if (panelReconnecting.value) {
     return {
       text: '正在重连',
-      color: 'bg-amber-500',
+      color: 'bg-warning-soft0',
       pulse: true,
     }
   }
@@ -273,7 +273,7 @@ const connectionStatus = computed(() => {
   if (!systemConnected.value) {
     return {
       text: '系统离线',
-      color: 'bg-red-500',
+      color: 'bg-danger-soft0',
       pulse: false,
     }
   }
@@ -290,7 +290,7 @@ const connectionStatus = computed(() => {
   if (isConnected) {
     return {
       text: '运行中',
-      color: 'bg-green-500',
+      color: 'bg-success-soft0',
       pulse: true,
     }
   }
@@ -490,7 +490,7 @@ async function copyToken() {
               @click="toggleAccountDropdown"
             >
               <div class="flex items-center gap-3 overflow-hidden">
-                <div class="h-8 w-8 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 shadow-1 ring-2 ring-green-300/50 dark:ring-green-700/50">
+                <div class="h-8 w-8 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 shadow-1 ring-2 ring-success/50">
                   <img
                     v-if="canShowAccountAvatar(currentAccount)"
                     :src="getAccountAvatar(currentAccount)"
@@ -541,7 +541,7 @@ async function copyToken() {
                 v-for="acc in accounts"
                 :key="acc.id || acc.uin"
                 class="flex items-center rounded-xl pr-1 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
-                :class="{ 'bg-green-50/50 dark:bg-green-900/20': currentAccount?.id === acc.id }"
+                :class="{ 'bg-success-soft ': currentAccount?.id === acc.id }"
                 :style="{ backgroundColor: currentAccount?.id === acc.id ? 'color-mix(in srgb, var(--theme-primary) 10%, transparent)' : undefined }"
               >
                 <button class="min-w-0 flex flex-1 items-center gap-3 px-3 py-2" @click="selectAccount(acc)">
@@ -1062,11 +1062,11 @@ nav a:hover {
 }
 
 /* Dropdown active item */
-.bg-green-50 {
+.bg-success-soft {
   background-color: color-mix(in srgb, var(--theme-primary) 10%, transparent) !important;
 }
 
-.dark\:bg-green-900\/10 {
+.dark\:bg-success\/10 {
   background-color: color-mix(in srgb, var(--theme-primary) 15%, transparent) !important;
 }
 

@@ -425,7 +425,7 @@ async function reloadList() {
                       <span class="i-carbon-shopping-bag" aria-hidden="true" />可偷
                     </span>
                     <span v-if="entry.friend.canHelp" class="f-tag">
-                      <span class="i-carbon-clean text-amber-600 dark:text-amber-400" aria-hidden="true" />可清理
+                      <span class="i-carbon-clean text-warning" aria-hidden="true" />可清理
                     </span>
                   </template>
                 </span>
@@ -447,7 +447,7 @@ async function reloadList() {
 
           <div v-if="entry.expanded" class="friend-shelves">
             <div v-if="loadingGid === entry.gid && !entry.detail" class="flex justify-center py-6">
-              <span class="i-svg-spinners-90-ring-with-bg text-2xl text-green-600" />
+              <span class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
             </div>
             <template v-else-if="entry.detail">
               <p v-if="entry.detail.notice" class="friend-shelves__notice" role="alert">
@@ -462,15 +462,15 @@ async function reloadList() {
                   <div class="friend-overview__stats">
                     <span class="friend-stat">牧场等级 <b>{{ entry.detail.level }}</b></span>
                     <span v-if="entry.detail.feedMachine" class="friend-stat">
-                      <span class="i-carbon-wheat text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <span class="i-carbon-wheat text-warning" aria-hidden="true" />
                       <span>牧草机 <b>{{ formatCount(entry.detail.feedMachine.count) }} / {{ formatCount(entry.detail.feedMachine.capacity) }}</b></span>
                     </span>
                     <span class="friend-stat" :class="{ 'is-zero': !entry.detail.strokeRemaining }">
-                      <span class="i-carbon-favorite text-rose-500 dark:text-rose-400" aria-hidden="true" />
+                      <span class="i-carbon-favorite text-danger" aria-hidden="true" />
                       <span>可抚摸 <b>{{ entry.detail.strokeRemaining }}</b> 次</span>
                     </span>
                     <span class="friend-stat" :class="{ 'is-zero': !entry.detail.mosquitoRemaining }">
-                      <span class="i-carbon-debug text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <span class="i-carbon-debug text-warning" aria-hidden="true" />
                       <span>可放蚊子 <b>{{ entry.detail.mosquitoRemaining }}</b> 次</span>
                     </span>
                   </div>

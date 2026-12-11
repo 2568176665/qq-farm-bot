@@ -249,9 +249,9 @@ function mutantTypeLabel(item: any) {
 function getPriceClass(item: any) {
   const priceId = Number(item?.priceId || 0)
   if (priceId === 1005)
-    return 'text-amber-400 dark:text-amber-300'
+    return 'text-warning '
   if (priceId === 1002)
-    return 'text-sky-400 dark:text-sky-300'
+    return 'text-info '
   return 'text-ink-3'
 }
 
@@ -811,7 +811,7 @@ useIntervalFn(loadBag, 60000)
       请选择账号后查看背包
     </div>
 
-    <div v-else-if="statusError" class="rounded-xl bg-red-50 p-8 text-center text-red-500 dark:bg-red-900/20" style="border: 2px solid rgba(239, 68, 68, 0.2)">
+    <div v-else-if="statusError" class="rounded-xl bg-danger-soft p-8 text-center text-danger" style="border: 2px solid rgba(239, 68, 68, 0.2)">
       <div class="mb-2 text-lg font-bold">
         获取数据失败
       </div>

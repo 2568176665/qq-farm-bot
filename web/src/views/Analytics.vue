@@ -172,33 +172,33 @@ function getStrategyAvailableCount() {
 function getColorClass(color: string, type: 'bg' | 'text' | 'border' | 'gradient') {
   const colorMap: Record<string, Record<string, string>> = {
     purple: {
-      bg: 'bg-purple-100 dark:bg-purple-900/30',
-      text: 'text-purple-600 dark:text-purple-400',
-      border: 'border-purple-200 dark:border-purple-800',
+      bg: 'bg-accent-soft ',
+      text: 'text-accent ',
+      border: 'border-accent-border ',
       gradient: 'from-purple-500 to-purple-600',
     },
     blue: {
-      bg: 'bg-blue-100 dark:bg-blue-900/30',
-      text: 'text-blue-600 dark:text-blue-400',
-      border: 'border-blue-200 dark:border-blue-800',
+      bg: 'bg-info-soft ',
+      text: 'text-info ',
+      border: 'border-info-border ',
       gradient: 'from-blue-500 to-blue-600',
     },
     amber: {
-      bg: 'bg-amber-100 dark:bg-amber-900/30',
-      text: 'text-amber-600 dark:text-amber-400',
-      border: 'border-amber-200 dark:border-amber-800',
+      bg: 'bg-warning-soft ',
+      text: 'text-warning ',
+      border: 'border-warning-border ',
       gradient: 'from-amber-500 to-amber-600',
     },
     green: {
-      bg: 'bg-green-100 dark:bg-green-900/30',
-      text: 'text-green-600 dark:text-green-400',
-      border: 'border-green-200 dark:border-green-800',
+      bg: 'bg-success-soft ',
+      text: 'text-success ',
+      border: 'border-success-border ',
       gradient: 'from-green-500 to-green-600',
     },
     rose: {
-      bg: 'bg-rose-100 dark:bg-rose-900/30',
-      text: 'text-rose-600 dark:text-rose-400',
-      border: 'border-rose-200 dark:border-rose-800',
+      bg: 'bg-danger-soft ',
+      text: 'text-danger ',
+      border: 'border-danger-border ',
       gradient: 'from-rose-500 to-rose-600',
     },
   }
@@ -294,7 +294,7 @@ function getSeedNameById(seedId: number) {
       <NTab name="blacklist">
         <span class="inline-flex items-center gap-2">
           <span class="i-carbon-user-x-ray" />黑名单
-          <span v-if="blacklist.length" class="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700 dark:bg-red-900/50 dark:text-red-300">
+          <span v-if="blacklist.length" class="rounded-full bg-danger-soft px-2 py-0.5 text-xs text-danger">
             {{ blacklist.length }}
           </span>
         </span>
@@ -306,11 +306,11 @@ function getSeedNameById(seedId: number) {
 
     <div>
       <div v-if="activeTab === 'strategy'" class="space-y-4">
-        <div class="overflow-hidden border farm-card border-blue-200 rounded-2xl from-blue-50 to-indigo-50 bg-gradient-to-r shadow-2 dark:border-blue-800 dark:from-blue-900/20 dark:to-indigo-900/20">
+        <div class="overflow-hidden border farm-card border-info-border rounded-2xl from-blue-50 to-indigo-50 bg-gradient-to-r shadow-2 dark:from-blue-900/20 dark:to-indigo-900/20">
           <div class="p-4">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-3">
-                <span class="i-carbon-center-circle text-xl text-blue-500" />
+                <span class="i-carbon-center-circle text-xl text-info" />
                 <div>
                   <h3 class="text-ink-2 font-semibold">
                     当前策略: {{ currentStrategyLabel }}
@@ -322,11 +322,11 @@ function getSeedNameById(seedId: number) {
               </div>
             </div>
 
-            <div v-if="currentStrategy === 'bag_priority'" class="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+            <div v-if="currentStrategy === 'bag_priority'" class="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
               背包种子优先策略：优先使用背包中的种子，按背包优先级排序，用完后回退到商店购买。具体种植内容取决于背包中实际持有的种子。
             </div>
             <div v-else-if="currentStrategyBestPlant" class="mt-3 flex items-center gap-3">
-              <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-blue-200 rounded-lg bg-surface1 dark:border-blue-700">
+              <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-info-border rounded-lg bg-surface1">
                 <img
                   v-if="currentStrategyBestPlant.image && !imageErrors[currentStrategyBestPlant.seedId]"
                   :src="currentStrategyBestPlant.image"
@@ -343,10 +343,10 @@ function getSeedNameById(seedId: number) {
                   <span class="ml-1 text-xs text-ink-3">{{ currentStrategyBestPlant.seasons }}季</span>
                 </div>
                 <div class="mt-1 flex flex-wrap gap-3 text-xs">
-                  <span v-if="currentStrategyBestPlant.expPerHour" class="text-purple-600 dark:text-purple-400">经验/时: {{ currentStrategyBestPlant.expPerHour }}</span>
-                  <span v-if="currentStrategyBestPlant.profitPerHour" class="text-amber-600 dark:text-amber-400">利润/时: {{ currentStrategyBestPlant.profitPerHour }}</span>
-                  <span v-if="currentStrategyBestPlant.normalFertilizerExpPerHour" class="text-blue-600 dark:text-blue-400">普肥经验/时: {{ currentStrategyBestPlant.normalFertilizerExpPerHour }}</span>
-                  <span v-if="currentStrategyBestPlant.normalFertilizerProfitPerHour" class="text-green-600 dark:text-green-400">普肥利润/时: {{ currentStrategyBestPlant.normalFertilizerProfitPerHour }}</span>
+                  <span v-if="currentStrategyBestPlant.expPerHour" class="text-accent">经验/时: {{ currentStrategyBestPlant.expPerHour }}</span>
+                  <span v-if="currentStrategyBestPlant.profitPerHour" class="text-warning">利润/时: {{ currentStrategyBestPlant.profitPerHour }}</span>
+                  <span v-if="currentStrategyBestPlant.normalFertilizerExpPerHour" class="text-info">普肥经验/时: {{ currentStrategyBestPlant.normalFertilizerExpPerHour }}</span>
+                  <span v-if="currentStrategyBestPlant.normalFertilizerProfitPerHour" class="text-success">普肥利润/时: {{ currentStrategyBestPlant.normalFertilizerProfitPerHour }}</span>
                 </div>
               </div>
             </div>
@@ -360,7 +360,7 @@ function getSeedNameById(seedId: number) {
           <div class="border-b border-line bg-surface2 p-4">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-3">
-                <span class="i-carbon-chart-line text-xl text-blue-500" />
+                <span class="i-carbon-chart-line text-xl text-info" />
                 <div>
                   <h3 class="text-ink-2 font-semibold">
                     策略对比
@@ -390,7 +390,7 @@ function getSeedNameById(seedId: number) {
                 v-for="strategy in strategies"
                 :key="strategy.key"
                 class="overflow-hidden border cartoon-card rounded-2xl bg-surface1 transition-shadow hover:shadow-md"
-                :class="[ getColorClass(strategy.color, 'border'), currentStrategy === strategy.key ? 'ring-2 ring-blue-400 dark:ring-blue-500' : '', ]"
+                :class="[ getColorClass(strategy.color, 'border'), currentStrategy === strategy.key ? 'ring-2 ring-info ' : '', ]"
               >
                 <div class="p-3">
                   <div class="mb-2 flex items-center gap-2">
@@ -404,7 +404,7 @@ function getSeedNameById(seedId: number) {
                       <div class="truncate text-sm font-semibold" :class="getColorClass(strategy.color, 'text')">
                         {{ strategy.label }}
                       </div>
-                      <div v-if="currentStrategy === strategy.key" class="text-[10px] text-blue-500 font-medium dark:text-blue-400">
+                      <div v-if="currentStrategy === strategy.key" class="text-[10px] text-info font-medium">
                         当前策略
                       </div>
                     </div>
@@ -459,7 +459,7 @@ function getSeedNameById(seedId: number) {
         <div class="border-b border-line bg-surface2 p-3 sm:p-4">
           <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0 flex items-start gap-3 sm:items-center">
-              <span class="i-carbon-user-x-ray text-xl text-red-500" />
+              <span class="i-carbon-user-x-ray text-xl text-danger" />
               <div class="min-w-0">
                 <h3 class="text-ink-2 font-semibold">
                   偷菜黑名单

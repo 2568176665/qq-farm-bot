@@ -1841,7 +1841,7 @@ onBeforeUnmount(() => {
                     variant="secondary"
                     size="sm"
                     class="border rounded-full shadow-1 transition-all duration-500 ease-in-out sm:w-20 active:scale-95"
-                    :class="isAccountActive(acc) ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus:ring-red-500 active:border-red-300 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30 dark:focus:ring-red-500 dark:active:border-red-700' : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100 focus:ring-green-500 active:border-green-300 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30 dark:focus:ring-green-500 dark:active:border-green-700'"
+                    :class="isAccountActive(acc) ? 'border-danger-border bg-danger-soft text-danger hover:bg-danger-hover focus:ring-danger active:border-danger-border ' : 'border-success-border bg-success-soft text-success hover:bg-success-hover focus:ring-success active:border-success-border '"
                     @click="toggleAccount(acc)"
                   >
                     <span class="mr-1" :class="isAccountActive(acc) ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
@@ -1877,7 +1877,7 @@ onBeforeUnmount(() => {
                   </BaseButton>
                   <BaseButton
                     variant="ghost"
-                    class="min-h-[36px] min-w-[36px] text-red-500 !p-2 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300"
+                    class="min-h-[36px] min-w-[36px] text-danger !p-2 hover:text-danger"
                     title="删除"
                     @click="handleDelete(acc)"
                   >
@@ -1991,16 +1991,16 @@ onBeforeUnmount(() => {
                   开启后可能暂时留空部分土地，直到明确排在前面的多格种子凑齐连续布局。默认关闭。
                 </p>
               </div>
-              <div class="border border-amber-200 rounded-lg bg-amber-50/70 p-3 space-y-3 dark:border-amber-800/50 dark:bg-amber-900/20">
+              <div class="border border-warning-border rounded-lg bg-warning-soft p-3 space-y-3">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div class="text-sm text-amber-900 font-semibold dark:text-amber-200">
+                    <div class="text-sm text-warning font-semibold">
                       背包种子优先顺序
                     </div>
-                    <p class="mt-1 text-xs text-amber-700/90 dark:text-amber-300/90">
+                    <p class="mt-1 text-xs text-warning">
                       先按下方顺序消耗背包中的 1x1 / 2x2 种子；背包种子不足时，再按“第二优先策略”补种。切换第二优先策略或重置时会据此重新排序。
                     </p>
-                    <p class="mt-1 text-xs text-amber-700/90 dark:text-amber-300/90">
+                    <p class="mt-1 text-xs text-warning">
                       配了土地限制的种子会先占用它能种的地块，再由不限制的种子使用剩余空地。
                     </p>
                   </div>
@@ -2013,13 +2013,13 @@ onBeforeUnmount(() => {
                     重置顺序
                   </NButton>
                 </div>
-                <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-amber-700 dark:text-amber-300">
+                <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-warning">
                   加载中...
                 </div>
-                <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-red-600 dark:text-red-400">
+                <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-danger">
                   {{ bagSeedsError }}
                 </div>
-                <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-amber-700 dark:text-amber-300">
+                <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-warning">
                   背包中暂无 1x1 / 2x2 种子
                 </div>
                 <div v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -2042,23 +2042,23 @@ onBeforeUnmount(() => {
                     @drop="dropBagSeed(seed.seedId, $event)"
                   />
                 </div>
-                <div v-if="orphanRestrictedSeeds.length > 0" class="border-t border-amber-200 pt-2 dark:border-amber-800/50">
-                  <div class="text-xs text-amber-800 dark:text-amber-300">
+                <div v-if="orphanRestrictedSeeds.length > 0" class="border-t border-warning-border pt-2">
+                  <div class="text-xs text-warning">
                     未持有但已配限制
                   </div>
-                  <p class="mt-1 text-[11px] text-amber-700/80 dark:text-amber-300/80">
+                  <p class="mt-1 text-[11px] text-warning">
                     这些种子当前不在背包中，限制已保留，重新入库后仍生效。
                   </p>
                   <div class="mt-2 flex flex-wrap gap-1.5">
                     <span
                       v-for="item in orphanRestrictedSeeds"
                       :key="item.seedId"
-                      class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                      class="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-1 text-[11px] text-warning"
                     >
                       {{ item.name }} · {{ item.scope }}
                       <button
                         type="button"
-                        class="i-carbon-close text-amber-600 dark:text-amber-300 hover:text-amber-900 dark:hover:text-amber-100"
+                        class="i-carbon-close text-warning hover:text-warning"
                         :title="`清除 ${item.name} 的土地限制`"
                         :aria-label="`清除 ${item.name} 的土地限制`"
                         @click="setBagSeedLandTypes(item.seedId, [])"
@@ -2217,7 +2217,7 @@ onBeforeUnmount(() => {
             <div class="min-w-0 space-y-4">
               <section class="farm-card rounded-lg p-4">
                 <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400">
+                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
                     <span class="i-carbon-settings-adjust text-xl" />
                   </div>
                   <div>
@@ -2361,7 +2361,7 @@ onBeforeUnmount(() => {
 
               <section class="farm-card rounded-lg p-4">
                 <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-600 dark:bg-violet-900/25 dark:text-violet-400">
+                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
                     <span class="i-carbon-login text-xl" />
                   </div>
                   <div>
@@ -2417,7 +2417,7 @@ onBeforeUnmount(() => {
             <div class="min-w-0 space-y-4">
               <section class="farm-card rounded-lg p-4">
                 <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-green-50 text-green-600 dark:bg-green-900/25 dark:text-green-400">
+                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
                     <span class="i-carbon-notification text-xl" />
                   </div>
                   <div>
@@ -2504,7 +2504,7 @@ onBeforeUnmount(() => {
 
               <section class="farm-card rounded-lg p-4">
                 <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/25 dark:text-amber-400">
+                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
                     <span class="i-carbon-password text-xl" />
                   </div>
                   <div>
@@ -2553,7 +2553,7 @@ onBeforeUnmount(() => {
 
             <section class="system-update-card min-w-0 farm-card rounded-lg p-4 xl:col-span-2">
               <div class="mb-4 flex items-start gap-3">
-                <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-900/25 dark:text-blue-400">
+                <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
                   <span class="i-carbon-renew text-xl" />
                 </div>
                 <div>
@@ -2735,7 +2735,7 @@ onBeforeUnmount(() => {
                 />
               </div>
               <div v-else-if="updateActionError" class="flex flex-wrap items-center gap-2">
-                <span class="text-xs text-red-600 dark:text-red-400">{{ updateActionError }}</span>
+                <span class="text-xs text-danger">{{ updateActionError }}</span>
                 <BaseButton size="sm" variant="secondary" @click="loadUpdateStatus()">
                   重新加载
                 </BaseButton>

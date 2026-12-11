@@ -109,7 +109,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
             <span class="i-carbon-growth" />
             <span>成长任务</span>
           </h3>
-          <span v-if="growthTasks.length" class="rounded-lg bg-blue-50 px-2.5 py-0.5 text-xs text-blue-600 font-bold dark:bg-blue-900/20 dark:text-blue-400">
+          <span v-if="growthTasks.length" class="rounded-lg bg-info-soft px-2.5 py-0.5 text-xs text-info font-bold">
             {{ growthDone }}/{{ growthTasks.length }}
           </span>
         </div>

@@ -345,7 +345,7 @@ onUnmounted(() => {
           <div class="mt-1 text-xl font-semibold">
             {{ activity?.luckCoin.balanceKnown ? fmt(luckCoin) : '—' }}
           </div>
-          <div v-if="activity?.balanceError" class="text-xs text-red-100" :title="activity.balanceError">
+          <div v-if="activity?.balanceError" class="text-xs text-danger" :title="activity.balanceError">
             读取失败
           </div>
         </div>
@@ -380,11 +380,11 @@ onUnmounted(() => {
     <div v-else-if="store.loading && !activity" class="rounded-xl bg-surface1 p-10 text-center text-sm text-ink-3 shadow-1">
       正在读取活动状态…
     </div>
-    <div v-else-if="store.error && !activity" class="rounded-xl bg-surface1 p-10 text-center text-sm text-red-500 shadow-1">
+    <div v-else-if="store.error && !activity" class="rounded-xl bg-surface1 p-10 text-center text-sm text-danger shadow-1">
       {{ store.error }}
     </div>
     <template v-else-if="activity">
-      <div v-if="activity.balanceStale" class="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+      <div v-if="activity.balanceStale" class="rounded-lg bg-warning-soft p-3 text-xs text-warning">
         背包余额暂时读不到，展示的是上次成功读取的数值，请勿据此重复提交。
       </div>
 
@@ -410,7 +410,7 @@ onUnmounted(() => {
               <p class="text-xs text-ink-3">
                 今日蜜薯收购价
               </p>
-              <p class="mt-1 text-2xl text-orange-600 font-semibold dark:text-orange-400">
+              <p class="mt-1 text-2xl text-warning font-semibold">
                 {{ fmt(price) }}
               </p>
               <p class="mt-1 text-xs text-ink-3">
@@ -421,8 +421,8 @@ onUnmounted(() => {
               <p class="text-xs text-ink-3">
                 小铺今日接收额度
               </p>
-              <div class="mt-2 h-3 overflow-hidden rounded-full bg-orange-100 dark:bg-orange-950">
-                <div class="h-full rounded-full bg-orange-500" :style="{ width: `${quotaPercent()}%` }" />
+              <div class="mt-2 h-3 overflow-hidden rounded-full bg-warning-soft">
+                <div class="h-full rounded-full bg-warning-soft0" :style="{ width: `${quotaPercent()}%` }" />
               </div>
               <p class="mt-2 text-xs text-ink-3">
                 已收 {{ fmt(activity.shop.quotaUsed) }} / {{ fmt(activity.shop.quotaCap) }}
@@ -546,7 +546,7 @@ onUnmounted(() => {
                   <td>{{ row.name || `GID ${row.gid}` }}</td>
                   <td>{{ fmt(row.count) }}</td>
                   <td>{{ fmt(row.total) }}</td>
-                  <td class="text-orange-600 font-medium dark:text-orange-400">
+                  <td class="text-warning font-medium">
                     +{{ fmt(row.commission) }}
                   </td>
                 </tr>
@@ -586,7 +586,7 @@ onUnmounted(() => {
             <div class="mt-2 text-xs text-[var(--ui-muted)]">
               {{ fmt(entry.price) }} 福气币 · 限购 {{ fmt(entry.remaining) }}/{{ fmt(entry.limit) }}
             </div>
-            <div class="mt-1 flex-1 text-xs" :class="entry.exchangeable ? 'text-emerald-600 dark:text-emerald-400' : 'text-ink-3'">
+            <div class="mt-1 flex-1 text-xs" :class="entry.exchangeable ? 'text-success ' : 'text-ink-3'">
               {{ entry.exchangeable ? '可兑换' : '暂不可兑' }}
             </div>
             <BaseButton
@@ -647,28 +647,28 @@ onUnmounted(() => {
           <div
             v-for="shop in store.friendShops" :key="shop.gid"
             class="border border-line rounded-xl bg-surface1 p-4 shadow-1"
-            :class="shop.own ? 'ring-1 ring-orange-300 dark:ring-orange-700' : ''"
+            :class="shop.own ? 'ring-1 ring-warning ' : ''"
           >
             <div class="flex items-center justify-between">
               <div class="text-sm font-medium">
                 {{ shop.name || `GID ${shop.gid}` }}
-                <span v-if="shop.own" class="ml-1 text-xs text-orange-500">自家</span>
-                <span v-else-if="shop.via === 'panel'" class="ml-1 text-xs text-violet-500">其它号好友</span>
+                <span v-if="shop.own" class="ml-1 text-xs text-warning">自家</span>
+                <span v-else-if="shop.via === 'panel'" class="ml-1 text-xs text-accent">其它号好友</span>
               </div>
               <span class="text-xs text-ink-3">Lv.{{ fmt(shop.level) }}</span>
             </div>
-            <div class="mt-3 text-2xl text-orange-600 font-semibold dark:text-orange-400">
+            <div class="mt-3 text-2xl text-warning font-semibold">
               {{ fmt(shop.totalPrice) }}
             </div>
             <div class="mt-1 text-xs text-ink-3">
               基础 {{ fmt(shop.price) }} + 暴击 {{ fmt(shop.bonus) }}
             </div>
-            <div class="mt-3 text-xs" :class="shop.canSell === false ? 'text-red-500' : 'text-ink-3'">
+            <div class="mt-3 text-xs" :class="shop.canSell === false ? 'text-danger' : 'text-ink-3'">
               {{ shop.unlimited ? '还可收 不限' : shop.canSell === false ? '当前不收薯' : `还可收 ${fmt(shop.quota)} / ${fmt(shop.quotaCap)}` }}
             </div>
             <div class="mt-1 text-xs">
               <span v-if="shop.own" class="text-[var(--ui-subtle)]">自家铺子不需要分享标识</span>
-              <span v-else-if="shop.shareKeyKnown === false" class="text-amber-600">缺今日分享标识，无法交易</span>
+              <span v-else-if="shop.shareKeyKnown === false" class="text-warning">缺今日分享标识，无法交易</span>
               <span v-else class="text-[var(--ui-muted)]">
                 标识{{ shop.shareKeySource === 'manual' ? '（手填）' : '（对方分享）' }} · {{ (shop.shareKey || '').slice(0, 8) }}…
               </span>

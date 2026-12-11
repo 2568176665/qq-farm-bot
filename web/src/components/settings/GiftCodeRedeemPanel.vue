@@ -360,7 +360,7 @@ async function handleRedeem() {
       </template>
     </div>
 
-    <div v-if="actionError" role="alert" class="text-xs text-red-600 dark:text-red-400">
+    <div v-if="actionError" role="alert" class="text-xs text-danger">
       {{ actionError }}
     </div>
 
