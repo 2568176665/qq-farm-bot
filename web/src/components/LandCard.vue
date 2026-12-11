@@ -174,12 +174,12 @@ function getPlantSizeText(land: any) {
 function landTypeBadgeClass(level: number) {
   const lv = Number(level) || 0
   const map: Record<number, string> = {
-    0: 'bg-surface2 text-ink-2  ',
-    1: 'bg-surface2 text-ink-2  ',
-    2: 'bg-danger-soft text-danger  ',
-    3: 'bg-surface3 text-ink-2  ',
-    4: 'bg-warning-soft text-warning  ',
-    5: 'bg-accent-soft text-accent  ',
+    0: 'bg-surface2 text-ink-2',
+    1: 'bg-surface2 text-ink-2',
+    2: 'bg-danger-soft text-danger',
+    3: 'bg-surface3 text-ink-2',
+    4: 'bg-warning-soft text-warning',
+    5: 'bg-accent-soft text-accent',
   }
   return map[lv] || map[0]
 }
@@ -233,40 +233,40 @@ function interactionEffectBadges(land: any) {
 
 function interactionBadgeClass(itemId: string) {
   if (itemId === '301101')
-    return 'bg-warning-soft text-warning  '
+    return 'bg-warning-soft text-warning'
   if (itemId === '301102')
-    return 'bg-info-soft text-info  '
+    return 'bg-info-soft text-info'
   if (itemId === '301103')
-    return 'bg-danger-soft text-danger  '
+    return 'bg-danger-soft text-danger'
   if (itemId === '5006')
-    return 'bg-surface3 text-ink  '
-  return 'bg-surface2 text-ink-2  '
+    return 'bg-surface3 text-ink'
+  return 'bg-surface2 text-ink-2'
 }
 
 function mutantBadgeClass(effect: { icon?: string }) {
   const icon = String(effect?.icon || '').toLowerCase()
   const map: Record<string, string> = {
-    golden: 'bg-warning-soft text-warning  ',
-    frozen: 'bg-info-soft text-info  ',
-    ice: 'bg-info-soft text-info  ',
-    snow: 'bg-info-soft text-info  ',
-    love: 'bg-danger-soft text-danger  ',
-    dark: 'bg-surface3 text-ink  ',
-    moist: 'bg-info-soft text-info  ',
-    haha: 'bg-warning-soft text-warning  ',
-    tata: 'bg-warning-soft text-warning  ',
-    lotus: 'bg-danger-soft text-danger  ',
-    moon: 'bg-accent-soft text-accent  ',
+    golden: 'bg-warning-soft text-warning',
+    frozen: 'bg-info-soft text-info',
+    ice: 'bg-info-soft text-info',
+    snow: 'bg-info-soft text-info',
+    love: 'bg-danger-soft text-danger',
+    dark: 'bg-surface3 text-ink',
+    moist: 'bg-info-soft text-info',
+    haha: 'bg-warning-soft text-warning',
+    tata: 'bg-warning-soft text-warning',
+    lotus: 'bg-danger-soft text-danger',
+    moon: 'bg-accent-soft text-accent',
     mian: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-300',
-    crystal: 'bg-info-soft text-info  ',
-    desert: 'bg-warning-soft text-warning  ',
-    lucky: 'bg-success-soft text-success  ',
-    luxury: 'bg-accent-soft text-accent  ',
-    shinning: 'bg-warning-soft text-warning  ',
-    lightning: 'bg-warning-soft text-warning  ',
+    crystal: 'bg-info-soft text-info',
+    desert: 'bg-warning-soft text-warning',
+    lucky: 'bg-success-soft text-success',
+    luxury: 'bg-accent-soft text-accent',
+    shinning: 'bg-warning-soft text-warning',
+    lightning: 'bg-warning-soft text-warning',
     butterfly: 'bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-300',
   }
-  return map[icon] || 'bg-accent-soft text-accent  '
+  return map[icon] || 'bg-accent-soft text-accent'
 }
 
 function mutantIconUrl(effect: any) {

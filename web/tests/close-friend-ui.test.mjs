@@ -16,9 +16,10 @@ test('密友面板沿用本项目组件与配色，不引入参考仓库的 Naiv
     assert.match(panel, /ConfirmModal/)
     assert.doesNotMatch(panel, /naive-ui/)
     assert.doesNotMatch(panel, /NModal|NButton|NSelect|NPopconfirm/)
-    // 深色模式与项目灰阶体系
-    assert.match(panel, /dark:bg-gray-800/)
-    assert.match(panel, /dark:text-gray-100/)
+    // 配色走设计令牌，明暗由 --ui-* 派生，不再写 dark: 灰阶变体
+    assert.match(panel, /bg-surface1/)
+    assert.match(panel, /text-ink/)
+    assert.doesNotMatch(panel, /dark:(bg|text)-gray/)
 })
 
 test('密友页签挂进好友页，牧场场景不受影响', () => {
@@ -95,11 +96,13 @@ test('密友面板接入游戏内素材，配色不覆盖全局主题', () => {
         assert.ok(exists(`web/public/friend-assets/${asset}`), `缺少素材 ${asset}`)
         assert.ok(panel.includes(`/friend-assets/${asset}`), `面板未引用 ${asset}`)
     }
-    // 关系标签四色区分
+    // 关系标签四色区分（语义令牌）
     assert.match(panel, /function relationTagClass/)
-    assert.match(panel, /'bg-purple-50 text-purple-600/)
-    assert.match(panel, /'bg-emerald-50 text-emerald-600/)
-    // 亲密度条粉橘渐变 + 高光
+    assert.match(panel, /'bg-accent-soft text-accent'/)
+    assert.match(panel, /'bg-success-soft text-success'/)
+    assert.match(panel, /'bg-info-soft text-info'/)
+    assert.match(panel, /'bg-danger-soft text-danger'/)
+    // 亲密度条粉橘渐变 + 高光（美术色，不走令牌）
     assert.match(panel, /from-pink-400 to-orange-300/)
     assert.match(panel, /bg-white\/35/)
 })

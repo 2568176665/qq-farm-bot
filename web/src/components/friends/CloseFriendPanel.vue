@@ -171,15 +171,15 @@ function relationIcon(type: number) {
 function relationTagClass(type: number) {
   switch (Number(type)) {
     case 1:
-      return 'bg-danger-soft text-danger  '
+      return 'bg-danger-soft text-danger'
     case 2:
-      return 'bg-accent-soft text-accent  '
+      return 'bg-accent-soft text-accent'
     case 3:
-      return 'bg-info-soft text-info  '
+      return 'bg-info-soft text-info'
     case 4:
-      return 'bg-success-soft text-success  '
+      return 'bg-success-soft text-success'
     default:
-      return 'bg-surface2 text-ink-3  '
+      return 'bg-surface2 text-ink-3'
   }
 }
 
@@ -651,7 +651,7 @@ onMounted(() => load(false))
           <h3 class="flex-1 text-base text-ink font-semibold">
             建立密友关系
           </h3>
-          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2 dark:hover:text-ink" type="button" aria-label="关闭" @click="relationModal = { ...relationModal, show: false }" />
+          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2" type="button" aria-label="关闭" @click="relationModal = { ...relationModal, show: false }" />
         </div>
         <div class="px-5 py-4 space-y-3">
           <p class="text-sm text-ink-3">
@@ -701,7 +701,7 @@ onMounted(() => load(false))
           <h3 class="flex-1 text-base text-ink font-semibold">
             修改称谓
           </h3>
-          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2 dark:hover:text-ink" type="button" aria-label="关闭" @click="remarkModal = { ...remarkModal, show: false }" />
+          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2" type="button" aria-label="关闭" @click="remarkModal = { ...remarkModal, show: false }" />
         </div>
         <div class="px-5 py-4 space-y-3">
           <p class="text-sm text-ink-3">

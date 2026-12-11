@@ -286,10 +286,10 @@ const paginatedFriends = computed(() => {
 
 // 好友上场宠物徽标：后端按天缓存，进好友农场时顺手更新，另有每日同步补齐，展示不触发任何请求
 const PET_BADGE_CLASSES: Record<string, string> = {
-  protect: 'bg-success-soft text-success  ',
-  other: 'bg-info-soft text-info  ',
-  none: 'bg-surface2 text-ink-3  ',
-  unknown: 'bg-surface2 text-ink-3  ',
+  protect: 'bg-success-soft text-success',
+  other: 'bg-info-soft text-info',
+  none: 'bg-surface2 text-ink-3',
+  unknown: 'bg-surface2 text-ink-3',
 }
 
 function buildFriendPetBadge(friend: any) {
@@ -822,12 +822,12 @@ function handleInteractAvatarError(record: any) {
 
 function getInteractBadgeClass(actionType: number) {
   if (Number(actionType) === 1)
-    return 'bg-info-soft text-info  '
+    return 'bg-info-soft text-info'
   if (Number(actionType) === 2)
-    return 'bg-success-soft text-success  '
+    return 'bg-success-soft text-success'
   if (Number(actionType) === 3)
-    return 'bg-danger-soft text-danger  '
-  return 'bg-surface2 text-ink-2  '
+    return 'bg-danger-soft text-danger'
+  return 'bg-surface2 text-ink-2'
 }
 
 function formatInteractTime(timestamp: number) {
