@@ -23,6 +23,7 @@ const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/s
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
 const { startYishuTimer, stopYishuTimer } = require('../services/yishuhuanfu-auto');
+const { createSolarCalendarAutomation, isSolarCalendarAutomationEnabled, SOLAR_CALENDAR_CHECK_INTERVAL_MS } = require('../services/solar-calendar-auto');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData } = require('../services/status');
 const { setRecordGoldExpHook } = require('../services/status');
@@ -549,7 +550,48 @@ function startBusinessLoops(): void {
     startDailyRoutineTimer(false);
     startMysteryShopTimer();
     startRareShopTimer();
+    startSolarCalendarTimer();
     startYishuTimer(workerScheduler, () => loginReady);
+}
+
+let solarCalendarAutomation: any = null;
+
+async function runSolarCalendarTick(): Promise<void> {
+    if (!loginReady) return;
+    const automation = getAutomation() || {};
+    if (!isSolarCalendarAutomationEnabled(automation)) return;
+    if (!solarCalendarAutomation) {
+        const { getSolarCalendar, operateSolarCalendar } = require('../services/solar-calendar');
+        const { getServerTimeSec } = require('../utils/utils');
+        solarCalendarAutomation = createSolarCalendarAutomation({
+            getSolarCalendar,
+            operateSolarCalendar,
+            getServerTimeSec,
+            log,
+        });
+    }
+    try {
+        await solarCalendarAutomation.runSolarCalendarAutomation({
+            claimEvents: automation.solar_calendar_claim_events === true,
+            claimSeasons: automation.solar_calendar_claim_seasons === true,
+            answerQuiz: automation.solar_calendar_answer_quiz === true,
+        });
+    } catch (e: any) {
+        log('活动', `节令日历自动任务失败: ${e.message}`, { module: 'activity', event: '节令日历自动', result: 'error' });
+    }
+}
+
+function startSolarCalendarTimer(): void {
+    workerScheduler.clear('solar_calendar_initial');
+    workerScheduler.clear('solar_calendar_interval');
+    if (!loginReady || !isSolarCalendarAutomationEnabled(getAutomation())) return;
+    // 首轮延后 150 秒：让登录后的农场/好友首轮先跑完，不要和它们抢同一根连接。
+    workerScheduler.setTimeoutTask('solar_calendar_initial', 150 * 1000, () => {
+        runExclusiveAutomationTask('solar_calendar', runSolarCalendarTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('solar_calendar_interval', SOLAR_CALENDAR_CHECK_INTERVAL_MS, () => {
+        runExclusiveAutomationTask('solar_calendar', runSolarCalendarTick).catch(() => null);
+    });
 }
 
 function runMysteryShopTick(): Promise<void> {
@@ -648,6 +690,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
 
             startMysteryShopTimer();
             startRareShopTimer();
+            startSolarCalendarTimer();
             startYishuTimer(workerScheduler, () => loginReady);
         }
     }

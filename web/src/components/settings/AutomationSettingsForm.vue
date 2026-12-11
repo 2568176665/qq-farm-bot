@@ -330,6 +330,20 @@ const ranchFeedStages = [
         </section>
 
         <section class="farm-card rounded-2xl p-4">
+          <h4 class="mb-3 font-bold">
+            节令活动
+          </h4>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BaseSwitch v-model="settings.automation.solar_calendar_claim_events" label="自动领节令直达奖励" />
+            <BaseSwitch v-model="settings.automation.solar_calendar_claim_seasons" label="自动领季度奖励" />
+            <BaseSwitch v-model="settings.automation.solar_calendar_answer_quiz" label="自动答题（仅官方标注答案）" />
+          </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            答题只提交游戏配置里标了正确答案的节令；没标注、已被服务端判错或今天已答过的题目会留给你在活动页手动答。
+          </p>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-900/25 dark:text-amber-400">
               <span class="i-carbon-chemistry text-xl" />

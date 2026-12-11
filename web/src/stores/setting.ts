@@ -58,6 +58,10 @@ export interface AutomationConfig {
   task?: boolean
   /** 农场图鉴（普通/变异）自动领奖；默认开启，只领服务端标记为可领的等级。 */
   farm_illustrated?: boolean
+  /** 节令活动自动任务：领直达奖励 / 领季度奖励 / 仅按官方标注答案答题。 */
+  solar_calendar_claim_events?: boolean
+  solar_calendar_claim_seasons?: boolean
+  solar_calendar_answer_quiz?: boolean
   sell?: boolean
   fertilizer?: string
   fertilizer_multi_season?: boolean

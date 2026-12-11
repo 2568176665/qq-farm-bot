@@ -21,6 +21,9 @@ export interface AutomationConfig extends RanchAutomationConfig {
   farm_harvest_tiangong: boolean;
   farm_push: boolean;
   farm_illustrated: boolean;
+  solar_calendar_claim_events: boolean;
+  solar_calendar_claim_seasons: boolean;
+  solar_calendar_answer_quiz: boolean;
   land_upgrade: boolean;
   friend: boolean;
   friend_auto_accept: boolean;
