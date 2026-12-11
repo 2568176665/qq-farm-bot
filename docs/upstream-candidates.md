@@ -17,9 +17,11 @@
 
 | 仓库 | 默认分支 | 关注方向 |
 | --- | --- | --- |
-| [muyuewang/qq-farm-bot-404](https://github.com/muyuewang/qq-farm-bot-404) | `main` | 牧场、活动、操作流水、微信登录恢复与网络稳定性 |
-| [muyuewang/qq-farm-bot-li](https://github.com/muyuewang/qq-farm-bot-li) | `main` | 原上游衍生项目，关注密友互动、游戏配置及商店修复 |
-| [BUGDey/qq-farm-bot](https://github.com/BUGDey/qq-farm-bot) | `main` | 登录与好友导入、农场工具、部署和稳定性 |
+| [muyuewang/qq-farm-bot-404](https://github.com/muyuewang/qq-farm-bot-404) | `main` | 本仓库同源镜像（每次发布重写历史）；牧场、活动、操作流水、微信登录恢复与网络稳定性 |
+| [muyuewang/qq-farm-bot-li](https://github.com/muyuewang/qq-farm-bot-li) | `main` | 与本仓库共用 `session-contract` 架构基座的开发主线；功能最全，是首选移植来源 |
+| [BUGDey/qq-farm-bot](https://github.com/BUGDey/qq-farm-bot) | `main` | 独立 JS 实现（等级预估、背包防护、HAR 登录），技术栈不同，仅作思路参考 |
+| [rainnight6/qq-farm-copilot](https://github.com/rainnight6/qq-farm-copilot) | `master` | 图像模板识别方案（GPL-3.0），与本仓库协议实现路线不同，不可直接复用代码 |
+| `qq-farm-bot-404` 的活跃 fork | `main` | 12 月一批小改：节令答题 UI、变异作物动画、偷菜冷却、不偷名单（详见下节） |
 
 ## 2026-11-27 组合合并清单
 
@@ -37,18 +39,47 @@
 - **专题文档**：`docs/code-architecture.md`、`docs/ranch-automation-20261116.md`
 - **未合入部分**：个人 fork 专属的 `README.md` / `Sidebar.vue` 仓库链接、`docs/fork-sync.md` / `docs/local-changes.md` / `docs/local-change-guide.md`，以及 VPS 部署脚本 `deploy/`、`scripts/deploy/`、`redeploy.bat`（如后续改用自建 VPS 非 GHCR 部署，可按需从 `shufflewzc/master` 提取）
 
+## 2026-12-11 复查结论
+
+四个已配置 remote 与两个候选仓库的最新状态：
+
+| 来源 | 最新提交 | 相对本仓库 | 结论 |
+| --- | --- | --- | --- |
+| `muyuewang/qq-farm-bot-404` | `690ba7e2` | 30 个新提交（12-07～12-11） | 内容最贴近本仓库，但该仓库已重写历史且基座缺 `packages/session-contract`、`core/src/session`、`turbo`，只能按文件移植，不能整树合并 |
+| `muyuewang/qq-farm-bot-li` | `57975afb` | 约 290 个新提交 | 与本仓库同架构基座，功能最多，是首选移植来源 |
+| `ccpopy/qq-farm-bot-upstream` | `edb155c` | 4 个新提交 | 口令码、资源热同步、协议版本、神秘商人回包核对均已有等价或更严格实现；仅 SMTP 邮件推送是净增量（`li` 版更完整）；`maple-market` 与 `yishuhuanfu` 同活动组互斥 |
+| `shufflewzc/qq-farm-bot` | `bd76e15` | 无 | 已全部合入 |
+| `liyangpengs/qq-farm-bot` | `5049f69` | 无 | 已停更 |
+
+`li/main` 中本仓库完全缺失的功能模块（纯新增文件，合计约 3.3k 行 core 代码，另有对应前端）：
+
+- `services/qq-bot-push.ts`、`config/qq-bot-push.ts`、`web/components/settings/QQBotPushSettings.vue`、`docs/qq-bot-push.md`
+- `services/email-push.ts`、`config/email.ts`、`controllers/admin/smtp-routes.ts`、`web/components/settings/SmtpSettings.vue`
+- `services/wx-keepalive.ts`、`wx-credential.ts`、`wx-login/{httpdns,login-budget,recovery-policy,session-cache}.ts`、`services/code-watch.ts`、`services/preflight-stats.ts`
+- `services/solar-calendar-auto.ts`、`services/illustrated-automation.ts`、`services/close-friend-auto.ts`
+- `services/realtime-log-batcher.ts`、`utils/log-throttle.ts`、`web/utils/log-buffer.ts`、`services/account-runtime-state.ts`
+- `services/plant-images-bootstrap.ts`、`services/debug-proto.ts`、`controllers/admin/debug-routes.ts`、`tools/updater/`（systemd 自更新）
+- 文档：`docs/{giftcode-20261201,qq-bot-push,updater,version-update-sop,new-activity-playbook,yishuhuanfu-20261125}.md`
+
+`404` 的 30 个新提交中值得移植的部分：节令答题（服务端手工提交 + 卡片就地展开 + 已领取按 V2 日历校准）、好友不偷名单与成熟延迟、偷菜错误码 `1001040` 短冷却、神秘商人读取单飞与短 TTL、牧场每日免费礼盒识别、货币流水归因、网关静默断写自愈取证、网关诊断日志单行化、全站设计令牌 UI 重做（约 282 个前端文件，属大改动）。
+
+活跃 fork 中 `404`/`li` 都没有的独立改动，目前只有 [ZEEYOOJUU](https://github.com/ZEEYOOJUU/qq-farm-bot-404) 的变异作物动画（雾团 + 三层错峰烟团，`MutantAnimationOverlay.vue` 与 `docs/mutant-animation-overlay.md`）。其余 fork 的提交基本是上述 30 个提交的下游或针对其它基座的修补。
+
 ## 后续手动对比与合并命令
 
 ```bash
-# 拉取两个候选仓库最新提交（不改写当前工作区）
+# 拉取候选仓库最新提交（不改写当前工作区）
 git fetch --no-tags ccpopy
 git fetch --no-tags shufflewzc
 
-# 查看相对当前分支的新增提交
-git log --oneline HEAD..ccpopy/master
-git log --oneline HEAD..shufflewzc/master
+# 同源镜像与开发主线（本仓库为浅克隆，两边的历史都已重写，不能靠 merge-base 判断）
+git fetch --no-tags https://github.com/muyuewang/qq-farm-bot-404.git main:refs/remotes/m404/main
+git fetch --no-tags https://github.com/muyuewang/qq-farm-bot-li.git main:refs/remotes/li/main
 
-# 查看指定提交或指定文件差异后按需 cherry-pick / checkout
-git show <commit-sha>
-git cherry-pick -x <commit-sha>
+# 按内容比较（历史不可用时以文件为准）
+git diff --stat HEAD m404/main -- core/src web/src docs
+git diff --stat HEAD li/main -- core/src/services core/src/config
+
+# 单文件移植，避免整树覆盖
+git checkout li/main -- core/src/services/solar-calendar-auto.ts
 ```
