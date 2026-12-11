@@ -56,6 +56,8 @@ export interface AutomationConfig {
   friend?: boolean
   friend_auto_accept?: boolean
   task?: boolean
+  /** 农场图鉴（普通/变异）自动领奖；默认开启，只领服务端标记为可领的等级。 */
+  farm_illustrated?: boolean
   sell?: boolean
   fertilizer?: string
   fertilizer_multi_season?: boolean
