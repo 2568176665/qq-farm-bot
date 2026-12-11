@@ -340,11 +340,32 @@ async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
         let placed = 0;
         let limited = 0;
         let failed = 0;
+        let quotaSkipped = 0;
+        // 密友服务可以查「该好友 + 该道具」的本周亲密度额度；查得到且已用满就不发注定失败的 Use。
+        // 普通好友查不到额度（密友服务限制）时交给服务端回包裁决，不在本地误跳过。
+        const weeklyQuotaExhausted = async (gid: number, itemId: number): Promise<boolean> => {
+            try {
+                const { fetchWeeklyIntimacy } = require('../close-friend');
+                const weekly: any = await runExclusiveAutomationTask('close_friend_quota', () => (
+                    fetchWeeklyIntimacy(gid, itemId)
+                ), { detached: true });
+                return Number(weekly?.remaining) <= 0;
+            } catch {
+                return false;
+            }
+        };
         for (const gid of targets) {
             if (!isAutomationOn('friend') || !isAutomationOn('friend_item_auto_place')) break;
             if (inFriendQuietHours()) break;
             // 一个好友一轮只投一种道具（按配置顺序取第一种可用的），避免刷屏式投放。
             const itemId = itemIds[0];
+            if (await weeklyQuotaExhausted(gid, itemId)) {
+                quotaSkipped += 1;
+                log('好友', `自动投放：好友 ${gid} 的本周道具亲密度额度已用满，跳过`, {
+                    module: 'friend', event: '自动投放道具', result: 'skip', reason: 'weekly_quota', friendGid: gid, itemId,
+                });
+                continue;
+            }
             try {
                 const result: any = await runExclusiveAutomationTask('friend_item_place', () => (
                     useFriendFarmInteractionItem(gid, itemId, false)
@@ -374,8 +395,8 @@ async function runFriendItemAutoPlacement(friends: any[]): Promise<void> {
             }
             await randomDelay(800, 1500);
         }
-        log('好友', `自动投放完成 → 成功 ${placed} / 上限跳过 ${limited} / 失败 ${failed}`, {
-            module: 'friend', event: '自动投放道具', result: 'done', placed, limited, failed,
+        log('好友', `自动投放完成 → 成功 ${placed} / 上限跳过 ${limited} / 额度已满 ${quotaSkipped} / 失败 ${failed}`, {
+            module: 'friend', event: '自动投放道具', result: 'done', placed, limited, quotaSkipped, failed,
         });
     } catch (e: any) {
         if (isGatewayYieldError(e) || String(e.message).includes('stage=pending')) throw e;
