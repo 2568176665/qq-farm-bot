@@ -110,6 +110,8 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         ranchFriendBlacklist: [...(cfg.ranchFriendBlacklist || [])],
         plantBlacklist: [...(cfg.plantBlacklist || [])],
         stealDelaySeconds: Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0)),
+        stealBlacklist: [...(cfg.stealBlacklist || [])],
+        stealMatureDelayMinutes: Math.max(0, Math.min(1440, Number(cfg.stealMatureDelayMinutes) || 0)),
         plantOrderRandom: !!cfg.plantOrderRandom,
         plantDelaySeconds: Math.max(0, Math.min(60, Number(cfg.plantDelaySeconds) || 0)),
         fertilizerBuyOrganicCount: Math.max(0, Math.min(10000, Number(cfg.fertilizerBuyOrganicCount) || 0)),
@@ -196,6 +198,15 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
 
     if (Array.isArray(cfg.friendBlacklist)) {
         next.friendBlacklist = cfg.friendBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
+    }
+
+    if (Array.isArray(cfg.stealBlacklist)) {
+        // 去重：同一个 gid 重复写进去会让面板列表出现重复行。
+        next.stealBlacklist = [...new Set(cfg.stealBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))];
+    }
+
+    if (cfg.stealMatureDelayMinutes !== undefined && cfg.stealMatureDelayMinutes !== null) {
+        next.stealMatureDelayMinutes = Math.max(0, Math.min(1440, Number(cfg.stealMatureDelayMinutes) || 0));
     }
 
     if (Array.isArray(cfg.ranchFriendBlacklist)) {
@@ -482,6 +493,24 @@ function getStealDelaySeconds(accountId?: unknown): number {
     return Math.max(0, Math.min(300, Number(getAccountConfigSnapshot(accountId).stealDelaySeconds) || 0));
 }
 
+function getStealBlacklist(accountId?: unknown): number[] {
+    return [...(getAccountConfigSnapshot(accountId).stealBlacklist || [])];
+}
+
+function setStealBlacklist(accountId: unknown, list: unknown[]): number[] {
+    const current = getAccountConfigSnapshot(accountId);
+    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    next.stealBlacklist = Array.isArray(list)
+        ? [...new Set(list.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))]
+        : [];
+    setAccountConfigSnapshot(accountId, next);
+    return [...next.stealBlacklist];
+}
+
+function getStealMatureDelayMinutes(accountId?: unknown): number {
+    return Math.max(0, Math.min(1440, Number(getAccountConfigSnapshot(accountId).stealMatureDelayMinutes) || 0));
+}
+
 function getPlantOrderRandom(accountId?: unknown): boolean {
     return !!getAccountConfigSnapshot(accountId).plantOrderRandom;
 }
@@ -578,6 +607,9 @@ module.exports = {
     setRanchFriendBlacklist,
     addRanchFriendToBlacklist,
     getStealDelaySeconds,
+    getStealBlacklist,
+    setStealBlacklist,
+    getStealMatureDelayMinutes,
     getPlantOrderRandom,
     getPlantDelaySeconds,
     getFertilizerBuyOrganicCount,

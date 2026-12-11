@@ -473,6 +473,16 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.friend_steal" class="automation-setting-item" label="自动偷菜" />
               </div>
+              <div v-if="settings.automation.friend_steal" class="flex items-end gap-2">
+                <BaseInput
+                  v-model.number="settings.stealMatureDelayMinutes"
+                  label="成熟后延迟（分钟）"
+                  type="number"
+                  min="0"
+                  max="1440"
+                  class="w-36"
+                />
+              </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.friend_help" class="automation-setting-item" label="自动帮忙" />
               </div>
@@ -492,6 +502,10 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation.close_friend_auto_reward" class="automation-setting-item" label="自动领取密友升级奖励" />
               </div>
             </div>
+
+            <p v-if="settings.automation.friend_steal" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              好友的作物成熟后先等这么久再偷；填 0 表示成熟即偷。「不偷的好友」在好友页「不偷的好友」页签里维护。
+            </p>
 
             <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
               每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。

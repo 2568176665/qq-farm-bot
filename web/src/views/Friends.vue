@@ -44,6 +44,7 @@ const {
   friendLandsLoaded,
   friendCareer,
   blacklist,
+  stealBlacklist,
   interactRecords,
   interactLoading,
   interactError,
@@ -111,6 +112,7 @@ const knownFriendGidCount = computed(() => knownFriendGids.value.length)
 const knownFriendGidSet = computed(() => new Set(knownFriendGids.value.map(Number)))
 const friendGidSet = computed(() => new Set(friends.value.map(f => Number(f.gid))))
 const blacklistGidSet = computed(() => new Set(blacklist.value.map(item => Number(item.gid))))
+const stealBlacklistGidSet = computed(() => new Set(stealBlacklist.value.map(item => Number(item.gid))))
 const showGidListModal = ref(false)
 const gidSearchKeyword = ref('')
 
@@ -173,6 +175,7 @@ const TABS = [
   { key: 'friends', label: '好友列表', icon: 'i-carbon-user-multiple' },
   { key: 'close-friend', label: '密友', icon: 'i-carbon-friendship' },
   { key: 'blacklist', label: '好友黑名单', icon: 'i-carbon-rule-cancelled' },
+  { key: 'steal-blacklist', label: '不偷的好友', icon: 'i-carbon-rule' },
   { key: 'visitors', label: '最近访客', icon: 'i-carbon-recently-viewed' },
 ] as const
 
@@ -181,6 +184,7 @@ type TabKey = typeof TABS[number]['key']
 const activeTab = ref<TabKey>('friends')
 const friendsLoadedAccount = ref('')
 const blacklistLoadedAccount = ref('')
+const stealBlacklistLoadedAccount = ref('')
 const interactRecordsLoadedAccount = ref('')
 
 function setActiveTab(value: string) {
@@ -500,6 +504,10 @@ function loadTabData() {
     blacklistLoadedAccount.value = accountId
     void friendStore.fetchBlacklist(accountId)
   }
+  if (activeTab.value === 'steal-blacklist' && stealBlacklistLoadedAccount.value !== accountId) {
+    stealBlacklistLoadedAccount.value = accountId
+    void friendStore.fetchStealBlacklist(accountId)
+  }
   if (activeTab.value === 'visitors' && interactRecordsLoadedAccount.value !== accountId) {
     interactRecordsLoadedAccount.value = accountId
     void friendStore.fetchInteractRecords(accountId)
@@ -637,6 +645,19 @@ async function handleToggleBlacklist(friend: any, e: Event) {
   await friendStore.toggleBlacklist(currentAccountId.value, Number(friend.gid))
 }
 
+async function handleToggleStealBlacklist(friend: any, e: Event) {
+  e.stopPropagation()
+  if (!currentAccountId.value)
+    return
+  await friendStore.toggleStealBlacklist(currentAccountId.value, Number(friend.gid))
+}
+
+async function handleRemoveFromStealBlacklist(gid: number) {
+  if (!currentAccountId.value)
+    return
+  await friendStore.toggleStealBlacklist(currentAccountId.value, gid)
+}
+
 async function handleDeleteFriend(friend: any, e: Event) {
   e.stopPropagation()
   if (!currentAccountId.value)
@@ -689,8 +710,10 @@ function friendNeedsCare(friend: any) {
 
 function friendMoreOptions(friend: any) {
   const blocked = blacklistGidSet.value.has(Number(friend.gid))
+  const noSteal = stealBlacklistGidSet.value.has(Number(friend.gid))
   const options: any[] = [
     { key: 'blacklist', label: blocked ? '移出黑名单' : '加入黑名单' },
+    { key: 'steal-blacklist', label: noSteal ? '恢复偷取' : '不偷此好友' },
   ]
   if (isQqAccount.value && knownFriendGidSet.value.has(Number(friend.gid)))
     options.push({ key: 'unsync', label: '移出同步列表' })
@@ -705,6 +728,8 @@ function handleFriendMore(key: string, friend: any) {
   const event = { stopPropagation() {} } as Event
   if (key === 'blacklist')
     handleToggleBlacklist(friend, event)
+  else if (key === 'steal-blacklist')
+    handleToggleStealBlacklist(friend, event)
   else if (key === 'unsync')
     handleRemoveKnownFriendGid(friend, event)
   else if (key === 'delete')
@@ -959,6 +984,9 @@ async function handleBatchAddKnownFriendGids() {
           <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="text-xs text-red-500">
             {{ blacklist.length }}
           </span>
+          <span v-if="tab.key === 'steal-blacklist' && stealBlacklist.length > 0" class="text-xs text-amber-500">
+            {{ stealBlacklist.length }}
+          </span>
         </span>
       </NTab>
     </PageTabs>
@@ -968,6 +996,7 @@ async function handleBatchAddKnownFriendGids() {
         <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}/{{ friends.length }} 名好友</template>
         <template v-else-if="activeTab === 'close-friend'">密友关系与互助记录</template>
         <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
+        <template v-else-if="activeTab === 'steal-blacklist'">共 {{ stealBlacklist.length }} 人</template>
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
       <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
@@ -1363,6 +1392,51 @@ async function handleBatchAddKnownFriendGids() {
               @click="handleRemoveFromBlacklist(item.gid)"
             >
               移出黑名单
+            </NButton>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="activeTab === 'steal-blacklist'" class="space-y-4">
+        <div class="farm-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
+          <p class="text-sm text-gray-500 dark:text-gray-400">
+            这里的好友仍会照常帮忙和捣乱，只是自动巡查不再偷他们的菜；手动偷取不受限制。
+          </p>
+        </div>
+
+        <div v-if="stealBlacklist.length === 0" class="farm-card rounded-2xl bg-white p-8 text-center text-gray-500 shadow-md dark:bg-gray-800">
+          <div class="i-carbon-rule mx-auto mb-3 text-4xl text-gray-300" />
+          暂无「不偷」的好友
+        </div>
+
+        <div v-else class="space-y-2">
+          <div
+            v-for="item in stealBlacklist"
+            :key="item.gid"
+            class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800"
+          >
+            <div class="flex items-center gap-3">
+              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-600 dark:ring-gray-700">
+                <img
+                  v-if="item.avatarUrl"
+                  :src="item.avatarUrl"
+                  class="h-full w-full object-cover"
+                  loading="lazy"
+                  @error="($event.target as HTMLImageElement).style.display = 'none'"
+                >
+                <span v-else class="i-carbon-user text-gray-400" />
+              </div>
+              <div>
+                <span class="font-medium">{{ item.name || `GID:${item.gid}` }}</span>
+                <span class="ml-2 text-sm text-gray-400">({{ item.gid }})</span>
+              </div>
+            </div>
+            <NButton
+              secondary
+              size="small"
+              @click="handleRemoveFromStealBlacklist(item.gid)"
+            >
+              恢复偷取
             </NButton>
           </div>
         </div>

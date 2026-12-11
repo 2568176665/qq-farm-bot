@@ -327,6 +327,8 @@ export interface SettingsState {
   ui: UIConfig
   offlineReminder: OfflineConfig
   stealDelaySeconds: number
+  /** 成熟后延迟分钟数：0 = 成熟即偷。 */
+  stealMatureDelayMinutes: number
   plantOrderRandom: boolean
   plantDelaySeconds: number
   fertilizerBuyOrganicCount: number
@@ -356,6 +358,7 @@ type SaveableSettingsKey
     | 'friendQuietHours'
     | 'automation'
     | 'stealDelaySeconds'
+    | 'stealMatureDelayMinutes'
     | 'plantOrderRandom'
     | 'plantDelaySeconds'
     | 'fertilizerBuyOrganicCount'
@@ -386,6 +389,7 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'friendQuietHours',
   'automation',
   'stealDelaySeconds',
+  'stealMatureDelayMinutes',
   'plantOrderRandom',
   'plantDelaySeconds',
   'fertilizerBuyOrganicCount',
@@ -418,6 +422,7 @@ function createDefaultSettings(): SettingsState {
     ui: {},
     offlineReminder: normalizeOfflineConfig(),
     stealDelaySeconds: 0,
+    stealMatureDelayMinutes: 0,
     plantOrderRandom: false,
     plantDelaySeconds: 0,
     fertilizerBuyOrganicCount: 10,
@@ -481,6 +486,7 @@ export const useSettingStore = defineStore('setting', () => {
       ui: cloneValue(data.ui || defaults.ui),
       offlineReminder: normalizeOfflineConfig(data.offlineReminder),
       stealDelaySeconds: data.stealDelaySeconds ?? defaults.stealDelaySeconds,
+      stealMatureDelayMinutes: data.stealMatureDelayMinutes ?? defaults.stealMatureDelayMinutes,
       plantOrderRandom: data.plantOrderRandom ?? defaults.plantOrderRandom,
       plantDelaySeconds: data.plantDelaySeconds ?? defaults.plantDelaySeconds,
       fertilizerBuyOrganicCount: data.fertilizerBuyOrganicCount ?? defaults.fertilizerBuyOrganicCount,

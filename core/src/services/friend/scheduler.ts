@@ -6,7 +6,7 @@ const { CONFIG } = require('../../config/config');
 const crypto = require('node:crypto');
 const { getUserState, getGatewayLoad, networkEvents } = require('../../utils/network');
 const { isGatewayHealthyForBusiness, isGatewayYieldError } = require('../../utils/low-priority-gate');
-const { toNum, getSystemDateKey, log, logWarn, randomDelay, sleep } = require('../../utils/utils');
+const { toNum, getSystemDateKey, getServerTimeSec, log, logWarn, randomDelay, sleep } = require('../../utils/utils');
 const { getDataFile } = require('../../config/runtime-paths');
 const { createScheduler } = require('../scheduler');
 const { runExclusiveAutomationTask } = require('../automation-lock');
@@ -17,6 +17,8 @@ const {
     getFriendBlacklist,
     getFriendItemAutoPlaceConfig,
     getStealDelaySeconds,
+    getStealBlacklist,
+    getStealMatureDelayMinutes,
     getAutoAcceptFriendMinLevel,
     getAutoAcceptRequireOwnLevel,
     getAutoAcceptHarvestStealEnabled,
@@ -49,6 +51,7 @@ const {
 } = require('./visit-strategy');
 const { buildFriendVisitPlan } = require('./visit-plan');
 const { getFriendDogState, flushFriendPetCacheNow } = require('./pet-cache');
+const { observeFriendStealRipe, resolveFriendStealRipe } = require('./steal-ripe-cache');
 
 // 延迟引用 pet-sync，它反向依赖本模块的 isFriendCheckRunning
 function petSyncRef(): any {
@@ -455,10 +458,21 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         && !!getUserState().gid && isAutomationOn('friend') && !inFriendQuietHours()
         && getSystemDateKey() === roundDate && isGatewayHealthyForBusiness(getGatewayLoad());
 
+    // 名单新鲜度复核用的当前判定；读配置异常按命中处理，异常时不偷。
+    function isStealBlacklisted(gid: number): boolean {
+        try {
+            return getStealBlacklist(accountId).includes(gid);
+        } catch {
+            return true;
+        }
+    }
+
     async function waitStealGap(target: any): Promise<void> {
         let remainingMs = getStealDelaySeconds(accountId) * 1000;
+        // 等待期间名单可能被改：一旦命中不偷名单就提前结束等待。
         while (remainingMs > 0 && canContinue() && isAutomationOn('friend_steal')
-            && !getFriendBlacklist(accountId).includes(target.gid)) {
+            && !getFriendBlacklist(accountId).includes(target.gid)
+            && !isStealBlacklisted(target.gid)) {
             const sliceMs = Math.min(remainingMs, 1000);
             await sleep(sliceMs);
             remainingMs -= sliceMs;
@@ -500,6 +514,12 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         if (!canContinue()) return false;
 
         const blacklist: Set<number> = new Set(getFriendBlacklist(accountId));
+        // 不偷名单：计划层命中只取消偷菜（帮忙/捣乱照旧），执行前再复核新鲜度。
+        const stealBlacklistSet: Set<number> = new Set(getStealBlacklist(accountId));
+        // 成熟观测每轮都刷新（零额外 RPC），与延迟取值无关；延迟为 0 时判定只是不读它。
+        const nowSec: number = getServerTimeSec();
+        observeFriendStealRipe(accountId, friends, nowSec);
+        const matureDelaySec: number = getStealMatureDelayMinutes(accountId) * 60;
 
         // 经验满不帮时，本轮只帮当天缓存已确认是护主犬的好友；缓存没结论的交给每日宠物同步补齐。
         const stopWhenExpLimit: boolean = !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
@@ -519,6 +539,10 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             getDogState: getFriendDogState,
             badBudget: getRemainingBadOperationTimes(),
             maxBadOnlyVisits: MAX_BAD_ONLY_VISITS_PER_ROUND,
+            stealBlacklist: stealBlacklistSet,
+            matureDelaySec,
+            nowSec,
+            resolveRipe: resolveFriendStealRipe,
         });
 
         const totalActions: any = { steal: 0, farming: 0, putBug: 0, putWeed: 0 };
@@ -530,6 +554,15 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
                 reason: 'protect_dog_cache_filtered',
                 count: plan.skippedExpLimit,
                 unknownDog: plan.skippedUnknownDog,
+            });
+        }
+
+        if (plan.stealDelayed > 0) {
+            log('好友', `成熟后延迟未到点，本轮跳过 ${plan.stealDelayed} 位好友的偷菜`, {
+                module: 'friend',
+                event: '好友巡查跳过',
+                reason: 'steal_mature_delay',
+                count: plan.stealDelayed,
             });
         }
 
@@ -551,7 +584,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
         for (const target of plan.visits) {
             if (!canContinue()) return false;
             if (getFriendBlacklist(accountId).includes(target.gid)) continue;
-            if (attemptedStealVisit && target.wantSteal && isAutomationOn('friend_steal')) {
+            if (attemptedStealVisit && target.wantSteal && isAutomationOn('friend_steal') && !isStealBlacklisted(target.gid)) {
                 // 首位可偷好友立即访问，后续等待不持有自动化锁。
                 await waitStealGap(target);
             }
@@ -574,7 +607,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             try {
                 await runExclusiveAutomationTask('friend_visit', async () => {
                     if (!canContinue() || !canScanFriend(target.gid) || getFriendBlacklist(accountId).includes(target.gid)) return;
-                    const allowSteal = target.wantSteal && isAutomationOn('friend_steal');
+                    const allowSteal = target.wantSteal && isAutomationOn('friend_steal') && !isStealBlacklisted(target.gid);
                     const allowHelp = target.wantHelp && isAutomationOn('friend_help');
                     const allowBad = target.wantBad && isAutomationOn('friend_bad');
                     if (!allowSteal && !allowHelp && !allowBad) return;

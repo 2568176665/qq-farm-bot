@@ -147,6 +147,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         20061,
     ],
     stealDelaySeconds: 1,
+    stealBlacklist: [],
+    stealMatureDelayMinutes: 0,
     plantOrderRandom: true,
     plantDelaySeconds: 2,
     fertilizerBuyOrganicCount: 1,
@@ -369,6 +371,8 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         preferredSeedId: Math.max(0, Number.parseInt(String(base.preferredSeedId), 10) || 0),
         plantBlacklist: rawPlantBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
         stealDelaySeconds: Math.max(0, Math.min(300, Number(base.stealDelaySeconds) || 0)),
+        stealBlacklist: normalizeKnownFriendGids(base.stealBlacklist, []),
+        stealMatureDelayMinutes: Math.max(0, Math.min(1440, Number(base.stealMatureDelayMinutes) || 0)),
         plantOrderRandom: !!(base.plantOrderRandom),
         plantDelaySeconds: Math.max(0, Math.min(60, Number(base.plantDelaySeconds) || 0)),
         fertilizerBuyOrganicCount: Math.max(0, Math.min(10000, Number(base.fertilizerBuyOrganicCount) || 0)),
@@ -523,6 +527,14 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
 
     if (src.stealDelaySeconds !== undefined && src.stealDelaySeconds !== null) {
         cfg.stealDelaySeconds = Math.max(0, Math.min(300, Number(src.stealDelaySeconds) || 0));
+    }
+
+    if (Array.isArray(src.stealBlacklist)) {
+        cfg.stealBlacklist = normalizeKnownFriendGids(src.stealBlacklist, []);
+    }
+
+    if (src.stealMatureDelayMinutes !== undefined && src.stealMatureDelayMinutes !== null) {
+        cfg.stealMatureDelayMinutes = Math.max(0, Math.min(1440, Number(src.stealMatureDelayMinutes) || 0));
     }
 
     if (src.plantOrderRandom !== undefined && src.plantOrderRandom !== null) {

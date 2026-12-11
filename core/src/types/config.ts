@@ -128,6 +128,10 @@ export interface AccountConfig {
   ranchFriendBlacklist: number[];
   plantBlacklist: number[];
   stealDelaySeconds: number;
+  /** 不自动偷的好友 gid（只停自动偷菜，帮助/捣乱与手动偷取不受影响）。 */
+  stealBlacklist: number[];
+  /** 成熟后延迟分钟数：0 = 成熟即偷。 */
+  stealMatureDelayMinutes: number;
   plantOrderRandom: boolean;
   plantDelaySeconds: number;
   fertilizerBuyOrganicCount: number;
