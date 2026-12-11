@@ -16,6 +16,7 @@ import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
 import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
+import SmtpSettings from '@/components/settings/SmtpSettings.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -2455,6 +2456,8 @@ onBeforeUnmount(() => {
                   :supports-channels="settingStore.supportsPushChannels !== false"
                   @save-channel="handleSaveChannel"
                 />
+
+                <SmtpSettings class="mt-3" />
 
                 <div class="grid grid-cols-1 mt-3 gap-3 sm:grid-cols-2">
                   <BaseInput

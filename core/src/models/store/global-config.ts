@@ -1,4 +1,4 @@
-import type { GlobalConfig, LoginSettings, OfflineReminder, SystemConfig, UIConfig } from '../../types/config';
+import type { GlobalConfig, LoginSettings, OfflineReminder, SmtpConfig, SystemConfig, UIConfig } from '../../types/config';
 import { normalizeNotificationTypes } from '../../config/notification-types';
 import { isPushChannelConfigured, readPushChannels, singlePushChannel } from '../../config/push-channels';
 export {};
@@ -15,6 +15,8 @@ const {
     cloneAccountConfig,
     DEFAULT_ACCOUNT_CONFIG,
 } = sharedState;
+
+const DEFAULT_SMTP: SmtpConfig = { ...globalConfig.smtp };
 
 function normalizeOfflineReminder(input: unknown): OfflineReminder {
     const src: Record<string, any> = (input && typeof input === 'object') ? input as Record<string, any> : {};
@@ -63,6 +65,29 @@ function setUITheme(theme: unknown): UIConfig {
     const next: UIConfig['theme'] = (t === 'light') ? 'light' : 'dark';
     saveGlobalConfig({ ui: { ...globalConfig.ui, theme: next } });
     return getUI();
+}
+
+function normalizeSmtp(input: unknown): SmtpConfig {
+    const src: Record<string, any> = (input && typeof input === 'object') ? input as Record<string, any> : {};
+    const port = Number.parseInt(String(src.port), 10);
+    return {
+        host: String(src.host || DEFAULT_SMTP.host || '').trim(),
+        port: Number.isFinite(port) && port > 0 && port <= 65535 ? port : DEFAULT_SMTP.port,
+        secure: src.secure === undefined ? DEFAULT_SMTP.secure : src.secure !== false,
+        user: String(src.user || DEFAULT_SMTP.user || '').trim(),
+        pass: String(src.pass ?? DEFAULT_SMTP.pass ?? ''),
+        fromName: String(src.fromName || DEFAULT_SMTP.fromName || '').trim() || DEFAULT_SMTP.fromName,
+    };
+}
+
+function getSmtp(): SmtpConfig {
+    return normalizeSmtp(globalConfig.smtp);
+}
+
+function setSmtp(cfg: Partial<SmtpConfig> | undefined): SmtpConfig {
+    const next = normalizeSmtp({ ...getSmtp(), ...(cfg || {}) });
+    saveGlobalConfig({ smtp: next });
+    return getSmtp();
 }
 
 function getOfflineReminder(): OfflineReminder {
@@ -209,6 +234,8 @@ module.exports = {
     setLoginSettings,
     getOfflineReminder,
     setOfflineReminder,
+    getSmtp,
+    setSmtp,
     getSystemConfig,
     setSystemConfig,
 };

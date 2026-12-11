@@ -125,6 +125,8 @@ export interface PushChannelOption {
 }
 
 export const PUSH_CHANNEL_OPTIONS: PushChannelOption[] = [
+  // 邮箱：接收地址写在 endpoint，发件方走「邮件服务（SMTP）」的全局配置。
+  { label: '邮箱（SMTP）', value: 'email', docUrl: '' },
   { label: 'Webhook(自定义接口)', value: 'webhook', docUrl: '' },
   { label: 'Qmsg 酱', value: 'qmsg', docUrl: 'https://qmsg.zendee.cn/' },
   { label: 'Server 酱', value: 'serverchan', docUrl: 'https://sct.ftqq.com/' },
@@ -197,6 +199,8 @@ export function isPushChannelConfigured(input?: Partial<OfflineChannelConfig>): 
     return endpoint.length > 0
   if (channel === 'dingtalk')
     return endpoint.length > 0 || token.length > 0
+  if (channel === 'email')
+    return endpoint.length > 0
   return token.length > 0
 }
 

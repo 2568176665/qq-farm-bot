@@ -170,6 +170,15 @@ export interface OfflineReminder {
   offlineDeleteSec: number;
 }
 
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  fromName: string;
+}
+
 export interface UIConfig {
   theme: 'light' | 'dark';
 }
@@ -209,5 +218,7 @@ export interface GlobalConfig {
   ui: UIConfig;
   loginSettings: LoginSettings;
   offlineReminder: OfflineReminder;
+  /** 全局发件箱：面板里所有「邮箱」推送渠道共用这一份 SMTP 配置。 */
+  smtp: SmtpConfig;
   systemConfig: SystemConfig | null;
 }

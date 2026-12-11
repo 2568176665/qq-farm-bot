@@ -99,12 +99,21 @@ const editingWasConfigured = computed(() => isPushChannelConfigured(editingExist
 const isDingTalk = computed(() => editingChannel.value === 'dingtalk')
 const isWebhook = computed(() => editingChannel.value === 'webhook')
 const isMeow = computed(() => editingChannel.value === 'meow')
-const usesEndpoint = computed(() => isWebhook.value || isDingTalk.value || isMeow.value)
+const isEmail = computed(() => editingChannel.value === 'email')
+const usesEndpoint = computed(() => isWebhook.value || isDingTalk.value || isMeow.value || isEmail.value)
 
-const endpointLabel = computed(() => isDingTalk.value ? 'Webhook 地址' : isMeow.value ? '接口地址（可选）' : '接口地址')
+const endpointLabel = computed(() => isDingTalk.value
+  ? 'Webhook 地址'
+  : isMeow.value
+    ? '接口地址（可选）'
+    : isEmail.value
+      ? '接收邮箱'
+      : '接口地址')
 const endpointPlaceholder = computed(() => isDingTalk.value
   ? '从钉钉群机器人设置页复制完整 Webhook'
-  : '接收消息的接口地址')
+  : isEmail.value
+    ? '多个邮箱用逗号分隔，发件方在「邮件服务（SMTP）」里配置'
+    : '接收消息的接口地址')
 const tokenLabel = computed(() => isMeow.value ? '昵称' : 'Token')
 const tokenPlaceholder = computed(() => isMeow.value ? 'MeoW 注册昵称' : '接收端 token')
 
@@ -182,7 +191,9 @@ async function handleTestChannel() {
         ? '请填写 Webhook 接口地址'
         : isMeow.value
           ? '请填写 MeoW 昵称'
-          : '请填写接收端 Token'
+          : isEmail.value
+            ? '请填写接收邮箱'
+            : '请填写接收端 Token'
     return
   }
   if (isDingTalk.value) {
@@ -459,7 +470,7 @@ function handleClearChannel() {
         />
 
         <BaseInput
-          v-if="!isDingTalk"
+          v-if="!isDingTalk && !isEmail"
           id="push-channel-token"
           v-model="draftToken"
           :type="isMeow ? 'text' : 'password'"
