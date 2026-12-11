@@ -255,7 +255,7 @@ const selectedInteractionItem = computed<FriendInteractionItemDto | null>(() => 
 })
 
 const sortedFriends = computed(() => {
-  return [...friends.value].sort((a: any, b: any) => {
+  return friends.value.toSorted((a: any, b: any) => {
     const levelA = Number(a?.level || 0)
     const levelB = Number(b?.level || 0)
     return levelB - levelA
@@ -401,7 +401,7 @@ function setSelectedInteractionIds(friendId: unknown, ids: string[], itemId: unk
   const key = interactionSelectionKey(friendId, itemId)
   selectedInteractionLandIds.value = {
     ...selectedInteractionLandIds.value,
-    [key]: [...new Set(ids.map(String))].sort((left, right) => Number(left) - Number(right)),
+    [key]: Array.from(new Set(ids.map(String))).toSorted((left, right) => Number(left) - Number(right)),
   }
 }
 

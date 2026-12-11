@@ -56,7 +56,7 @@ const tierProgress = computed(() => {
   const next = nextTier.value
   if (!next)
     return 100
-  const previous = [...current.milestones].reverse().find(tier => tier.threshold <= current.score)?.threshold || 0
+  const previous = current.milestones.findLast(tier => tier.threshold <= current.score)?.threshold || 0
   return Math.max(0, Math.min(100, (current.score - previous) / Math.max(1, next.threshold - previous) * 100))
 })
 const period = computed(() => state.value ? `${date(state.value.startTime)} – ${date(state.value.endTime)}` : '')

@@ -98,7 +98,7 @@ const MUTANT_GROUPS = [
 const sections = computed(() => {
   if (!isMutant.value)
     return [{ key: 'crop', label: '全部作物', all: items.value, items: items.value.filter(matches) }]
-  const sorted = [...items.value].sort((a, b) => Number(a.sort || 0) - Number(b.sort || 0))
+  const sorted = items.value.toSorted((a, b) => Number(a.sort || 0) - Number(b.sort || 0))
   return MUTANT_GROUPS.map((group) => {
     const all = sorted.filter(item => item.group === group.key)
     return { key: group.key, label: group.label, all, items: all.filter(matches) }

@@ -607,7 +607,7 @@ export const useFriendStore = defineStore('friend', () => {
       used.add(String(landId))
     interactionUsedLandIds.value = {
       ...interactionUsedLandIds.value,
-      [key]: [...used].sort((left, right) => Number(left) - Number(right)),
+      [key]: Array.from(used).toSorted((left, right) => Number(left) - Number(right)),
     }
   }
 

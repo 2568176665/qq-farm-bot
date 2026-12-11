@@ -141,14 +141,14 @@ function getStrategyBestPlant(strategyKey: string) {
     return null
 
   if (strategyKey === 'level') {
-    return [...filtered].sort((a, b) => {
+    return filtered.toSorted((a, b) => {
       const av = a.level ?? -1
       const bv = b.level ?? -1
       return bv - av
     })[0]
   }
 
-  return [...filtered].sort((a, b) => {
+  return filtered.toSorted((a, b) => {
     const av = Number(a[metric])
     const bv = Number(b[metric])
     if (!Number.isFinite(av) && !Number.isFinite(bv))

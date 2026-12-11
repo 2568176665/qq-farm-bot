@@ -56,7 +56,7 @@ const filteredSeeds = computed(() => {
     list = list.filter((s: any) => s.seasons === seasons)
   }
   const sortKey = seedSort.value
-  return [...list].sort((a: any, b: any) => {
+  return list.toSorted((a: any, b: any) => {
     const va = a[sortKey] ?? ''
     const vb = b[sortKey] ?? ''
     if (typeof va === 'number' && typeof vb === 'number')
@@ -91,7 +91,7 @@ const filteredFruits = computed(() => {
     list = list.filter((f: any) => f.rarity === rarity)
   }
   const sortKey = fruitSort.value
-  return [...list].sort((a: any, b: any) => {
+  return list.toSorted((a: any, b: any) => {
     const va = a[sortKey] ?? ''
     const vb = b[sortKey] ?? ''
     if (typeof va === 'number' && typeof vb === 'number')
@@ -195,7 +195,7 @@ const filteredItems = computed(() => {
     list = list.filter((i: any) => i.rarity === r)
   }
   const sortKey = itemSort.value
-  return [...list].sort((a: any, b: any) => {
+  return list.toSorted((a: any, b: any) => {
     const va = a[sortKey] ?? ''
     const vb = b[sortKey] ?? ''
     if (typeof va === 'number' && typeof vb === 'number')

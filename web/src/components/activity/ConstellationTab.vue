@@ -15,7 +15,7 @@ const selectedGroupId = ref('')
 const rulesOpen = ref(false)
 const tabButtons = new Map<string, HTMLButtonElement>()
 
-const orderedGroups = computed(() => [...(props.constellation?.groups ?? [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999)))
+const orderedGroups = computed(() => (props.constellation?.groups ?? []).toSorted((a, b) => (a.order ?? 999) - (b.order ?? 999)))
 const selectedGroup = computed(() => orderedGroups.value.find(group => group.id === selectedGroupId.value) ?? null)
 const catalogUnsupported = computed(() => props.constellation?.catalogStatus.toLowerCase() === 'unsupported')
 const stateLabel = computed(() => {

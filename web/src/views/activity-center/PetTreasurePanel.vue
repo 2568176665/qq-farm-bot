@@ -14,7 +14,7 @@ const view = ref<'home' | 'queue' | 'logs' | 'charms' | 'choose' | 'rules'>('hom
 const busy = computed(() => !!pending.value || stale.value || !pet.value?.active)
 const titles = { home: '宝藏护送', queue: '宝藏详情', logs: '护送日志', charms: '锦囊总览', choose: '选择锦囊', rules: '宝藏护送玩法说明' }
 const ready = (t: PetTreasure) => t.status === 3 || (t.status === 2 && t.endTime > 0 && t.endTime <= props.now)
-const treasures = computed(() => [...(pet.value?.treasures || [])].sort((a, b) => a.createdTime - b.createdTime))
+const treasures = computed(() => (pet.value?.treasures || []).toSorted((a, b) => a.createdTime - b.createdTime))
 const waiting = computed(() => treasures.value.filter(t => t.status === 1))
 const underway = computed(() => treasures.value.filter(t => t.status === 2 && !ready(t)))
 const completed = computed(() => treasures.value.filter(ready))
@@ -41,7 +41,7 @@ const refreshHint = computed(() => {
 })
 const allCharms = computed(() => {
   const equipped = new Set(pet.value?.charms.equipped.map(charm => charm.id))
-  return [...(pet.value?.charms.all || [])].sort((a, b) => Number(equipped.has(b.id)) - Number(equipped.has(a.id)))
+  return (pet.value?.charms.all || []).toSorted((a, b) => Number(equipped.has(b.id)) - Number(equipped.has(a.id)))
 })
 const rewardItems = computed(() => {
   const grouped = new Map<string, PetItem>()

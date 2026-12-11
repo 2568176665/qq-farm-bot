@@ -80,7 +80,7 @@ function progressTo(value: number, tiers: MugeTier[], unit: string) {
   const next = tiers.find(tier => tier.status === 1 && tier.threshold > value)
   if (!next)
     return { percent: 100, text: '全部档位已达成' }
-  const previous = [...tiers].reverse().find(tier => tier.threshold <= value)?.threshold || 0
+  const previous = tiers.findLast(tier => tier.threshold <= value)?.threshold || 0
   const span = next.threshold - previous
   return {
     percent: span > 0 ? Math.min(100, Math.max(0, (value - previous) / span * 100)) : 0,
@@ -94,7 +94,7 @@ const taskDays = computed(() => {
   const groups = new Map<number, NonNullable<typeof handbook.value>['tasks']>()
   for (const task of handbook.value?.tasks || [])
     groups.set(task.unlockDay, [...(groups.get(task.unlockDay) || []), task])
-  return [...groups].sort(([a], [b]) => a - b).map(([day, tasks]) => ({
+  return Array.from(groups).toSorted(([a], [b]) => a - b).map(([day, tasks]) => ({
     day,
     tasks,
     locked: tasks.every(task => task.status === 4),

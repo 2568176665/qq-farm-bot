@@ -2,6 +2,8 @@
   "extends": "@vue/tsconfig/tsconfig.dom.json",
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
+    // 项目基线为 Safari 16.4 / Chrome 110，允许 ES2023 数组/反序检索 API。
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
 
     /* Linting */
     "baseUrl": ".",

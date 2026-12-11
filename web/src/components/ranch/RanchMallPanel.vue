@@ -35,7 +35,7 @@ const segments = computed(() => {
     return [{ key: 5, label: '幼崽' }, { key: 6, label: '饲料' }]
   if (props.tab === 'cans')
     return [{ key: 6, label: '礼包商城' }, { key: 7, label: '特惠商城' }]
-  const shelves = [...(state.value?.market?.shelves || [])].sort((a: any, b: any) => a.sort - b.sort)
+  const shelves = (state.value?.market?.shelves || []).toSorted((a: any, b: any) => a.sort - b.sort)
   return [{ key: 'all' as const, label: '全部' }, ...shelves.map((s: any) => ({ key: s.id as number, label: s.name }))]
 })
 const segment = computed(() => props.tab === 'shop' ? shopId.value : props.tab === 'cans' ? canSlot.value : shelf.value)

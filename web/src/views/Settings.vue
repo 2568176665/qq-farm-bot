@@ -549,8 +549,7 @@ async function sortBagSeedsByFallbackStrategy(strategy: string, accountId = curr
     return
   const requestRevision = ++bagSortRequestRevision
   const strategyAtRequest = strategy
-  const items = [...bagSeeds.value]
-  const ordered = [...items].sort(compareBagSeedsByLevel)
+  const ordered = bagSeeds.value.toSorted(compareBagSeedsByLevel)
 
   if (strategyAtRequest === 'preferred') {
     const preferredSeedId = Number(localStrategySettings.value.preferredSeedId || 0)
@@ -744,7 +743,7 @@ watch(() => [
     return
   }
   if (strategy === 'level') {
-    const best = [...available].sort((a, b) => b.requiredLevel - a.requiredLevel || a.seedId - b.seedId)[0]
+    const best = available.toSorted((a, b) => b.requiredLevel - a.requiredLevel || a.seedId - b.seedId)[0]
     strategyPreviewLabel.value = best ? `${best.requiredLevel}级 ${best.name}` : null
     return
   }

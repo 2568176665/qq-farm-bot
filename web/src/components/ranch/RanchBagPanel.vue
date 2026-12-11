@@ -54,7 +54,7 @@ const counts = computed(() => {
   return result
 })
 /** 服务器返回的顺序不固定：按分类排列，幼崽高等级在前，其余按编号，刷新后位置不变。 */
-const sorted = computed(() => [...items.value].sort((a, b) => RANK[categoryOf(a)] - RANK[categoryOf(b)]
+const sorted = computed(() => items.value.toSorted((a, b) => RANK[categoryOf(a)] - RANK[categoryOf(b)]
   || (Number(b.animalId) || 0) - (Number(a.animalId) || 0)
   || Number(a.id) - Number(b.id)
   || String(a.uid).localeCompare(String(b.uid))))
