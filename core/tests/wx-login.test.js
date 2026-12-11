@@ -32,6 +32,7 @@ test('WeChat confirm fetches user info and uses nick_name for the session nickna
                 ['refreshtoken', 'refresh-token-value'],
             ]),
             uuid: 'uuid',
+            state: '49.57735723381141',
             oauthCode: 'oauth-code',
         };
 
@@ -43,6 +44,8 @@ test('WeChat confirm fetches user info and uses nick_name for the session nickna
             '/pc_yyb/pcyyb_get_user_info',
         ]);
         assert.equal(session.nickname, 'wechat-nickname');
+        // 应用宝网关对非数字 state 直接回 HTTP 403，回调必须原样带创建时的数字 state。
+        assert.equal(new URL(calls[0].url).searchParams.get('state'), '49.57735723381141');
         const infoHeaders = calls[2].init.headers;
         const timestamp = infoHeaders.get('Ual-Access-Timestamp');
         const nonce = infoHeaders.get('Ual-Access-Nonce');

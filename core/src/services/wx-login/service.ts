@@ -16,6 +16,8 @@ export type ScanStatus = 'waiting' | 'scanned' | 'authorized' | 'cancelled' | 'e
 export interface WxLoginSession {
     cookies: Map<string, string>;
     uuid: string;
+    /** 应用宝网关要求 OAuth state 为纯数字，且创建与兑换必须一致。 */
+    state: string;
     oauthCode?: string;
     openid?: string;
     nickname?: string;
@@ -170,12 +172,14 @@ async function fetchUserInfo(
 export class WxLoginService {
     async createQrSession(): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const cookies = new Map<string, string>();
+        // 官方客户端用 100 * Math.random() 生成 state；非数字 state 会被网关直接拒为 HTTP 403。
+        const state = String(100 * Math.random());
         const params = new URLSearchParams({
             appid: OAUTH_APP_ID,
             redirect_uri: `${CALLBACK_URL}?login_type=WX`,
             response_type: 'code',
             scope: 'snsapi_login,snsapi_runtime_pcsdk',
-            state: 'web',
+            state,
             fast_login: '1',
             self_redirect: 'true',
         });
@@ -185,7 +189,7 @@ export class WxLoginService {
         if (!uuid) throw new Error('Unable to parse the WeChat QR session');
         const qr = await request(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, cookies);
         if (qr.status < 200 || qr.status >= 300) throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
-        return { session: { cookies, uuid }, qr: qr.body };
+        return { session: { cookies, uuid, state }, qr: qr.body };
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
@@ -210,7 +214,7 @@ export class WxLoginService {
 
     async confirm(session: WxLoginSession): Promise<{ openid: string; loginBuffer: string }> {
         if (!session.oauthCode) throw new Error('Waiting for scan authorization');
-        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: 'web' });
+        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: session.state || String(100 * Math.random()) });
         const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, {
             headers: { Referer: 'https://open.weixin.qq.com/', Origin: 'https://open.weixin.qq.com' },
         });
