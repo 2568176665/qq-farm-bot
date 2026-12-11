@@ -6,6 +6,7 @@ import { computed, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import { LOG_CACHE_LIMIT } from '@/constants/log-filters'
 import { useAccountStore } from '@/stores/account'
+import { appendLogs, replaceLogs } from '@/utils/log-buffer'
 
 // Define interfaces for better type checking
 interface DailyGift {
@@ -86,10 +87,14 @@ export const useStatusStore = defineStore('status', () => {
   }
 
   function pushRealtimeLog(entry: any) {
-    const next = normalizeLogEntry(entry)
-    logs.value.push(next)
-    if (logs.value.length > LOG_CACHE_LIMIT)
-      logs.value = logs.value.slice(-LOG_CACHE_LIMIT)
+    // 就地追加与裁剪：数组引用不变，依赖它的 computed 一次渲染只重算一次。
+    appendLogs(logs.value, [normalizeLogEntry(entry)], LOG_CACHE_LIMIT)
+  }
+
+  function pushRealtimeLogs(entries: any[]) {
+    if (!entries.length)
+      return
+    appendLogs(logs.value, entries.map((item: any) => normalizeLogEntry(item)), LOG_CACHE_LIMIT)
   }
 
   function handleRealtimeStatus(payload: any) {
@@ -111,6 +116,14 @@ export const useStatusStore = defineStore('status', () => {
     pushRealtimeLog(payload)
   }
 
+  function handleRealtimeLogBatch(payload: any) {
+    if (!realtimeLogsEnabled.value)
+      return
+    const body = (payload && typeof payload === 'object') ? payload : {}
+    const list = Array.isArray(body.logs) ? body.logs : []
+    pushRealtimeLogs(list)
+  }
+
   function handleRealtimeLogsSnapshot(payload: any) {
     // 筛选启用时实时日志已暂停，全量快照会把筛选结果覆盖回全量日志，
     // 导致列表在「筛选结果」和「全部日志」之间来回跳。
@@ -118,7 +131,7 @@ export const useStatusStore = defineStore('status', () => {
       return
     const body = (payload && typeof payload === 'object') ? payload : {}
     const list = Array.isArray(body.logs) ? body.logs : []
-    logs.value = list.map((item: any) => normalizeLogEntry(item))
+    replaceLogs(logs.value, list.map((item: any) => normalizeLogEntry(item)), LOG_CACHE_LIMIT)
   }
 
   function clearReconnectDelayTimer() {
@@ -198,6 +211,7 @@ export const useStatusStore = defineStore('status', () => {
 
     socket.on('status:update', handleRealtimeStatus)
     socket.on('log:new', handleRealtimeLog)
+    socket.on('log:batch', handleRealtimeLogBatch)
     socket.on('logs:snapshot', handleRealtimeLogsSnapshot)
     ;(socket.io as any)?.on?.('reconnect_attempt', handleReconnectAttempt)
     return socket
@@ -245,6 +259,7 @@ export const useStatusStore = defineStore('status', () => {
     socket.off('connect_error')
     socket.off('status:update', handleRealtimeStatus)
     socket.off('log:new', handleRealtimeLog)
+    socket.off('log:batch', handleRealtimeLogBatch)
     socket.off('logs:snapshot', handleRealtimeLogsSnapshot)
     ;(socket.io as any)?.off?.('reconnect_attempt', handleReconnectAttempt)
     socket.disconnect()
