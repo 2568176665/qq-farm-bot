@@ -1,6 +1,6 @@
 # QQ 农场多账号挂机 + Web 面板
 
-基于 Node.js 的 QQ 农场自动化工具，提供多账号挂机、农场与牧场自动化、独立图鉴与藏品、活动中心、商城、数据分析和 Web 控制面板。当前项目版本为 `20261116`（Core `20261117` / Web `20261124`），QQ 与微信游戏协议版本均为 `1.17.1.14_20261117`，两端独立维护版本配置和 TSDK/WASM。
+基于 Node.js 的 QQ 农场自动化工具，提供多账号挂机、农场与牧场自动化、独立图鉴与藏品、活动中心、商城、数据分析和 Web 控制面板。当前项目版本为 `20261116`（Core `20261117` / Web `20261124`），QQ 与微信游戏协议版本均为 `1.18.0.6_20261201`，两端独立维护版本配置和 TSDK/WASM。
 
 > [!NOTE]
 > 本仓库基于原上游 [liyangpengs/qq-farm-bot](https://github.com/liyangpengs/qq-farm-bot)（2026-11-25 停更）继续个人维护，已关闭定时自动合并，并结合 [ccpopy/qq-farm-bot-upstream](https://github.com/ccpopy/qq-farm-bot-upstream) 与 [shufflewzc/qq-farm-bot](https://github.com/shufflewzc/qq-farm-bot) 手动择优合入更新，详见 [候选上游仓库与合并记录](docs/upstream-candidates.md)。
