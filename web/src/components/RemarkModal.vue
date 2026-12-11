@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { NCard } from 'naive-ui/es/card'
-import { NModal } from 'naive-ui/es/modal'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import { ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -62,19 +61,16 @@ async function save() {
 </script>
 
 <template>
-  <NModal
+  <BaseModal
     :show="show"
+    title="修改备注"
+    width="sm"
+    card-class="remark-modal-card"
+    :closable="!loading"
     :mask-closable="!loading"
     :close-on-esc="!loading"
-    @update:show="value => !value && $emit('close')"
+    @close="$emit('close')"
   >
-    <NCard
-      class="remark-modal-card"
-      title="修改备注"
-      :bordered="false"
-      :closable="!loading"
-      @close="$emit('close')"
-    >
       <div class="space-y-4">
         <div v-if="errorMessage" class="rounded-lg bg-danger-soft p-3 text-sm text-danger">
           {{ errorMessage }}
@@ -103,8 +99,7 @@ async function save() {
           </BaseButton>
         </div>
       </div>
-    </NCard>
-  </NModal>
+    </BaseModal>
 </template>
 
 <style scoped>

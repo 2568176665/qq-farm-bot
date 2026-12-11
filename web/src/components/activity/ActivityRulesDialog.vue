@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { ActivityRulesDto } from '@/stores/activity-center'
-import { NCard } from 'naive-ui/es/card'
-import { NModal } from 'naive-ui/es/modal'
+import BaseModal from '@/components/ui/BaseModal.vue'
 
 withDefaults(defineProps<{
   open: boolean
@@ -15,31 +14,17 @@ withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ close: [] }>()
-
-function handleShowChange(show: boolean) {
-  if (!show)
-    emit('close')
-}
 </script>
 
 <template>
-  <NModal
+  <BaseModal
     :show="open"
-    :mask-closable="true"
-    :close-on-esc="true"
-    :auto-focus="false"
-    @update:show="handleShowChange"
+    :title="title || rules?.title || '活动说明'"
+    width="lg"
+    card-class="activity-rules-dialog"
+    :aria-label="closeLabel"
+    @close="emit('close')"
   >
-    <NCard
-      class="activity-rules-dialog"
-      role="dialog"
-      aria-modal="true"
-      :bordered="false"
-      :title="title || rules?.title || '活动说明'"
-      :closable="true"
-      :aria-label="closeLabel"
-      @close="emit('close')"
-    >
       <div class="activity-rules-paper dialog-scroll">
         <slot name="guide" />
         <slot>
@@ -53,8 +38,7 @@ function handleShowChange(show: boolean) {
           </p>
         </slot>
       </div>
-    </NCard>
-  </NModal>
+    </BaseModal>
 </template>
 
 <style scoped>

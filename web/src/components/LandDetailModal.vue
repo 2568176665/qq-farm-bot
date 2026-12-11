@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { NCard } from 'naive-ui/es/card'
-import { NModal } from 'naive-ui/es/modal'
+import BaseModal from '@/components/ui/BaseModal.vue'
 import { computed, ref } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAccountStore } from '@/stores/account'
@@ -66,8 +65,7 @@ function format(value: unknown) {
 </script>
 
 <template>
-  <NModal :show="!!land" @update:show="!$event && emit('close')">
-    <NCard class="land-detail-modal" :bordered="false" closable role="dialog" aria-modal="true" aria-label="土地详情" @close="emit('close')">
+  <BaseModal :show="!!land" width="lg" card-class="land-detail-modal" aria-label="土地详情" @close="emit('close')">
       <template #header>
         <span class="font-display">土地详情 <span class="text-sm opacity-50">#{{ land?.id }}</span></span>
       </template>
@@ -153,8 +151,7 @@ function format(value: unknown) {
       <p v-else>
         土地详情暂未获取，请刷新农场。
       </p>
-    </NCard>
-  </NModal>
+    </BaseModal>
 </template>
 
 <style scoped>
