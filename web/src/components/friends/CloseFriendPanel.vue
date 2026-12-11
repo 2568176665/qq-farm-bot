@@ -7,6 +7,7 @@ import type {
   CloseFriendRelationOptionDto,
 } from '@/stores/close-friend'
 import { storeToRefs } from 'pinia'
+import BaseBadge from '@/components/ui/BaseBadge.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -427,7 +428,7 @@ onMounted(() => load(false))
               <div class="flex items-baseline gap-1.5 text-xs text-ink-2">
                 <img src="/friend-assets/icon-heart.png" alt="" width="16" height="13" class="self-center">
                 <strong class="text-sm text-danger">{{ formatNumber(friend.intimacy) }}</strong>
-                <span v-if="friend.relationLevel > 0" class="rounded-full bg-warning-soft px-1.5 text-2xs text-warning">{{ friend.relationLevel }} 级</span>
+                <BaseBadge v-if="friend.relationLevel > 0" tone="warning" size="xs">{{ friend.relationLevel }} 级</BaseBadge>
                 <span v-if="friend.intimacyNext > 0" class="text-2xs text-ink-3">本级还差 {{ formatNumber(friend.intimacyNext) }}</span>
               </div>
               <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-danger-soft">
@@ -486,7 +487,7 @@ onMounted(() => load(false))
           <h3 class="flex-1 text-sm text-ink-2 font-semibold">
             收到的密友申请
           </h3>
-          <span v-if="unreadApplications" class="rounded-full bg-warning-soft px-2 py-0.5 text-xs text-warning">{{ unreadApplications }} 未读</span>
+          <BaseBadge tone="warning" v-if="unreadApplications">{{ unreadApplications }} 未读</BaseBadge>
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ applications.length }} 条</span>
         </header>
 

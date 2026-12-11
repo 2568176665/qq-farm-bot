@@ -6,6 +6,7 @@ import { NPagination } from 'naive-ui/es/pagination'
 import { computed, onMounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import OverflowTooltip from '@/components/ui/OverflowTooltip.vue'
 import { vLazySrc } from '@/directives/lazy-src'
@@ -767,9 +768,9 @@ function itemDescription(item: any): string {
                     {{ item.id }}
                   </td>
                   <td class="px-4 py-2">
-                    <span class="rounded-full bg-info-soft px-2 py-0.5 text-xs text-info font-medium">
+                    <BaseBadge tone="info">
                       {{ itemTypeLabelMap[item.type] || `类型${item.type}` }}
-                    </span>
+                    </BaseBadge>
                   </td>
                   <td class="px-4 py-2 text-warning font-medium">
                     {{ item.price > 0 ? formatPrice(item.price, item.priceId) : '-' }}
@@ -819,9 +820,9 @@ function itemDescription(item: any): string {
               <div class="min-w-0 flex-1 overflow-hidden">
                 <div class="min-w-0 flex items-center gap-2">
                   <span class="min-w-0 flex-1 truncate text-ink font-bold" :title="item.name">{{ item.name }}</span>
-                  <span class="shrink-0 rounded-full bg-info-soft px-1.5 py-0.5 text-xs text-info">
+                  <BaseBadge tone="info" size="xs">
                     {{ itemTypeLabelMap[item.type] || `类型${item.type}` }}
-                  </span>
+                  </BaseBadge>
                 </div>
                 <div class="mt-1 flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>ID:{{ item.id }}</span>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import BaseBadge from '@/components/ui/BaseBadge.vue'
 
 const props = withDefaults(defineProps<{
   land: any
@@ -317,13 +318,15 @@ function markMutantIconFailed(effect: any) {
     </div>
 
     <!-- Plant size badge (joint planting) -->
-    <div
+    <BaseBadge
       v-if="land.plantSize > 1"
-      class="absolute right-2 rounded-full bg-danger-soft px-1.5 py-0.5 text-[10px] text-danger shadow-1 font-bold"
+      tone="danger"
+      size="xs"
+      class="absolute right-2 shadow-1"
       :class="selectable ? 'top-8' : 'top-2'"
     >
       合种 {{ getPlantSizeText(land) }}
-    </div>
+    </BaseBadge>
 
     <!-- Plant image with growth animation -->
     <div
@@ -422,12 +425,14 @@ function markMutantIconFailed(effect: any) {
       >
         <span class="i-carbon-rain-drop" /> 缺水
       </span>
-      <span
+      <BaseBadge
         v-if="land.needWeed"
-        class="inline-flex items-center gap-0.5 rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] text-success font-bold"
+        tone="success"
+        size="xs"
+        icon="i-carbon-clean"
       >
-        <span class="i-carbon-clean" /> 杂草
-      </span>
+        杂草
+      </BaseBadge>
       <span
         v-if="land.needBug"
         class="badge-bug inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
@@ -440,18 +445,22 @@ function markMutantIconFailed(effect: any) {
       >
         <span class="i-carbon-wheat" /> 收获
       </span>
-      <span
+      <BaseBadge
         v-if="land.status === 'stealable'"
-        class="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent font-bold"
+        tone="accent"
+        size="xs"
+        icon="i-carbon-touch-1"
       >
-        <span class="i-carbon-touch-1" /> 可偷
-      </span>
-      <span
+        可偷
+      </BaseBadge>
+      <BaseBadge
         v-if="land.status === 'harvested'"
-        class="inline-flex items-center gap-0.5 rounded-full bg-surface2 px-1.5 py-0.5 text-[10px] text-ink-2 font-bold"
+        tone="neutral"
+        size="xs"
+        icon="i-carbon-wheat"
       >
-        <span class="i-carbon-wheat" /> 成熟不可偷
-      </span>
+        成熟不可偷
+      </BaseBadge>
       <span
         v-if="showFertilizerActions && normalRemainingText"
         class="inline-flex items-center gap-0.5 rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] text-success font-bold"

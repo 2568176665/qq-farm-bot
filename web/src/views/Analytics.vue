@@ -6,6 +6,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
+import BaseBadge from '@/components/ui/BaseBadge.vue'
 import { useAccountStore } from '@/stores/account'
 import { usePlantBlacklistStore } from '@/stores/plant-blacklist'
 import { useSettingStore } from '@/stores/setting'
@@ -294,9 +295,9 @@ function getSeedNameById(seedId: number) {
       <NTab name="blacklist">
         <span class="inline-flex items-center gap-2">
           <span class="i-carbon-user-x-ray" />黑名单
-          <span v-if="blacklist.length" class="rounded-full bg-danger-soft px-2 py-0.5 text-xs text-danger">
+          <BaseBadge tone="danger" v-if="blacklist.length">
             {{ blacklist.length }}
-          </span>
+          </BaseBadge>
         </span>
       </NTab>
       <NTab v-for="tab in configTabs" :key="tab.key" :name="tab.key">
