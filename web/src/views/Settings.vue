@@ -28,6 +28,7 @@ import { getPushChannelLabel, normalizeOfflineConfig, useSettingStore } from '@/
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
+import { getAccountRuntimeStatus, isAccountActive, isAccountBusy } from '@/utils/account-runtime'
 
 const fertilizerLandTypeOptions = [
   { label: '蓝晶土地', value: 'blue-crystal' },
@@ -149,7 +150,7 @@ function handleAccountAvatarError(account: any) {
     accountAvatarErrors.value.add(accountId)
 }
 
-const stoppedAccounts = computed(() => accounts.value.filter((acc: any) => !acc.running))
+const stoppedAccounts = computed(() => accounts.value.filter((acc: any) => !isAccountActive(acc)))
 const stoppedAccountsCount = computed(() => stoppedAccounts.value.length)
 
 onMounted(async () => {
@@ -199,7 +200,10 @@ async function confirmDelete() {
 }
 
 async function toggleAccount(account: any) {
-  if (account.running) {
+  // 登录中 / 停止中再点会与未完成的状态切换撞车，直接忽略。
+  if (isAccountBusy(account))
+    return
+  if (isAccountActive(account)) {
     await accountStore.stopAccount(account.id)
   }
   else {
@@ -1831,18 +1835,18 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="flex items-center justify-end gap-2 sm:flex-col sm:items-end">
                   <span class="flex items-center gap-1 text-xs text-gray-500 sm:hidden">
-                    <div class="h-2 w-2 rounded-full" :class="acc.running ? 'bg-green-500' : 'bg-gray-300'" />
-                    {{ acc.running ? '运行中' : '已停止' }}
+                    <div class="h-2 w-2 rounded-full" :class="getAccountRuntimeStatus(acc).dotClass" />
+                    {{ getAccountRuntimeStatus(acc).text }}
                   </span>
                   <BaseButton
                     variant="secondary"
                     size="sm"
                     class="border rounded-full shadow-sm transition-all duration-500 ease-in-out sm:w-20 active:scale-95"
-                    :class="acc.running ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus:ring-red-500 active:border-red-300 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30 dark:focus:ring-red-500 dark:active:border-red-700' : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100 focus:ring-green-500 active:border-green-300 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30 dark:focus:ring-green-500 dark:active:border-green-700'"
+                    :class="isAccountActive(acc) ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus:ring-red-500 active:border-red-300 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30 dark:focus:ring-red-500 dark:active:border-red-700' : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100 focus:ring-green-500 active:border-green-300 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30 dark:focus:ring-green-500 dark:active:border-green-700'"
                     @click="toggleAccount(acc)"
                   >
-                    <span class="mr-1" :class="acc.running ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
-                    {{ acc.running ? '停止' : '启动' }}
+                    <span class="mr-1" :class="isAccountActive(acc) ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
+                    {{ isAccountActive(acc) ? '停止' : '启动' }}
                   </BaseButton>
                 </div>
               </div>
@@ -1850,8 +1854,8 @@ onBeforeUnmount(() => {
               <div class="mt-3 flex items-center justify-between border-t border-gray-100 pt-3 sm:mt-4 dark:border-gray-700 sm:pt-4">
                 <div class="hidden items-center gap-2 text-sm text-gray-500 sm:flex">
                   <span class="flex items-center gap-1">
-                    <div class="h-2 w-2 rounded-full" :class="acc.running ? 'bg-green-500' : 'bg-gray-300'" />
-                    {{ acc.running ? '运行中' : '已停止' }}
+                    <div class="h-2 w-2 rounded-full" :class="getAccountRuntimeStatus(acc).dotClass" />
+                    {{ getAccountRuntimeStatus(acc).text }}
                   </span>
                 </div>
 

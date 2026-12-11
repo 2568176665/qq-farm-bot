@@ -11,6 +11,7 @@ export interface Account {
   avatar?: string
   platform?: string
   running?: boolean
+  runtimeState?: 'logging_in' | 'running' | 'stopping' | 'stopped'
   connected?: boolean
   // Add other fields as discovered
 }

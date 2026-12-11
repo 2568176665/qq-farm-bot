@@ -1,6 +1,7 @@
 export {};
 const { findAccountByRef, normalizeAccountRef, resolveAccountId: resolveAccountIdByList } = require('../services/account-resolver');
 const { getSchedulerRegistrySnapshot } = require('../services/scheduler');
+const { getAccountRuntimeState } = require('../services/account-runtime-state');
 
 interface DataProviderOptions {
     workers: Record<string, any>;
@@ -487,6 +488,11 @@ function createDataProvider(options: DataProviderOptions) {
                 const worker = workers[a.id];
                 const isStopping = Boolean(worker?.stopping || worker?.terminalHandled);
                 a.running = Boolean(worker && !isStopping);
+                // 账号维度的真实状态：登录中 / 运行中 / 停止中 / 已停止。账本里没有记录时
+                // （本次进程还没碰过这个账号）按有无子进程回落到「运行中 / 已停止」，
+                // 与旧版字段语义保持一致。
+                const runtime = getAccountRuntimeState(a.id);
+                a.runtimeState = runtime ? runtime.state : (a.running ? 'running' : 'stopped');
                 a.connected = Boolean(worker && !isStopping && worker.status?.connection?.connected);
                 if (worker && worker.status && worker.status.status && worker.status.status.name) {
                     a.nick = worker.status.status.name;

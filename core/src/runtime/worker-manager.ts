@@ -1,5 +1,6 @@
 export {};
 const { createScheduler } = require('../services/scheduler');
+const { setAccountRuntimeState } = require('../services/account-runtime-state');
 
 const { BackendChildTracker } = require('@qq-farm-bot/session-contract');
 const { accountSessionKey, findAccountSession, listHostedSessions, stopHostedAccount } = require('../session/ipc');
@@ -146,6 +147,9 @@ function createWorkerManager(options: WorkerManagerOptions) {
             wsError: null,
         };
 
+        // 进程已拉起、还没连上游戏：面板显示「登录中」。
+        setAccountRuntimeState(account.id, 'logging_in');
+
         const initialConfigSnapshot = buildConfigSnapshotForAccount(account.id);
         child.send({
             type: 'start',
@@ -195,6 +199,9 @@ function createWorkerManager(options: WorkerManagerOptions) {
             }
 
             if (current && current.process === child) {
+                // 进程真的没了才落「已停止」。带 onlyFrom：停止流程是先写 stopping
+                // 再等 exit，这里只收尾自己那一段。
+                setAccountRuntimeState(account.id, 'stopped', { onlyFrom: ['logging_in', 'running', 'stopping'] });
                 delete workers[account.id];
             }
         });
@@ -208,6 +215,8 @@ function createWorkerManager(options: WorkerManagerOptions) {
 
         const proc = worker.process;
         worker.stopping = true;
+        // 手动 / 自动停止都先进「停止中」；进程 exit 时再收尾成 stopped。
+        setAccountRuntimeState(accountId, 'stopping', { onlyFrom: ['logging_in', 'running'] });
         try { worker.process.send({ type: 'stop' }); } catch {}
         managerScheduler.setTimeoutTask(`force_kill_${accountId}`, 1000, () => {
             const current = workers[accountId];
@@ -353,6 +362,8 @@ function createWorkerManager(options: WorkerManagerOptions) {
 
             const connected = !!(msg.data && msg.data.connection && msg.data.connection.connected);
             if (connected) {
+                // 游戏连接真正建立：账本写回「运行中」。这是唯一确凿的「已连上」事实。
+                setAccountRuntimeState(accountId, 'running');
                 worker.disconnectedSince = 0;
                 worker.autoDeleteTriggered = false;
                 worker.wsError = null;
