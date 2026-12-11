@@ -820,6 +820,11 @@ watch(friendList, (friends) => {
   color: inherit;
   background: transparent;
 }
+
+.search-field:focus-within {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
 .selected-friend__heading em {
   display: inline-flex;
   align-items: center;

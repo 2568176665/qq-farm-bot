@@ -133,12 +133,12 @@ async function submitPendingQrAccount(platform: 'wx' | 'qq') {
   if (platform === 'wx') {
     wxPendingCode = ''
     wxError.value = ''
-    wxStatus.value = props.editData ? '正在重新登录...' : '正在添加账号...'
+    wxStatus.value = props.editData ? '正在重新登录…' : '正在添加账号…'
   }
   else {
     qqPendingCode = ''
     qqError.value = ''
-    qqStatus.value = props.editData ? '正在重新登录...' : '正在添加账号...'
+    qqStatus.value = props.editData ? '正在重新登录…' : '正在添加账号…'
   }
 
   const payload: any = { name, code, platform, loginType: 'manual' }
@@ -270,7 +270,7 @@ async function getWxCodeAndAdd(taskId: string, flowVersion: number) {
 async function confirmWxLogin(taskId: string, flowVersion: number) {
   if (!isWxFlowActive(taskId, flowVersion))
     return
-  wxStatus.value = '正在建立登录会话...'
+  wxStatus.value = '正在建立登录会话…'
   await api.post(`/api/wx-login/tasks/${taskId}/confirm`)
   if (!isWxFlowActive(taskId, flowVersion))
     return
@@ -716,7 +716,7 @@ onBeforeUnmount(() => {
               <img :src="wxQrUrl" alt="微信登录二维码" class="h-52 w-52">
             </div>
             <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">
-              {{ wxLoading ? '正在获取二维码...' : '二维码不可用' }}
+              {{ wxLoading ? '正在获取二维码…' : '二维码不可用' }}
             </div>
             <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
               {{ wxStatus }}
@@ -746,7 +746,7 @@ onBeforeUnmount(() => {
               <img :src="qqQrUrl" alt="QQ登录二维码" class="h-52 w-52">
             </div>
             <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">
-              {{ qqLoading ? '正在获取二维码...' : '二维码不可用' }}
+              {{ qqLoading ? '正在获取二维码…' : '二维码不可用' }}
             </div>
             <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
               {{ qqStatus }}

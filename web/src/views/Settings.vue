@@ -1774,7 +1774,7 @@ onBeforeUnmount(() => {
 
           <div v-if="accountsLoading && accounts.length === 0" class="py-8 text-center text-ink-3">
             <span class="i-carbon-circle-dash mb-2 inline-block animate-spin text-2xl" />
-            <div>加载中...</div>
+            <div>加载中…</div>
           </div>
 
           <div v-else-if="accounts.length === 0" class="farm-card rounded-2xl bg-surface1 py-12 text-center shadow-2">
@@ -1795,7 +1795,7 @@ onBeforeUnmount(() => {
             <div
               v-for="acc in accounts"
               :key="acc.id"
-              class="cursor-pointer border cartoon-card rounded-2xl bg-surface1 p-3 shadow-2 transition-all duration-200 sm:p-4"
+              class="cursor-pointer border cartoon-card rounded-2xl bg-surface1 p-3 shadow-2 transition-[border-color,box-shadow] duration-200 sm:p-4"
               :class="String(currentAccountId) === String(acc.id) ? 'ring-2' : 'border-transparent'"
               :style="String(currentAccountId) === String(acc.id)
                 ? { borderColor: 'var(--theme-primary)', backgroundColor: 'rgba(var(--theme-primary-rgb, 59, 130, 246), 0.1)' }
@@ -1839,7 +1839,7 @@ onBeforeUnmount(() => {
                   <BaseButton
                     variant="secondary"
                     size="sm"
-                    class="border rounded-full shadow-1 transition-all duration-500 ease-in-out sm:w-20 active:scale-95"
+                    class="border rounded-full shadow-1 transition-[background-color,color,border-color,transform] duration-500 ease-in-out sm:w-20 active:scale-95"
                     :class="isAccountActive(acc) ? 'border-danger-border bg-danger-soft text-danger hover:bg-danger-hover focus:ring-danger active:border-danger-border ' : 'border-success-border bg-success-soft text-success hover:bg-success-hover focus:ring-success active:border-success-border '"
                     @click="toggleAccount(acc)"
                   >
@@ -1933,7 +1933,7 @@ onBeforeUnmount(() => {
 
           <div v-if="settingsLoading" class="py-4 text-center text-ink-3">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
-            <p>加载中...</p>
+            <p>加载中…</p>
           </div>
 
           <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-ink-3">
@@ -1968,7 +1968,7 @@ onBeforeUnmount(() => {
                 <div
                   class="w-full flex items-center justify-between border border-line rounded-lg bg-surface2 px-3 py-2 text-ink-3"
                 >
-                  <span class="truncate">{{ strategyPreviewLabel ?? '加载中...' }}</span>
+                  <span class="truncate">{{ strategyPreviewLabel ?? '加载中…' }}</span>
                   <span class="shrink-0 text-lg text-ink-3">▼</span>
                 </div>
               </div>
@@ -2013,7 +2013,7 @@ onBeforeUnmount(() => {
                   </NButton>
                 </div>
                 <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-warning">
-                  加载中...
+                  加载中…
                 </div>
                 <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-danger">
                   {{ bagSeedsError }}
@@ -2183,7 +2183,7 @@ onBeforeUnmount(() => {
 
           <div v-if="settingsLoading" class="py-4 text-center text-ink-3">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
-            <p>加载中...</p>
+            <p>加载中…</p>
           </div>
 
           <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-ink-3">
@@ -2307,13 +2307,13 @@ onBeforeUnmount(() => {
                       v-model="localSystemConfig.deviceInfo.clientVersion"
                       label="QQ 客户端版本"
                       type="text"
-                      :placeholder="defaultSystemConfig.deviceInfo.clientVersion || '从服务器加载中...'"
+                      :placeholder="defaultSystemConfig.deviceInfo.clientVersion || '从服务器加载中…'"
                     />
                     <BaseInput
                       v-model="localSystemConfig.wxClientVersion"
                       label="微信客户端版本"
                       type="text"
-                      :placeholder="defaultSystemConfig.wxClientVersion || '从服务器加载中...'"
+                      :placeholder="defaultSystemConfig.wxClientVersion || '从服务器加载中…'"
                     />
                     <BaseInput
                       v-model="localSystemConfig.deviceInfo.sysSoftware"

@@ -983,8 +983,9 @@ watch(pet, (value) => {
   -webkit-overflow-scrolling: touch;
 }
 
-.pet-body:focus {
-  outline: none;
+.pet-body:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
 }
 
 .pet-content {

@@ -289,7 +289,7 @@ function markMutantIconFailed(effect: any) {
 
 <template>
   <div
-    class="land-card relative min-h-[160px] flex flex-col items-center border-2 cartoon-card rounded-2xl p-3 transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5"
+    class="land-card relative min-h-[160px] flex flex-col items-center border-2 cartoon-card rounded-2xl p-3 transition-[box-shadow,transform] duration-300 hover:shadow-lg hover:-translate-y-0.5"
     :class="[ getLandStatusClass(land), { 'land-card--selectable': selectable, 'land-card--selected': selected, 'land-card--selection-disabled': selectable && selectionDisabled, }, ]"
     :role="selectable ? 'button' : undefined"
     :tabindex="selectable && !selectionDisabled ? 0 : undefined"

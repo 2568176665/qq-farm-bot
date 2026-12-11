@@ -378,7 +378,7 @@ function itemDescription(item: any): string {
           v-model:value="searchKeyword"
           class="catalog-search"
           clearable
-          :placeholder="activeTab === 'seeds' ? '搜索种子...' : activeTab === 'fruits' ? '搜索果实...' : '搜索道具...'"
+          :placeholder="activeTab === 'seeds' ? '搜索种子…' : activeTab === 'fruits' ? '搜索果实…' : '搜索道具…'"
         >
           <template #prefix>
             <span class="i-carbon-search" />

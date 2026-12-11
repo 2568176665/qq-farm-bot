@@ -403,7 +403,7 @@ onBeforeUnmount(() => unlockPage(false))
   text-align: center;
   outline: none;
 }
-.quantity-control input:focus {
+.quantity-control input:focus-visible {
   border-color: #fff0a0;
   box-shadow: 0 0 0 3px rgba(255, 239, 145, 0.25);
 }

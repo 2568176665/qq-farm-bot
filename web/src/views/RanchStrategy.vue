@@ -150,7 +150,7 @@ async function save() {
       </p>
       <p v-if="settingsLoading" class="py-8 text-center text-sm text-ink-3" role="status">
         <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
-        加载中...
+        加载中…
       </p>
       <BaseButton v-else-if="!ready" variant="secondary" size="sm" @click="load">
         重新读取策略

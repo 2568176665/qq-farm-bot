@@ -113,7 +113,7 @@ function updateCountdowns() {
       nextFarmCheck.value = formatDuration(localNextFarmRemainSec)
     }
     else {
-      nextFarmCheck.value = '巡查中...'
+      nextFarmCheck.value = '巡查中…'
     }
 
     if (friendQuiet) {
@@ -124,7 +124,7 @@ function updateCountdowns() {
       nextFriendCheck.value = formatDuration(localNextFriendRemainSec)
     }
     else {
-      nextFriendCheck.value = '巡查中...'
+      nextFriendCheck.value = '巡查中…'
     }
   }
 }

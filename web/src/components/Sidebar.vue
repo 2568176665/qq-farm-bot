@@ -677,7 +677,7 @@ async function copyToken() {
       </NTooltip>
       <div
         v-show="showTokenDropdown"
-        class="sidebar-token__details px-1 pt-2 transition-all"
+        class="sidebar-token__details px-1 pt-2"
       >
         <div class="token-field" :class="{ 'is-revealed': tokenVisible }">
           <code class="token-field__value">
