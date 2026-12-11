@@ -124,7 +124,7 @@ function itemCount(uid: string) {
               <button type="button" aria-label="减少数量" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) <= 1" @click="setCount(item.uid, itemCount(item.uid) - 1)">
                 <span class="i-carbon-subtract" />
               </button>
-              <input :value="itemCount(item.uid)" type="number" inputmode="numeric" min="1" :max="item.count" :disabled="busy || !selectedUids.has(item.uid)" @input="setCount(item.uid, ($event.target as HTMLInputElement).value)">
+              <input :value="itemCount(item.uid)" type="number" inputmode="numeric" min="1" :max="item.count" aria-label="数量" :disabled="busy || !selectedUids.has(item.uid)" @input="setCount(item.uid, ($event.target as HTMLInputElement).value)">
               <button type="button" aria-label="增加数量" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) >= Number(item.count)" @click="setCount(item.uid, itemCount(item.uid) + 1)">
                 <span class="i-carbon-add" />
               </button>

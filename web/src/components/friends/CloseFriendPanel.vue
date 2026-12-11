@@ -7,6 +7,7 @@ import type {
   CloseFriendRelationOptionDto,
 } from '@/stores/close-friend'
 import { storeToRefs } from 'pinia'
+import { useModalA11y } from '@/composables/use-modal-a11y'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
@@ -206,6 +207,8 @@ async function runAction(gid: string, action: () => Promise<void>, okText: strin
 
 /** 建立关系弹窗：关系类型来自服务端下发选项，默认兄弟（唯一有抓包实证的取值）。 */
 const relationModal = ref({ show: false, gid: '', name: '', type: 3 })
+const relationModalRef = ref<HTMLElement | null>(null)
+const relationModalA11y = useModalA11y(relationModalRef, () => relationModal.value.show, () => { relationModal.value = { ...relationModal.value, show: false } })
 function openRelation(gid: string, name: string) {
   if (busyGid.value)
     return
@@ -259,6 +262,8 @@ async function confirmDissolve() {
 
 /** 称谓是固定选项，必须是服务端下发列表里的某一个；旧值不在列表内回落到第一项。 */
 const remarkModal = ref({ show: false, gid: '', name: '', value: '', relationType: 3 })
+const remarkModalRef = ref<HTMLElement | null>(null)
+const remarkModalA11y = useModalA11y(remarkModalRef, () => remarkModal.value.show, () => { remarkModal.value = { ...remarkModal.value, show: false } })
 const remarkSelectOptions = computed(() => remarkOptionsOf(remarkModal.value.relationType).map(value => ({ label: value, value })))
 
 function openRemark(gid: string, name: string, current: string, relationType: number) {
@@ -433,7 +438,7 @@ onMounted(() => load(false))
               </div>
               <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-danger-soft">
                 <div
-                  class="relative h-full min-w-[3px] overflow-hidden rounded-full bg-gradient-to-r from-pink-400 to-orange-300 shadow-[0_0_6px_rgba(232,116,154,0.35)] transition-all"
+                  class="relative h-full min-w-[3px] overflow-hidden rounded-full bg-gradient-to-r from-pink-400 to-orange-300 shadow-[0_0_6px_rgba(232,116,154,0.35)] transition-[width]"
                   :style="{ width: `${intimacyPercent(friend)}%` }"
                 >
                   <span class="absolute inset-x-0 top-0 h-1/2 rounded-full bg-white/35" />
@@ -644,7 +649,14 @@ onMounted(() => load(false))
     </template>
 
     <!-- 建立关系：表单类弹窗沿用项目内自建弹层（ConfirmModal 只承载确认文案，不承载输入） -->
-    <div v-if="relationModal.show" class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 backdrop-blur-[2px]" @click.self="relationModal = { ...relationModal, show: false }">
+    <div
+      v-if="relationModal.show"
+      ref="relationModalRef"
+      tabindex="-1"
+      class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 outline-none backdrop-blur-[2px]"
+      @click.self="relationModal = { ...relationModal, show: false }"
+      @keydown="relationModalA11y.onKeydown"
+    >
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
         <div class="flex items-center gap-2 border-b border-line px-5 py-4">
           <span class="i-carbon-user-multiple text-lg text-info" />
@@ -694,7 +706,14 @@ onMounted(() => load(false))
     </div>
 
     <!-- 改称谓 -->
-    <div v-if="remarkModal.show" class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 backdrop-blur-[2px]" @click.self="remarkModal = { ...remarkModal, show: false }">
+    <div
+      v-if="remarkModal.show"
+      ref="remarkModalRef"
+      tabindex="-1"
+      class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 outline-none backdrop-blur-[2px]"
+      @click.self="remarkModal = { ...remarkModal, show: false }"
+      @keydown="remarkModalA11y.onKeydown"
+    >
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
         <div class="flex items-center gap-2 border-b border-line px-5 py-4">
           <span class="i-carbon-edit text-lg text-danger" />
