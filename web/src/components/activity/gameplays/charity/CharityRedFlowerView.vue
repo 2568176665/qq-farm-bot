@@ -230,7 +230,7 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
             </span>
             <strong>{{ reward.target }} 爱心</strong>
             <div class="milestone-reward">
-              <img v-if="reward.reward.image" :src="reward.reward.image" alt="">
+              <img v-if="reward.reward.image" :src="reward.reward.image" alt="" loading="lazy">
               <span>{{ reward.reward.name || reward.reward.id }}</span>
               <b>×{{ reward.reward.count }}</b>
             </div>

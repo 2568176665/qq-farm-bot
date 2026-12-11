@@ -225,7 +225,7 @@ onUnmounted(() => sequence++)
       </NTabs>
       <ul v-if="mainWallet.length" class="tea-wallet" aria-label="活动道具余额">
         <li v-for="item in mainWallet" :key="item.id" :title="item.name">
-          <img :src="item.image" :alt="item.name"><b>{{ item.count.toLocaleString() }}</b>
+          <img :src="item.image" :alt="item.name" loading="lazy"><b>{{ item.count.toLocaleString() }}</b>
         </li>
       </ul>
     </div>
@@ -257,7 +257,7 @@ onUnmounted(() => sequence++)
         <template v-if="panelWallet.length" #header-extra>
           <ul class="tea-wallet tea-wallet--compact" aria-label="活动道具余额">
             <li v-for="item in panelWallet" :key="item.id" :title="item.name">
-              <img :src="item.image" :alt="item.name"><b>{{ item.count.toLocaleString() }}</b>
+              <img :src="item.image" :alt="item.name" loading="lazy"><b>{{ item.count.toLocaleString() }}</b>
             </li>
           </ul>
         </template>
@@ -287,7 +287,7 @@ onUnmounted(() => sequence++)
             <h4>将获得</h4>
             <ul>
               <li v-for="reward in dialog.rewards" :key="reward.id">
-                <img :src="reward.image || itemImage(reward.id)" alt="" @error="hideImage">
+                <img :src="reward.image || itemImage(reward.id)" alt="" @error="hideImage" loading="lazy">
                 <span class="tea-ledger__name">{{ reward.name }}</span>
                 <b>×{{ (reward.count * count).toLocaleString() }}</b>
               </li>
@@ -309,7 +309,7 @@ onUnmounted(() => sequence++)
             <h4>将消耗</h4>
             <ul>
               <li v-for="cost in dialog.costs" :key="String(cost.id) + (cost.uid || '')" :class="{ 'is-short': holding(cost) !== null && Number(cost.count) * count > holding(cost)! }">
-                <img :src="cost.image || itemImage(cost.id)" alt="" @error="hideImage">
+                <img :src="cost.image || itemImage(cost.id)" alt="" @error="hideImage" loading="lazy">
                 <span class="tea-ledger__name">{{ cost.name }}</span>
                 <small v-if="holding(cost) !== null">持有 {{ holding(cost)!.toLocaleString() }}</small>
                 <b>×{{ (cost.count * count).toLocaleString() }}</b>

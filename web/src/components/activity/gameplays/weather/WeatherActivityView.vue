@@ -246,7 +246,7 @@ watch(friendList, (friends) => {
               :aria-pressed="selectedFriendGid === friend.gid"
               @click="chooseFriend(friend)"
             >
-              <img v-if="friendAvatar(friend) && !failedAvatars.has(friend.gid)" :src="friendAvatar(friend)" alt="" @error="markAvatarFailed(friend)">
+              <img v-if="friendAvatar(friend) && !failedAvatars.has(friend.gid)" :src="friendAvatar(friend)" alt="" @error="markAvatarFailed(friend)" loading="lazy">
               <span v-else class="friend-avatar-fallback i-carbon-user-avatar" />
               <span class="friend-option__name">
                 <strong>{{ friendName(friend) }}</strong>

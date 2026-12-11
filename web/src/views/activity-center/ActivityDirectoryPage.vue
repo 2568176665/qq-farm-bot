@@ -444,7 +444,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             <h4>{{ group.label }}</h4>
             <ul>
               <li v-for="row in group.rows" :key="row.key" class="past-row">
-                <span class="past-row__icon"><img v-if="activityIconSrc(row.activity)" :src="activityIconSrc(row.activity)" alt=""><span v-else class="i-carbon-calendar" /></span>
+                <span class="past-row__icon"><img v-if="activityIconSrc(row.activity)" :src="activityIconSrc(row.activity)" alt="" loading="lazy"><span v-else class="i-carbon-calendar" /></span>
                 <span class="past-row__name">
                   <strong>{{ row.name }}</strong>
                   <span v-if="(editionCounts.get(row.name) || 0) > 1" class="past-row__edition" title="目录中同名活动的不同期次数">共 {{ editionCounts.get(row.name) }} 期</span>

@@ -403,7 +403,7 @@ function markMutantIconFailed(effect: any) {
           :alt="effect.name"
           class="h-3 w-3 object-contain"
           @error="markMutantIconFailed(effect)"
-        >
+         loading="lazy">
         <span v-else-if="Number(effect.id) === 18" class="i-carbon-trophy" />
         <span v-else-if="mutantIconName(effect) === 'lightning'" class="i-carbon-lightning" />
         <span v-else-if="mutantIconName(effect) === 'butterfly'" class="i-carbon-bee" />

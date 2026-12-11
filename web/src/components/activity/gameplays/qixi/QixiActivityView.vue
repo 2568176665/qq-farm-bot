@@ -163,13 +163,13 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
               <strong>{{ stageState(stage) }}</strong>
             </header>
             <div class="stage-cost">
-              <img :src="stage.cost.image" alt="">
+              <img :src="stage.cost.image" alt="" loading="lazy">
               <span>需要 {{ stage.cost.name || '鹊羽' }}</span>
               <b>{{ stage.cost.count }}</b>
             </div>
             <div class="reward-list">
               <div v-for="reward in stage.rewards" :key="`${stage.id}-${reward.id}`" class="reward-item">
-                <img :src="reward.image" alt="">
+                <img :src="reward.image" alt="" loading="lazy">
                 <span>{{ reward.name || reward.id }}</span>
                 <b>×{{ reward.count }}</b>
               </div>
@@ -216,7 +216,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
                   :src="friendAvatar(friend)"
                   alt=""
                   @error="markAvatarFailed(friend)"
-                >
+                 loading="lazy">
                 <span v-else class="friend-avatar-fallback i-carbon-user-avatar" />
                 <span class="friend-option__name">
                   <strong>{{ friendName(friend) }}</strong>

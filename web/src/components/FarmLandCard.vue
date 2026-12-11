@@ -258,7 +258,7 @@ const ariaLabel = computed(() => {
         <i v-if="index > 0 && item.group === 'trait' && visibleTags[index - 1]?.group === 'need'" class="plot__sep" />
         <span v-if="item.group === 'need'" class="plot__need" :class="`is-${item.kind}`" :title="item.title"><span :class="item.icon" /></span>
         <span v-else class="plot__trait" :class="`is-${item.kind}`" :title="item.title">
-          <img v-if="item.image" :src="item.image" alt="" @error="markMutantFailed(item.key)">
+          <img v-if="item.image" :src="item.image" alt="" @error="markMutantFailed(item.key)" loading="lazy">
           <span v-else :class="item.icon" />
         </span>
       </template>

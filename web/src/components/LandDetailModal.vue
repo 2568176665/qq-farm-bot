@@ -121,7 +121,7 @@ function format(value: unknown) {
           </div>
           <div v-for="cost in costs" :key="cost.id" class="land-detail-cost">
             <div class="land-detail-cost-name">
-              <img v-if="cost.image" :src="cost.image" alt="" width="28" height="28"><span>{{ cost.name }}</span>
+              <img v-if="cost.image" :src="cost.image" alt="" width="28" height="28" loading="lazy"><span>{{ cost.name }}</span>
             </div>
             <div class="land-detail-cost-amount">
               <strong>{{ format(cost.count) }}</strong><span :class="cost.missing === 0n ? 'land-detail-improved' : 'land-detail-missing'">{{ cost.missing === null ? '余额待同步' : cost.missing > 0n ? `还差 ${format(cost.missing)}` : '余额充足' }}</span>

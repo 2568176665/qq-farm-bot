@@ -302,10 +302,10 @@ onMounted(() => {
         </h3>
         <ul class="tea-shelf">
           <li v-for="recipe in state.recipes" :key="recipe.recipe_id" class="tea-cup" :class="{ 'is-locked': !recipe.unlocked, 'is-advanced': recipe.is_advanced }" :title="recipe.description">
-            <span class="tea-cup__well"><img :src="recipe.image" alt="" width="56" height="56"></span>
+            <span class="tea-cup__well"><img :src="recipe.image" alt="" width="56" height="56" loading="lazy"></span>
             <strong>{{ recipe.recipe_name }}</strong>
             <span class="tea-cup__price">
-              <span><img :src="itemImage(1041)" alt="奶茶券">{{ recipe.token_price || 0 }}</span>
+              <span><img :src="itemImage(1041)" alt="奶茶券" loading="lazy">{{ recipe.token_price || 0 }}</span>
               <span v-if="Number(recipe.coin_price)">金币 {{ Number(recipe.coin_price).toLocaleString() }}</span>
             </span>
             <span class="tea-cup__stock">
@@ -337,7 +337,7 @@ onMounted(() => {
               已售罄
             </template>
             <span v-else class="tea-price">
-              <span v-for="cost in goods.costs" :key="cost.id"><img :src="cost.image" :alt="cost.name">{{ Number(cost.count).toLocaleString() }}</span>
+              <span v-for="cost in goods.costs" :key="cost.id"><img :src="cost.image" :alt="cost.name" loading="lazy">{{ Number(cost.count).toLocaleString() }}</span>
             </span>
           </NButton>
         </li>
@@ -439,7 +439,7 @@ onMounted(() => {
       <div class="tea-panel__list custom-scrollbar" role="region" aria-label="奶茶配方" tabindex="0">
         <article v-for="recipe in state.recipes" :key="recipe.recipe_id" class="tea-row tea-row--recipe" :class="{ 'is-done': !recipe.unlocked }">
           <div class="tea-recipe">
-            <span class="tea-cup__well"><img :src="recipe.image" alt="" width="48" height="48"></span>
+            <span class="tea-cup__well"><img :src="recipe.image" alt="" width="48" height="48" loading="lazy"></span>
             <div class="tea-recipe__text">
               <strong>{{ recipe.recipe_name }}</strong>
               <p class="tea-note">

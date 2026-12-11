@@ -99,7 +99,7 @@ function submitGrass(count: number) {
               <span v-if="f.next.requiredLevel" :class="{ 'is-unmet': !f.next.available && Number(state?.level) < f.next.requiredLevel }">需牧场 {{ f.next.requiredLevel }} 级</span>
             </div>
             <div class="facility__costs">
-              <span v-for="cost in f.next.costs" :key="cost.id" :title="cost.name"><img :src="cost.image" alt="">{{ formatCount(cost.count) }}</span>
+              <span v-for="cost in f.next.costs" :key="cost.id" :title="cost.name"><img :src="cost.image" alt="" loading="lazy">{{ formatCount(cost.count) }}</span>
             </div>
           </div>
           <p v-else-if="f.active" class="facility__note">

@@ -30,7 +30,7 @@ function costName(item: { id: number, name: string }) {
       <section v-if="quote.costItems.length" class="quote__group">
         <h4>消耗</h4>
         <div v-for="cost in quote.costItems" :key="cost.id" class="quote__row">
-          <span class="quote__well"><img v-if="cost.image" :src="cost.image" alt=""></span>
+          <span class="quote__well"><img v-if="cost.image" :src="cost.image" alt="" loading="lazy"></span>
           <span class="quote__name">{{ costName(cost) }}</span>
           <b class="quote__amount is-cost">{{ costAmount(cost) }}</b>
         </div>
@@ -38,7 +38,7 @@ function costName(item: { id: number, name: string }) {
       <section v-if="quote.rewards.length" class="quote__group">
         <h4>获得</h4>
         <div v-for="reward in quote.rewards" :key="reward.id" class="quote__row">
-          <span class="quote__well"><img v-if="reward.image" :src="reward.image" alt=""></span>
+          <span class="quote__well"><img v-if="reward.image" :src="reward.image" alt="" loading="lazy"></span>
           <span class="quote__name">{{ reward.name }}</span>
           <b class="quote__amount">{{ formatRanchReward(reward) }}</b>
         </div>

@@ -236,7 +236,7 @@ watch(currentAccountId, () => {
 
           <div class="muge-grid">
             <article v-for="tier in tierSection.tiers" :key="tier.id" class="muge-card muge-item" :class="`is-${tierTone(tier.status).tone}`">
-              <span class="muge-item__well"><img v-if="tier.rewards[0]" :src="tier.rewards[0].image" alt=""></span>
+              <span class="muge-item__well"><img v-if="tier.rewards[0]" :src="tier.rewards[0].image" alt="" loading="lazy"></span>
               <div class="muge-item__main">
                 <strong>{{ compact(tier.threshold) }}{{ tierSection.unit }}</strong>
                 <span v-for="reward in tier.rewards" :key="reward.id">{{ reward.name }} <b>×{{ reward.count.toLocaleString('zh-CN') }}</b></span>
@@ -279,7 +279,7 @@ watch(currentAccountId, () => {
               </header>
               <div class="muge-grid is-small">
                 <article v-for="tier in handbook.tiers" :key="tier.id" class="muge-card muge-item is-compact" :class="`is-${tierTone(tier.status).tone}`" :title="tier.rewards.map(r => `${r.name} ×${r.count}`).join('、')">
-                  <span class="muge-item__well"><img v-if="tier.rewards[0]" :src="tier.rewards[0].image" alt=""></span>
+                  <span class="muge-item__well"><img v-if="tier.rewards[0]" :src="tier.rewards[0].image" alt="" loading="lazy"></span>
                   <div class="muge-item__main">
                     <strong>{{ tier.threshold }} 积分</strong>
                     <span v-if="tier.rewards[0]">{{ tier.rewards[0].name }} <b>×{{ tier.rewards[0].count.toLocaleString('zh-CN') }}</b></span>
@@ -299,7 +299,7 @@ watch(currentAccountId, () => {
               </summary>
               <div class="muge-grid">
                 <article v-for="task in group.tasks" :key="task.id" class="muge-card muge-item" :class="`is-${taskTone(task).tone}`">
-                  <span class="muge-item__well"><img v-if="task.rewards[0]" :src="task.rewards[0].image" alt=""></span>
+                  <span class="muge-item__well"><img v-if="task.rewards[0]" :src="task.rewards[0].image" alt="" loading="lazy"></span>
                   <div class="muge-item__main">
                     <strong :title="task.description">{{ task.description }}</strong>
                     <span>{{ task.points }} 积分<template v-for="reward in task.rewards" :key="reward.id"> · {{ reward.name }} <b>×{{ reward.count.toLocaleString('zh-CN') }}</b></template></span>

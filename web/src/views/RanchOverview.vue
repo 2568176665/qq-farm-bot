@@ -161,7 +161,7 @@ function facilityMeter(f: any) {
             </h3>
             <div class="ov-tiles">
               <div v-for="item in assetTiles" :key="item.id" class="ov-tile">
-                <span class="ov-tile__label"><img class="ov-tile__img" :src="item.image" alt="">{{ item.name }}</span>
+                <span class="ov-tile__label"><img class="ov-tile__img" :src="item.image" alt="" loading="lazy">{{ item.name }}</span>
                 <strong class="ov-tile__value" :title="formatCount(item.count)">{{ formatCount(item.count) }}</strong>
               </div>
             </div>
@@ -174,7 +174,7 @@ function facilityMeter(f: any) {
             </h3>
             <div class="ov-tiles">
               <div v-for="item in stockTiles" :key="item.key" class="ov-tile">
-                <span class="ov-tile__label"><img class="ov-tile__img" :src="item.image" alt="">{{ item.label }}</span>
+                <span class="ov-tile__label"><img class="ov-tile__img" :src="item.image" alt="" loading="lazy">{{ item.label }}</span>
                 <strong class="ov-tile__value">{{ item.value }}</strong>
               </div>
             </div>

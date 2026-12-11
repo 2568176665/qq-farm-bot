@@ -424,7 +424,7 @@ watch(currentAccountId, () => {
       <EmptyState v-if="!protectLogs.length" bare title="暂无守护记录" icon="i-carbon-security" />
       <ul v-else class="protect-log-list dialog-scroll custom-scrollbar">
         <li v-for="logItem in protectLogs" :key="logItem.id" class="protect-log-row">
-          <img v-if="logItem.friendAvatar" :src="logItem.friendAvatar" :alt="logItem.friendName" class="protect-log-avatar">
+          <img v-if="logItem.friendAvatar" :src="logItem.friendAvatar" :alt="logItem.friendName" class="protect-log-avatar" loading="lazy">
           <span v-else class="protect-log-avatar protect-log-avatar--empty"><span class="i-carbon-user" aria-hidden="true" /></span>
           <div class="protect-log-copy">
             <p><strong>{{ logItem.dogName || '宠物' }}</strong> 拦下了 <strong>{{ logItem.friendName }}</strong> 的摘取</p>

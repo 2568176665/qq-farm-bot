@@ -416,7 +416,7 @@ async function handleRedeem() {
                   :alt="item.name"
                   class="giftcode-reward__img"
                   @error="markRewardImageFailed(getRewardKey(row, item, idx))"
-                >
+                 loading="lazy">
                 <span>{{ item.name }} ×{{ numFormatter.format(item.count) }}</span>
               </span>
             </div>

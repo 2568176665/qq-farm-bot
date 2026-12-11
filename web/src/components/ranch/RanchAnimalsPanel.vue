@@ -142,7 +142,7 @@ function target(animal: any) {
           </div>
           <div class="ranch-summary__stock">
             <span v-for="item in stock" :key="item.key" :title="item.label">
-              <img :src="item.image" alt="">{{ item.label }}<b>{{ item.value }}</b>
+              <img :src="item.image" alt="" loading="lazy">{{ item.label }}<b>{{ item.value }}</b>
             </span>
           </div>
           <p v-if="busyHint || (animals.length && feedHint)" class="w-full text-xs text-ink-3" role="status">
@@ -190,7 +190,7 @@ function target(animal: any) {
             <div class="ranch-shelves__list">
               <template v-for="shelf in shelves" :key="shelf.key">
                 <span v-for="product in shelf.products" :key="`${shelf.key}:${product.id}`" class="ranch-product" :title="`${shelf.pen} · 货架 ${shelf.slot}`">
-                  <img :src="product.image" alt="">{{ product.name }}<b>×{{ formatCount(product.count) }}</b>
+                  <img :src="product.image" alt="" loading="lazy">{{ product.name }}<b>×{{ formatCount(product.count) }}</b>
                 </span>
               </template>
             </div>

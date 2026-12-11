@@ -76,7 +76,7 @@ function selectGoods(item: ShopGoodsDto) {
           @click="selectGoods(item)"
         >
           <div class="goods-image">
-            <img v-if="item.item.image" :src="item.item.image" :alt="item.item.name || item.name">
+            <img v-if="item.item.image" :src="item.item.image" :alt="item.item.name || item.name" loading="lazy">
             <span v-else aria-hidden="true" />
             <i v-if="item.owned" class="owned-badge">已拥有</i>
           </div>

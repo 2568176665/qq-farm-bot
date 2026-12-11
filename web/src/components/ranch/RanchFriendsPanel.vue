@@ -594,7 +594,7 @@ async function reloadList() {
                     <span class="shelf__slot">货架 {{ shelf.slot }}</span>
                     <div class="shelf__products">
                       <span v-for="product in shelf.products" :key="product.id" :title="product.name">
-                        <img :src="product.image" alt="">{{ product.name }}<b>×{{ formatCount(product.count) }}</b>
+                        <img :src="product.image" alt="" loading="lazy">{{ product.name }}<b>×{{ formatCount(product.count) }}</b>
                       </span>
                     </div>
                     <span class="shelf__state">{{ shelf.canSteal ? '可偷' : '不可偷' }}</span>

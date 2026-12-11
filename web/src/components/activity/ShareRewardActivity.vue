@@ -245,7 +245,7 @@ onUnmounted(() => sequence++)
                 <NPopover v-for="item in tier.rewards" :key="item.id" v-model:show="rewardDetails[`${tier.id}-${item.id}`]" trigger="click" :show-arrow="false">
                   <template #trigger>
                     <button type="button" class="tier-reward" :title="`${item.name} ×${item.count}`" :aria-label="`查看${item.name}说明`" :aria-expanded="!!rewardDetails[`${tier.id}-${item.id}`]" @keydown.esc="rewardDetails[`${tier.id}-${item.id}`] = false">
-                      <span class="tier-reward__well"><img v-if="item.image && !brokenImages[item.image]" :src="item.image" alt="" @error="brokenImages[item.image] = true"><span v-else class="i-carbon-image" aria-hidden="true" /></span>
+                      <span class="tier-reward__well"><img v-if="item.image && !brokenImages[item.image]" :src="item.image" alt="" @error="brokenImages[item.image] = true" loading="lazy"><span v-else class="i-carbon-image" aria-hidden="true" /></span>
                       <span class="tier-reward__name">{{ item.name }}</span>
                       <b>×{{ item.count }}</b>
                     </button>

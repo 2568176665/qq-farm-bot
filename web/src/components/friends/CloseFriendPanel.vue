@@ -667,7 +667,7 @@ onMounted(() => load(false))
               @click="relationModal = { ...relationModal, type: option.type }"
             >
               <span class="flex items-center gap-2">
-                <img v-if="relationIcon(option.type)" :src="relationIcon(option.type)" alt="" class="h-9 w-9 shrink-0 object-contain">
+                <img v-if="relationIcon(option.type)" :src="relationIcon(option.type)" alt="" class="h-9 w-9 shrink-0 object-contain" loading="lazy">
                 <span v-else class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-pink-400 to-orange-300 text-sm text-white">{{ option.name.slice(0, 1) }}</span>
                 <span class="min-w-0">
                   <span class="block text-sm text-ink font-medium">{{ option.name }}</span>

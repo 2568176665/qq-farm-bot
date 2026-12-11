@@ -233,7 +233,7 @@ onBeforeUnmount(() => store.reset())
             <strong>{{ selected.nextStarCosts.length ? (selected.activated ? '升至下一星需要' : '激活需要') : '已达最高星级' }}</strong>
             <div v-if="selected.nextStarCosts.length" class="collection-detail__costs">
               <span v-for="cost in selected.nextStarCosts" :key="cost.itemId">
-                <img v-if="cost.image" :src="cost.image" alt="">{{ cost.name }}<b>×{{ Number(cost.count).toLocaleString() }}</b>
+                <img v-if="cost.image" :src="cost.image" alt="" loading="lazy">{{ cost.name }}<b>×{{ Number(cost.count).toLocaleString() }}</b>
               </span>
             </div>
           </div>

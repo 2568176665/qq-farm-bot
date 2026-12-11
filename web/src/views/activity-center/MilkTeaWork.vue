@@ -54,7 +54,7 @@ function confirm() {
     <div class="work-choices custom-scrollbar" role="radiogroup" aria-label="工作事项">
       <label v-for="entry in state.interactions" :key="entry.interaction_id" class="work-choice" :class="{ 'is-selected': selected === entry.interaction_id, 'is-disabled': busy || !canInteract || !entry.ready }">
         <input v-model="selected" type="radio" name="milk-tea-work" :value="entry.interaction_id" :disabled="busy || !canInteract || !entry.ready">
-        <span class="work-choice__well"><img :src="entry.image" alt="" width="48" height="48"></span>
+        <span class="work-choice__well"><img :src="entry.image" alt="" width="48" height="48" loading="lazy"></span>
         <span class="work-choice__text"><strong>{{ entry.name }}</strong><small>{{ entry.description }}</small></span>
       </label>
     </div>
@@ -156,7 +156,7 @@ function confirm() {
             <small>{{ slip.employer?.name }} · {{ date(slip.begin_at) }} — {{ date(slip.end_at) }}</small>
             <small v-if="slip.interactionResult" class="work-record__extra">
               {{ slip.interactionResult.name }}
-              <img v-if="slip.interactionResult.reward.image" :src="slip.interactionResult.reward.image" :alt="slip.interactionResult.reward.name">{{ signed(slip.interactionResult.reward.count) }}
+              <img v-if="slip.interactionResult.reward.image" :src="slip.interactionResult.reward.image" :alt="slip.interactionResult.reward.name" loading="lazy">{{ signed(slip.interactionResult.reward.count) }}
             </small>
           </div>
           <div class="work-record__side">

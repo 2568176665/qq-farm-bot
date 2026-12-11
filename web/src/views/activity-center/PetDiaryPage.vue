@@ -223,7 +223,7 @@ watch(pet, (value) => {
           </summary>
           <div class="pet-wallet">
             <div v-for="item in pet.balances" :key="item.id" class="pet-wallet__row">
-              <img :src="item.image" alt="">
+              <img :src="item.image" alt="" loading="lazy">
               <span>{{ item.name }}<strong>{{ item.known ? Number(item.count).toLocaleString() : '待刷新' }}</strong></span>
             </div>
             <p>累计获得 {{ pet.hunt.luckyStarTotal }} 幸运星</p>
@@ -294,7 +294,7 @@ watch(pet, (value) => {
                     {{ pending === 'draw' ? '投喂中…' : '投喂元气糕' }}
                   </button>
                   <span v-for="item in pet.nurture.adult ? pet.hunt.costs : pet.nurture.feedCosts" :key="item.id" class="pet-cost" :title="item.name">
-                    <img :src="item.image" :alt="item.name">
+                    <img :src="item.image" :alt="item.name" loading="lazy">
                     <span>{{ feedBalance(item) }}</span>
                   </span>
                 </div>
@@ -332,7 +332,7 @@ watch(pet, (value) => {
                 </p>
                 <div class="pet-rewards">
                   <div v-for="item in seedRewards" :key="item.id" class="pet-reward" :title="item.name">
-                    <img :src="item.image" :alt="item.name">
+                    <img :src="item.image" :alt="item.name" loading="lazy">
                     <strong>× {{ item.count }}</strong>
                     <small>{{ item.name }}</small>
                   </div>
@@ -371,7 +371,7 @@ watch(pet, (value) => {
                   <span>今日锦囊</span>
                 </h3>
                 <div v-for="charm in pet.charms.equipped" :key="charm.id" class="pet-charm">
-                  <img :src="charm.image" :alt="charm.name">
+                  <img :src="charm.image" :alt="charm.name" loading="lazy">
                   <div>
                     <strong>{{ charm.name }} <small>已生效</small></strong>
                     <p>{{ charm.description }}</p>
@@ -493,7 +493,7 @@ watch(pet, (value) => {
                 </span>
                 <strong>{{ goods.name }}</strong>
                 <span class="pet-goods__price">
-                  <span v-for="cost in goods.costs" :key="cost.id"><img :src="cost.image" :alt="cost.name">{{ Number(cost.count).toLocaleString() }}</span>
+                  <span v-for="cost in goods.costs" :key="cost.id"><img :src="cost.image" :alt="cost.name" loading="lazy">{{ Number(cost.count).toLocaleString() }}</span>
                 </span>
                 <span v-if="goods.remaining === '0'" class="pet-goods__sold">已兑完</span>
               </button>
@@ -519,7 +519,7 @@ watch(pet, (value) => {
                   </p>
                   <div class="pet-rewards">
                     <div v-for="item in currentTerm.rewards" :key="item.id" class="pet-reward" :title="item.name">
-                      <img :src="item.image" :alt="item.name">
+                      <img :src="item.image" :alt="item.name" loading="lazy">
                       <strong>× {{ item.count }}</strong>
                       <small>{{ item.name }}</small>
                     </div>
@@ -579,7 +579,7 @@ watch(pet, (value) => {
             {{ exchangeItem.remaining === null ? '不限量' : `剩余可兑：${exchangeItem.remaining} / ${exchangeItem.limit}` }}
           </p>
           <div class="pet-costs" aria-live="polite">
-            <span v-for="cost in exchangeCosts" :key="cost.id"><img :src="cost.image" :alt="cost.name">{{ Number(cost.count).toLocaleString() }}</span>
+            <span v-for="cost in exchangeCosts" :key="cost.id"><img :src="cost.image" :alt="cost.name" loading="lazy">{{ Number(cost.count).toLocaleString() }}</span>
           </div>
           <p v-if="exchangeHint" class="pet-note" role="status">
             {{ exchangeHint }}
