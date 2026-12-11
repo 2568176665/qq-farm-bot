@@ -369,7 +369,7 @@ async function reloadList() {
       <p class="blacklist__hint">
         自动巡查会跳过黑名单中的对象。服务端明确提示非好友时，也会自动加入。
       </p>
-      <p v-if="blacklistLoading" class="text-sm text-gray-500" role="status">
+      <p v-if="blacklistLoading" class="text-sm text-ink-3" role="status">
         读取黑名单中…
       </p>
       <EmptyState v-else-if="blacklistError" title="牧场黑名单读取失败" :description="blacklistError" tone="error" icon="i-carbon-warning-alt">
@@ -386,7 +386,7 @@ async function reloadList() {
           </div>
           <div class="min-w-0 flex-1">
             <strong class="block truncate text-sm">{{ item.name }}</strong>
-            <span class="text-xs text-gray-400">GID {{ item.gid }}</span>
+            <span class="text-xs text-ink-3">GID {{ item.gid }}</span>
           </div>
           <NButton size="small" secondary :disabled="blacklistBusy" @click="toggleBlacklist(item.gid)">
             移出黑名单

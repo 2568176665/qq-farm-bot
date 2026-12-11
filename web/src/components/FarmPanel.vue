@@ -372,7 +372,7 @@ function interactionFailures() {
 const summaryItems = computed(() => [
   { key: 'harvestable', label: '可收', icon: 'i-carbon-wheat text-amber-600 dark:text-amber-400', value: Number(summary.value?.harvestable) || 0 },
   { key: 'growing', label: '生长', icon: 'i-carbon-sprout text-green-600 dark:text-green-400', value: Number(summary.value?.growing) || 0 },
-  { key: 'empty', label: '空闲', icon: 'text-gray-500', path: 'M12 4 22 9 12 14 2 9 12 4ZM2 14l10 5 10-5', value: Number(summary.value?.empty) || 0 },
+  { key: 'empty', label: '空闲', icon: 'text-ink-3', path: 'M12 4 22 9 12 14 2 9 12 4ZM2 14l10 5 10-5', value: Number(summary.value?.empty) || 0 },
   { key: 'dead', label: '枯萎', icon: 'text-red-600 dark:text-red-400', path: 'M12 21V11c0-4-2-6-5-6M7 5c-3 0-4 2-4 5 3 0 5-1 5-4M12 15c0-3 2-5 5-5m0 0c3 0 4 2 4 5-3 0-5-1-5-4M8 21h8', value: Number(summary.value?.dead) || 0 },
 ])
 
@@ -703,9 +703,9 @@ onUnmounted(() => {
 
 <template>
   <div class="personal-panel">
-    <div class="personal-panel__card cartoon-card farm-card rounded-2xl bg-white shadow-lg dark:bg-gray-800 !p-0">
+    <div class="personal-panel__card cartoon-card farm-card rounded-2xl bg-surface1 shadow-3 !p-0">
       <!-- Header with Title and Actions -->
-      <div class="farm-head panel-sticky flex shrink-0 flex-col gap-3 border-b border-gray-100 p-4 lg:flex-row lg:items-center lg:justify-between dark:border-gray-700 sm:p-5" :class="{ 'is-selecting': selecting }">
+      <div class="farm-head panel-sticky flex shrink-0 flex-col gap-3 border-b border-line p-4 lg:flex-row lg:items-center lg:justify-between sm:p-5" :class="{ 'is-selecting': selecting }">
         <div class="farm-heading flex items-center justify-between gap-3">
           <h3 class="flex items-center gap-2 text-lg font-bold">
             <span class="i-carbon-sprout text-green-600" /> 土地详情
@@ -723,16 +723,16 @@ onUnmounted(() => {
                 </NButton>
               </template>
               <div class="w-60 space-y-3">
-                <div class="grid grid-cols-2 gap-2 text-xs text-gray-500">
+                <div class="grid grid-cols-2 gap-2 text-xs text-ink-3">
                   <span>可收 {{ loaded && !error ? (summary?.harvestable || 0) : '--' }}</span>
                   <span>生长 {{ loaded && !error ? (summary?.growing || 0) : '--' }}</span>
                   <span>空闲 {{ loaded && !error ? (summary?.empty || 0) : '--' }}</span>
                   <span>枯萎 {{ loaded && !error ? (summary?.dead || 0) : '--' }}</span>
                 </div>
-                <div v-if="loaded && !error && career" class="flex flex-col gap-2 border-t border-gray-100 pt-3 text-xs dark:border-gray-700">
+                <div v-if="loaded && !error && career" class="flex flex-col gap-2 border-t border-line pt-3 text-xs">
                   <CareerHarvestSteal :career="career" compact />
                 </div>
-                <div class="grid grid-cols-2 gap-2 border-t border-gray-100 pt-3 dark:border-gray-700">
+                <div class="grid grid-cols-2 gap-2 border-t border-line pt-3">
                   <NButton size="small" :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || !lands.some(isFertilizeCandidate)" @click="fertilizerConfirmVisible = true">
                     一键施肥
                   </NButton>
@@ -784,7 +784,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Summary：左侧是当前土地状态，右侧是生涯数据；颜色只留给图标 -->
-      <div class="farm-summary shrink-0 border-b border-gray-100 px-4 py-3 dark:border-gray-700 sm:px-5">
+      <div class="farm-summary shrink-0 border-b border-line px-4 py-3 sm:px-5">
         <div class="farm-summary__states">
           <span v-for="item in summaryItems" :key="item.key" class="farm-state" :class="{ 'is-zero': item.value === 0 }">
             <svg v-if="item.path" :class="item.icon" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -947,7 +947,7 @@ onUnmounted(() => {
       @cancel="fertilizerConfirmVisible = false"
     >
       <BaseSelect v-model="bulkFertilizerType" label="化肥类型" :options="bulkFertilizerOptions" :disabled="fertilizePending" />
-      <p class="mt-3 text-sm text-gray-500">
+      <p class="mt-3 text-sm text-ink-3">
         可施肥 {{ bulkFertilizerCount }} 株作物
       </p>
     </ConfirmModal>

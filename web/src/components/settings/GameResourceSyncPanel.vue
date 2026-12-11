@@ -408,7 +408,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="loading && !status" class="py-6 text-center text-gray-500">
+  <div v-if="loading && !status" class="py-6 text-center text-ink-3">
     <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
   </div>
   <div v-else-if="status" class="sync-workspace">

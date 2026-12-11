@@ -74,8 +74,8 @@ function toggleNavigation() {
 .page-heading__title {
   overflow: hidden;
   margin: 0;
-  color: var(--ui-ink);
-  font-size: 22px;
+  color: var(--text-1);
+  font-size: var(--text-h1);
   font-weight: var(--fw-700);
   line-height: 1.3;
   text-overflow: ellipsis;

@@ -392,11 +392,7 @@ function handleClearChannel() {
               <span class="push-channel-row__name">{{ item.label }}</span>
               <span
                 class="push-channel-row__state"
-                :class="item.enabled
-                  ? 'push-channel-row__state--on'
-                  : item.configured
-                    ? 'push-channel-row__state--off'
-                    : 'push-channel-row__state--empty'"
+                :class="item.enabled ? 'push-channel-row__state--on' : item.configured ? 'push-channel-row__state--off' : 'push-channel-row__state--empty'"
               >
                 {{ item.enabled ? '已启用' : item.configured ? '已配置 · 未启用' : '未配置' }}
               </span>

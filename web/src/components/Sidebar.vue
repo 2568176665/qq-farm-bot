@@ -351,11 +351,8 @@ async function copyToken() {
 <template>
   <aside
     id="app-sidebar"
-    class="app-sidebar fixed inset-y-0 left-0 z-50 h-full w-[248px] flex shrink-0 flex-col lg:static lg:translate-x-0"
-    :class="[
-      sidebarOpen ? 'translate-x-0' : '-translate-x-full',
-      { 'is-collapsed': isSidebarCollapsed },
-    ]"
+    class="app-sidebar fixed inset-y-0 left-0 z-50 h-full w-[var(--sidebar-w)] flex shrink-0 flex-col lg:static lg:translate-x-0"
+    :class="[ sidebarOpen ? 'translate-x-0' : '-translate-x-full', { 'is-collapsed': isSidebarCollapsed }, ]"
     aria-label="主导航"
   >
     <!-- Brand -->
@@ -403,8 +400,8 @@ async function copyToken() {
               @click="toggleUserDropdown"
             >
               <div class="flex items-center gap-3 overflow-hidden">
-                <div class="farm-avatar-ring relative h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-md" style="background: var(--ui-primary-fill); padding: 2px;">
-                  <div class="admin-avatar h-full w-full flex items-center justify-center overflow-hidden rounded-full bg-gray-200 dark:bg-gray-600">
+                <div class="farm-avatar-ring relative h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-2" style="background: var(--ui-primary-fill); padding: 2px;">
+                  <div class="admin-avatar h-full w-full flex items-center justify-center overflow-hidden rounded-full bg-surface3">
                     <img
                       v-if="userAvatar && userAvatar !== failedUserAvatar"
                       :key="userAvatar"
@@ -413,9 +410,9 @@ async function copyToken() {
                       class="h-full w-full object-cover"
                       @error="handleUserAvatarError"
                     >
-                    <span v-else class="i-carbon-user-avatar text-xl text-gray-500 dark:text-gray-300" aria-hidden="true" />
+                    <span v-else class="i-carbon-user-avatar text-xl text-ink-3" aria-hidden="true" />
                   </div>
-                  <div class="admin-star absolute z-10 h-4 w-4 flex items-center justify-center rounded-full text-[8px] shadow-sm -right-1 -top-1">
+                  <div class="admin-star absolute z-10 h-4 w-4 flex items-center justify-center rounded-full text-[8px] shadow-1 -right-1 -top-1">
                     <span>&#9733;</span>
                   </div>
                 </div>
@@ -434,7 +431,7 @@ async function copyToken() {
               </div>
               <div
                 v-show="!isSidebarCollapsed"
-                class="i-carbon-chevron-down text-gray-400 transition-transform duration-200"
+                class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
                 :class="{ 'rotate-180': showUserDropdown }"
               />
             </button>
@@ -451,10 +448,10 @@ async function copyToken() {
           class="sidebar-dropdown absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden py-1"
         >
           <div class="border-b border-gray-100/60 px-4 py-2 dark:border-gray-700/60">
-            <div class="text-sm text-gray-900 font-medium dark:text-white">
+            <div class="text-sm text-ink font-medium dark:text-white">
               {{ userStore.username }}
             </div>
-            <div class="text-xs text-gray-500 dark:text-gray-400">
+            <div class="text-xs text-ink-3">
               超级管理员
             </div>
           </div>
@@ -493,14 +490,14 @@ async function copyToken() {
               @click="toggleAccountDropdown"
             >
               <div class="flex items-center gap-3 overflow-hidden">
-                <div class="h-8 w-8 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 shadow-sm ring-2 ring-green-300/50 dark:bg-gray-600 dark:ring-green-700/50">
+                <div class="h-8 w-8 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 shadow-1 ring-2 ring-green-300/50 dark:ring-green-700/50">
                   <img
                     v-if="canShowAccountAvatar(currentAccount)"
                     :src="getAccountAvatar(currentAccount)"
                     class="h-full w-full object-cover"
                     @error="handleAccountAvatarError(currentAccount)"
                   >
-                  <div v-else class="i-carbon-user text-gray-400" />
+                  <div v-else class="i-carbon-user text-ink-3" />
                 </div>
                 <div v-show="!isSidebarCollapsed" class="min-w-0 flex flex-col items-start">
                   <span class="font-body w-full truncate text-left text-sm font-medium">
@@ -514,7 +511,7 @@ async function copyToken() {
                     >
                       {{ platform }}
                     </span>
-                    <span class="truncate text-xs text-gray-400">
+                    <span class="truncate text-xs text-ink-3">
                       {{ currentAccount?.uin || currentAccount?.id || '未选择' }}
                     </span>
                   </div>
@@ -522,7 +519,7 @@ async function copyToken() {
               </div>
               <div
                 v-show="!isSidebarCollapsed"
-                class="i-carbon-chevron-down text-gray-400 transition-transform duration-200"
+                class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
                 :class="{ 'rotate-180': showAccountDropdown }"
               />
             </button>
@@ -548,14 +545,14 @@ async function copyToken() {
                 :style="{ backgroundColor: currentAccount?.id === acc.id ? 'color-mix(in srgb, var(--theme-primary) 10%, transparent)' : undefined }"
               >
                 <button class="min-w-0 flex flex-1 items-center gap-3 px-3 py-2" @click="selectAccount(acc)">
-                  <div class="h-6 w-6 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 shadow-sm dark:bg-gray-600">
+                  <div class="h-6 w-6 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 shadow-1">
                     <img
                       v-if="canShowAccountAvatar(acc)"
                       :src="getAccountAvatar(acc)"
                       class="h-full w-full object-cover"
                       @error="handleAccountAvatarError(acc)"
                     >
-                    <div v-else class="i-carbon-user text-gray-400" />
+                    <div v-else class="i-carbon-user text-ink-3" />
                   </div>
                   <div class="min-w-0 flex flex-1 flex-col items-start">
                     <span class="w-full truncate text-left text-sm font-medium">
@@ -569,7 +566,7 @@ async function copyToken() {
                       >
                         {{ getPlatformLabel(acc.platform) }}
                       </span>
-                      <span class="text-xs text-gray-400">{{ acc.uin || acc.id }}</span>
+                      <span class="text-xs text-ink-3">{{ acc.uin || acc.id }}</span>
                     </div>
                   </div>
                   <div v-if="currentAccount?.id === acc.id" class="i-carbon-checkmark" :style="{ color: 'var(--theme-primary)' }" />
@@ -579,7 +576,7 @@ async function copyToken() {
                 </NButton>
               </div>
             </template>
-            <div v-else class="px-4 py-3 text-center text-sm text-gray-400">
+            <div v-else class="px-4 py-3 text-center text-sm text-ink-3">
               暂无账号
             </div>
           </div>
@@ -667,11 +664,11 @@ async function copyToken() {
           >
             <div class="flex items-center gap-2">
               <div class="i-carbon-password text-base" :style="{ color: 'var(--theme-primary)' }" />
-              <span v-show="!isSidebarCollapsed" class="text-xs text-gray-500 font-medium dark:text-gray-400">我的 Token</span>
+              <span v-show="!isSidebarCollapsed" class="text-xs text-ink-3 font-medium">我的 Token</span>
             </div>
             <div
               v-show="!isSidebarCollapsed"
-              class="i-carbon-chevron-down text-gray-400 transition-transform duration-200"
+              class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
               :class="{ 'rotate-180': showTokenDropdown }"
             />
           </button>
@@ -712,7 +709,7 @@ async function copyToken() {
     <!-- Footer Status -->
     <div class="sidebar-footer relative mt-auto p-4">
       <template v-if="!isSidebarCollapsed">
-        <div class="mb-2 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+        <div class="mb-2 flex items-center justify-between text-xs text-ink-3">
           <div class="flex items-center gap-1.5">
             <div
               class="h-2 w-2 rounded-full"
@@ -722,7 +719,7 @@ async function copyToken() {
           </div>
           <span>{{ uptime }}</span>
         </div>
-        <div class="mt-1 flex flex-col gap-0.5 text-xs text-gray-400 font-mono">
+        <div class="mt-1 flex flex-col gap-0.5 text-xs text-ink-3 font-mono">
           <div class="flex items-center justify-between">
             <span>{{ formattedTime }}</span>
           </div>
@@ -734,7 +731,7 @@ async function copyToken() {
                 target="_blank"
                 rel="noopener noreferrer"
                 title="开源地址"
-                class="inline-flex items-center text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
+                class="inline-flex items-center text-ink-3 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
               >
                 <div class="i-carbon-logo-github text-base" />
               </a>

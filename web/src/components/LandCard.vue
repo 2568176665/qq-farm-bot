@@ -92,7 +92,7 @@ function getLandStatusClass(land: any) {
   const level = Number(land.level) || 0
 
   if (status === 'locked')
-    return 'land-locked opacity-60 border-dashed border-gray-300 dark:border-gray-600'
+    return 'land-locked opacity-60 border-dashed border-line-strong '
 
   let baseClass = 'soil-level-0'
 
@@ -120,7 +120,7 @@ function getLandStatusClass(land: any) {
 
   // 状态叠加
   if (status === 'dead')
-    return 'land-dead border-gray-400 dark:border-gray-600 grayscale'
+    return 'land-dead border-gray-400  grayscale'
 
   if (status === 'harvestable')
     return `${baseClass} land-harvestable`
@@ -173,8 +173,8 @@ function getPlantSizeText(land: any) {
 function landTypeBadgeClass(level: number) {
   const lv = Number(level) || 0
   const map: Record<number, string> = {
-    0: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
-    1: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300',
+    0: 'bg-surface2 text-ink-2  ',
+    1: 'bg-surface2 text-ink-2  ',
     2: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
     3: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
     4: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
@@ -239,7 +239,7 @@ function interactionBadgeClass(itemId: string) {
     return 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300'
   if (itemId === '5006')
     return 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200'
-  return 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200'
+  return 'bg-surface2 text-ink-2  '
 }
 
 function mutantBadgeClass(effect: { icon?: string }) {
@@ -289,14 +289,7 @@ function markMutantIconFailed(effect: any) {
 <template>
   <div
     class="land-card relative min-h-[160px] flex flex-col items-center border-2 cartoon-card rounded-2xl p-3 transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5"
-    :class="[
-      getLandStatusClass(land),
-      {
-        'land-card--selectable': selectable,
-        'land-card--selected': selected,
-        'land-card--selection-disabled': selectable && selectionDisabled,
-      },
-    ]"
+    :class="[ getLandStatusClass(land), { 'land-card--selectable': selectable, 'land-card--selected': selected, 'land-card--selection-disabled': selectable && selectionDisabled, }, ]"
     :role="selectable ? 'button' : undefined"
     :tabindex="selectable && !selectionDisabled ? 0 : undefined"
     :aria-pressed="selectable ? selected : undefined"
@@ -326,7 +319,7 @@ function markMutantIconFailed(effect: any) {
     <!-- Plant size badge (joint planting) -->
     <div
       v-if="land.plantSize > 1"
-      class="absolute right-2 rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] text-pink-700 shadow-sm font-bold dark:bg-pink-900/30 dark:text-pink-300"
+      class="absolute right-2 rounded-full bg-pink-100 px-1.5 py-0.5 text-[10px] text-pink-700 shadow-1 font-bold dark:bg-pink-900/30 dark:text-pink-300"
       :class="selectable ? 'top-8' : 'top-2'"
     >
       合种 {{ getPlantSizeText(land) }}
@@ -357,7 +350,7 @@ function markMutantIconFailed(effect: any) {
       <span v-if="land.matureInSec > 0" class="text-orange-600 font-bold dark:text-orange-400">
         <span class="i-carbon-time inline-block align-[-1px]" /> {{ formatTime(land.matureInSec) }}
       </span>
-      <span v-else class="text-gray-500">
+      <span v-else class="text-ink-3">
         {{ land.phaseName || (land.status === 'locked' ? '未解锁' : '未开垦') }}
       </span>
     </div>
@@ -377,7 +370,7 @@ function markMutantIconFailed(effect: any) {
       <span class="rounded-full px-1.5 py-0.5 font-display" :class="landTypeBadgeClass(land.level)">
         {{ getLandTypeName(land.level) }}
       </span>
-      <span class="text-gray-400">
+      <span class="text-ink-3">
         季 {{ land.totalSeason > 0 ? (`${land.currentSeason}/${land.totalSeason}`) : '-/-' }}
       </span>
       <button v-if="showDetails" type="button" class="land-details-link" :aria-label="`查看第 ${land.id} 块土地详情`" @click.stop="emit('details', land)" @keydown.stop>
@@ -455,7 +448,7 @@ function markMutantIconFailed(effect: any) {
       </span>
       <span
         v-if="land.status === 'harvested'"
-        class="inline-flex items-center gap-0.5 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-700 font-bold dark:bg-gray-700 dark:text-gray-200"
+        class="inline-flex items-center gap-0.5 rounded-full bg-surface2 px-1.5 py-0.5 text-[10px] text-ink-2 font-bold"
       >
         <span class="i-carbon-wheat" /> 成熟不可偷
       </span>

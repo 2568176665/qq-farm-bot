@@ -436,7 +436,7 @@ function formatLogTime(timeStr: string) {
     </div>
 
     <div v-if="activeFilterChips.length" class="run-log-chips">
-      <span class="text-gray-400">筛选中</span>
+      <span class="text-ink-3">筛选中</span>
       <button v-for="chip in activeFilterChips" :key="chip.key" class="run-log-chip" :title="`移除筛选：${chip.label}`" @click="removeFilter(chip.key)">
         {{ chip.label }} <span class="opacity-60">×</span>
       </button>
@@ -445,7 +445,7 @@ function formatLogTime(timeStr: string) {
 
     <div class="run-log-list" :class="listClass">
       <div ref="logContainer" class="run-log-scroll" @scroll="onLogScroll">
-        <div v-if="!allLogs.length" class="py-8 text-center text-gray-400">暂无日志</div>
+        <div v-if="!allLogs.length" class="py-8 text-center text-ink-3">暂无日志</div>
         <template v-for="(group, index) in logGroups" :key="group.uid">
           <div v-if="showDateDivider(index)" class="run-log-date">{{ dateLabel(group.dateKey) }}</div>
           <div class="log-row" :class="[`log-row--${group.level}`, { 'log-row--ranch': isRanchLog(group.log) }]">

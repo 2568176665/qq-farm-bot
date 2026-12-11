@@ -150,7 +150,7 @@ watch(currentAccountId, () => {
         <span class="i-carbon-box" /> 牧场背包
       </h2>
       <div class="flex items-center gap-2">
-        <span v-if="items.length" class="text-sm text-gray-500">共 {{ items.length }} 种物品</span>
+        <span v-if="items.length" class="text-sm text-ink-3">共 {{ items.length }} 种物品</span>
         <NButton circle quaternary size="small" title="刷新背包" aria-label="刷新背包" :loading="loading" @click="refresh">
           <template #icon>
             <span class="i-carbon-renew" />
@@ -196,7 +196,7 @@ watch(currentAccountId, () => {
         </div>
 
         <div v-if="batchLockMode" class="flex flex-wrap items-center gap-2 pb-3" role="group" aria-label="批量锁定操作">
-          <span class="text-sm text-gray-500">已选 {{ selectedItems.length }} 格</span>
+          <span class="text-sm text-ink-3">已选 {{ selectedItems.length }} 格</span>
           <NButton attr-type="button" size="small" secondary :disabled="disabled || !selectedItems.some(item => !item.locked)" @click="submitBatchLock(true)">
             批量上锁
           </NButton>

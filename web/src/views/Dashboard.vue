@@ -474,7 +474,7 @@ useIntervalFn(updateCountdowns, 1000)
       <!-- Logs (Left Column) -->
       <div class="flex flex-1 flex-col gap-6 md:w-3/4">
         <!-- Logs -->
-        <div class="flex flex-1 flex-col farm-card rounded-2xl bg-white p-5 shadow-md md:overflow-hidden dark:bg-gray-800">
+        <div class="flex flex-1 flex-col farm-card rounded-2xl bg-surface1 p-5 shadow-2 md:overflow-hidden">
           <RunLogPanel default-module="farm" :max-logs="200" list-class="max-h-[50vh] min-h-0 flex-1" />
         </div>
       </div>
@@ -482,13 +482,13 @@ useIntervalFn(updateCountdowns, 1000)
       <!-- Right Column Stack -->
       <div class="min-w-0 flex flex-col gap-6 md:w-1/4 md:self-start">
         <!-- Next Checks -->
-        <div class="flex flex-col farm-card rounded-2xl bg-white p-6 shadow-md dark:bg-gray-800">
+        <div class="flex flex-col farm-card rounded-2xl bg-surface1 p-6 shadow-2">
           <h3 class="mb-4 flex items-center gap-2 text-lg font-display font-medium">
             <span class="i-carbon-time" /> <span>下次巡查倒计时</span>
           </h3>
           <div class="flex flex-col justify-center gap-4">
             <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+              <div class="flex items-center gap-2 text-ink-2">
                 <span class="i-carbon-sprout text-lg text-green-500" />
                 <span>农场</span>
               </div>
@@ -497,7 +497,7 @@ useIntervalFn(updateCountdowns, 1000)
               </div>
             </div>
             <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+              <div class="flex items-center gap-2 text-ink-2">
                 <span class="i-carbon-collaborate text-lg text-blue-500" />
                 <span>好友任务</span>
               </div>
@@ -509,7 +509,7 @@ useIntervalFn(updateCountdowns, 1000)
         </div>
 
         <!-- Operations Grid -->
-        <div class="farm-card rounded-2xl bg-white p-5 shadow-md dark:bg-gray-800">
+        <div class="farm-card rounded-2xl bg-surface1 p-5 shadow-2">
           <h3 class="mb-3 flex items-center gap-2 text-lg font-display font-medium">
             <span class="i-carbon-chart-column" /> <span>今日统计</span>
           </h3>
@@ -524,11 +524,11 @@ useIntervalFn(updateCountdowns, 1000)
             <div
               v-for="(val, key) in filteredOperations"
               :key="key"
-              class="flex items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30"
+              class="flex items-center justify-between rounded-xl bg-surface2 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30"
             >
               <div class="flex items-center gap-2">
                 <span class="select-none text-base 2xl:text-lg" :class="getOpIcon(key)" />
-                <div class="text-xs text-gray-500 2xl:text-sm">
+                <div class="text-xs text-ink-3 2xl:text-sm">
                   {{ getOpName(key) }}
                 </div>
               </div>

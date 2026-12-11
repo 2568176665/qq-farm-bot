@@ -5,7 +5,7 @@ import RunLogPanel from '@/components/RunLogPanel.vue'
 <template>
   <!-- 牧场面板的日志卡片：复用统一日志视图，默认筛选牧场模块 -->
   <div class="dash-logs flex flex-1 flex-col gap-6 md:w-3/4">
-    <div class="dash-logs__card flex flex-1 flex-col farm-card rounded-2xl bg-white p-5 shadow-md md:overflow-hidden dark:bg-gray-800">
+    <div class="dash-logs__card flex flex-1 flex-col farm-card rounded-2xl bg-surface1 p-5 shadow-2 md:overflow-hidden">
       <RunLogPanel
         default-module="ranch"
         :level-in-signature="true"

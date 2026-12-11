@@ -424,11 +424,7 @@ defineExpose({
         v-for="item in releases"
         :key="item.releaseId"
         class="release-item"
-        :class="{
-          'release-item--active': item.isActive,
-          'release-item--selected': selectedSet.has(item.releaseId),
-          'release-item--outdated': !item.isActive && item.compat.outdated,
-        }"
+        :class="{ 'release-item--active': item.isActive, 'release-item--selected': selectedSet.has(item.releaseId), 'release-item--outdated': !item.isActive && item.compat.outdated, }"
         role="listitem"
       >
         <div class="release-item__check">

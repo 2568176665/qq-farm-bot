@@ -125,10 +125,10 @@ onMounted(load)
         <span class="i-carbon-email text-xl" />
       </div>
       <div>
-        <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+        <h4 class="text-base text-ink font-bold">
           邮件服务（SMTP）
         </h4>
-        <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+        <p class="mt-0.5 text-xs text-ink-3">
           全局发件配置，所有「邮箱」推送渠道都使用这里的发件邮箱。
         </p>
       </div>
@@ -139,14 +139,14 @@ onMounted(load)
         v-for="preset in PRESETS"
         :key="preset.host"
         type="button"
-        class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:border-emerald-400 hover:text-emerald-600 dark:border-gray-700 dark:text-gray-300"
+        class="rounded-md border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-emerald-400 hover:text-emerald-600"
         @click="applyPreset(preset)"
       >
         {{ preset.label }}
       </button>
     </div>
 
-    <div v-if="loading" class="py-4 text-center text-sm text-gray-500">
+    <div v-if="loading" class="py-4 text-center text-sm text-ink-3">
       加载中…
     </div>
     <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -165,7 +165,7 @@ onMounted(load)
       </div>
     </div>
 
-    <p class="mt-2 text-xs text-gray-500 leading-relaxed dark:text-gray-400">
+    <p class="mt-2 text-xs text-ink-3 leading-relaxed">
       QQ / 163 邮箱需要在网页端开启 SMTP 服务并生成“授权码”；587 端口请关闭 SSL。
     </p>
 
@@ -176,7 +176,7 @@ onMounted(load)
       {{ error }}
     </div>
 
-    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3 dark:border-gray-700">
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
       <div class="flex items-center gap-2">
         <BaseInput v-model="testTo" placeholder="测试收件邮箱" type="text" />
         <BaseButton variant="secondary" size="sm" :loading="testing" @click="sendTest">

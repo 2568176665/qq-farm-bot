@@ -145,7 +145,7 @@ function target(animal: any) {
               <img :src="item.image" alt="">{{ item.label }}<b>{{ item.value }}</b>
             </span>
           </div>
-          <p v-if="busyHint || (animals.length && feedHint)" class="w-full text-xs text-gray-500 dark:text-gray-400" role="status">
+          <p v-if="busyHint || (animals.length && feedHint)" class="w-full text-xs text-ink-3" role="status">
             {{ busyHint || feedHint }}
           </p>
         </div>

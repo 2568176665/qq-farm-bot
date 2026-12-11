@@ -1747,7 +1747,7 @@ onBeforeUnmount(() => {
         <!-- 账号管理 -->
         <div v-if="activeTab === 'account'" class="space-y-4">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
+            <h3 class="text-lg text-ink font-bold">
               账号管理
             </h3>
             <div class="flex flex-wrap gap-2">
@@ -1773,14 +1773,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="accountsLoading && accounts.length === 0" class="py-8 text-center text-gray-500">
+          <div v-if="accountsLoading && accounts.length === 0" class="py-8 text-center text-ink-3">
             <span class="i-carbon-circle-dash mb-2 inline-block animate-spin text-2xl" />
             <div>加载中...</div>
           </div>
 
-          <div v-else-if="accounts.length === 0" class="farm-card rounded-2xl bg-white py-12 text-center shadow-md dark:bg-gray-800">
-            <div class="i-carbon-user-avatar mb-4 inline-block text-4xl text-gray-400" />
-            <p class="mb-4 text-gray-500">
+          <div v-else-if="accounts.length === 0" class="farm-card rounded-2xl bg-surface1 py-12 text-center shadow-2">
+            <div class="i-carbon-user-avatar mb-4 inline-block text-4xl text-ink-3" />
+            <p class="mb-4 text-ink-3">
               暂无账号
             </p>
             <BaseButton
@@ -1796,10 +1796,8 @@ onBeforeUnmount(() => {
             <div
               v-for="acc in accounts"
               :key="acc.id"
-              class="cursor-pointer border cartoon-card rounded-2xl bg-white p-3 shadow-md transition-all duration-200 dark:bg-gray-800 sm:p-4"
-              :class="String(currentAccountId) === String(acc.id)
-                ? 'ring-2'
-                : 'border-transparent'"
+              class="cursor-pointer border cartoon-card rounded-2xl bg-surface1 p-3 shadow-2 transition-all duration-200 sm:p-4"
+              :class="String(currentAccountId) === String(acc.id) ? 'ring-2' : 'border-transparent'"
               :style="String(currentAccountId) === String(acc.id)
                 ? { borderColor: 'var(--theme-primary)', backgroundColor: 'rgba(var(--theme-primary-rgb, 59, 130, 246), 0.1)' }
                 : {}"
@@ -1807,14 +1805,14 @@ onBeforeUnmount(() => {
             >
               <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                 <div class="min-w-0 flex flex-1 items-center gap-3">
-                  <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-100 sm:h-12 sm:w-12 dark:bg-gray-700">
+                  <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface2 sm:h-12 sm:w-12">
                     <img
                       v-if="canShowAccountAvatar(acc)"
                       :src="getAccountAvatar(acc)"
                       class="h-full w-full object-cover"
                       @error="handleAccountAvatarError(acc)"
                     >
-                    <span v-else class="i-carbon-user text-xl text-gray-400 sm:text-2xl" />
+                    <span v-else class="i-carbon-user text-xl text-ink-3 sm:text-2xl" />
                   </div>
                   <div class="min-w-0 flex-1">
                     <h4 class="truncate text-base font-bold sm:text-lg">
@@ -1828,21 +1826,21 @@ onBeforeUnmount(() => {
                       >
                         {{ getPlatformLabel(acc.platform) }}
                       </span>
-                      <span class="truncate text-xs text-gray-500 sm:text-sm">
+                      <span class="truncate text-xs text-ink-3 sm:text-sm">
                         {{ acc.uin || '未绑定' }}
                       </span>
                     </div>
                   </div>
                 </div>
                 <div class="flex items-center justify-end gap-2 sm:flex-col sm:items-end">
-                  <span class="flex items-center gap-1 text-xs text-gray-500 sm:hidden">
+                  <span class="flex items-center gap-1 text-xs text-ink-3 sm:hidden">
                     <div class="h-2 w-2 rounded-full" :class="getAccountRuntimeStatus(acc).dotClass" />
                     {{ getAccountRuntimeStatus(acc).text }}
                   </span>
                   <BaseButton
                     variant="secondary"
                     size="sm"
-                    class="border rounded-full shadow-sm transition-all duration-500 ease-in-out sm:w-20 active:scale-95"
+                    class="border rounded-full shadow-1 transition-all duration-500 ease-in-out sm:w-20 active:scale-95"
                     :class="isAccountActive(acc) ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100 focus:ring-red-500 active:border-red-300 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30 dark:focus:ring-red-500 dark:active:border-red-700' : 'border-green-200 bg-green-50 text-green-600 hover:bg-green-100 focus:ring-green-500 active:border-green-300 dark:border-green-800 dark:bg-green-900/20 dark:text-green-400 dark:hover:bg-green-900/30 dark:focus:ring-green-500 dark:active:border-green-700'"
                     @click="toggleAccount(acc)"
                   >
@@ -1852,8 +1850,8 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <div class="mt-3 flex items-center justify-between border-t border-gray-100 pt-3 sm:mt-4 dark:border-gray-700 sm:pt-4">
-                <div class="hidden items-center gap-2 text-sm text-gray-500 sm:flex">
+              <div class="mt-3 flex items-center justify-between border-t border-line pt-3 sm:mt-4 sm:pt-4">
+                <div class="hidden items-center gap-2 text-sm text-ink-3 sm:flex">
                   <span class="flex items-center gap-1">
                     <div class="h-2 w-2 rounded-full" :class="getAccountRuntimeStatus(acc).dotClass" />
                     {{ getAccountRuntimeStatus(acc).text }}
@@ -1925,22 +1923,22 @@ onBeforeUnmount(() => {
         <!-- 策略设置 -->
         <div v-else-if="activeTab === 'strategy' && !inRanch" class="space-y-4">
           <div class="flex items-center justify-between">
-            <h3 class="flex items-center gap-2 text-lg text-gray-900 font-bold dark:text-gray-100">
+            <h3 class="flex items-center gap-2 text-lg text-ink font-bold">
               <div class="i-fas-cog text-lg" />
               策略设置
-              <span v-if="currentAccountName" class="ml-2 text-sm text-gray-500 font-normal dark:text-gray-400">
+              <span v-if="currentAccountName" class="ml-2 text-sm text-ink-3 font-normal">
                 ({{ currentAccountName }})
               </span>
             </h3>
           </div>
 
-          <div v-if="settingsLoading" class="py-4 text-center text-gray-500">
+          <div v-if="settingsLoading" class="py-4 text-center text-ink-3">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
             <p>加载中...</p>
           </div>
 
-          <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-gray-500">
-            <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
+          <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-ink-3">
+            <div class="i-carbon-settings mx-auto mb-2 text-3xl text-ink-3" />
             <p>{{ currentAccountId ? '账号设置加载失败，请切换账号或刷新页面重试' : '请先选择账号' }}</p>
           </div>
 
@@ -1965,14 +1963,14 @@ onBeforeUnmount(() => {
                 @change="handlePreferredSeedChange"
               />
               <div v-else class="flex flex-col gap-1.5">
-                <label class="text-sm text-gray-700 font-medium dark:text-gray-300">
+                <label class="text-sm text-ink-2 font-medium">
                   {{ localStrategySettings.plantingStrategy === 'bag_priority' ? '第二优先策略预览' : '策略选种预览' }}
                 </label>
                 <div
-                  class="w-full flex items-center justify-between border border-gray-200 rounded-lg bg-gray-50 px-3 py-2 text-gray-500 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-400"
+                  class="w-full flex items-center justify-between border border-line rounded-lg bg-surface2 px-3 py-2 text-ink-3 dark:bg-gray-800/50"
                 >
                   <span class="truncate">{{ strategyPreviewLabel ?? '加载中...' }}</span>
-                  <span class="shrink-0 text-lg text-gray-400">▼</span>
+                  <span class="shrink-0 text-lg text-ink-3">▼</span>
                 </div>
               </div>
             </div>
@@ -1984,12 +1982,12 @@ onBeforeUnmount(() => {
                 :options="BAG_FALLBACK_STRATEGY_OPTIONS"
                 @change="handleBagFallbackStrategyChange"
               />
-              <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-800/40">
+              <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-800/40">
                 <BaseSwitch
                   v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
                   label="为高优先级多格种子预留土地"
                 />
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p class="mt-1 text-xs text-ink-3">
                   开启后可能暂时留空部分土地，直到明确排在前面的多格种子凑齐连续布局。默认关闭。
                 </p>
               </div>
@@ -2101,7 +2099,7 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div class="flex flex-wrap items-center gap-4 border-t pt-3 dark:border-gray-700">
+            <div class="flex flex-wrap items-center gap-4 border-t pt-3">
               <BaseSwitch
                 v-model="localStrategySettings.friendQuietHours.enabled"
                 label="启用静默时段"
@@ -2116,7 +2114,7 @@ onBeforeUnmount(() => {
                   :disabled="!localStrategySettings.friendQuietHours.enabled"
                   size="small"
                 />
-                <span class="text-xs text-gray-500">-</span>
+                <span class="text-xs text-ink-3">-</span>
                 <NTimePicker
                   v-model:formatted-value="localStrategySettings.friendQuietHours.end"
                   class="w-28"
@@ -2134,8 +2132,8 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <div class="border-t pt-3 space-y-3 dark:border-gray-700">
-              <h4 class="text-sm text-gray-700 font-medium dark:text-gray-300">
+            <div class="border-t pt-3 space-y-3">
+              <h4 class="text-sm text-ink-2 font-medium">
                 种植与偷菜延迟设置
               </h4>
               <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -2160,7 +2158,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
+            <div class="flex justify-end gap-2 border-t pt-3">
               <BaseButton
                 variant="primary"
                 size="sm"
@@ -2176,21 +2174,21 @@ onBeforeUnmount(() => {
         <!-- 自动控制 -->
         <div v-else-if="activeTab === 'automation'" class="space-y-4">
           <div class="flex items-center justify-between">
-            <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
+            <h3 class="text-lg text-ink font-bold">
               自动控制
-              <span v-if="currentAccountName" class="ml-2 text-sm text-gray-500 font-normal dark:text-gray-400">
+              <span v-if="currentAccountName" class="ml-2 text-sm text-ink-3 font-normal">
                 ({{ currentAccountName }})
               </span>
             </h3>
           </div>
 
-          <div v-if="settingsLoading" class="py-4 text-center text-gray-500">
+          <div v-if="settingsLoading" class="py-4 text-center text-ink-3">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
             <p>加载中...</p>
           </div>
 
-          <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-gray-500">
-            <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
+          <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-ink-3">
+            <div class="i-carbon-settings mx-auto mb-2 text-3xl text-ink-3" />
             <p>{{ currentAccountId ? '账号设置加载失败，请切换账号或刷新页面重试' : '请先选择账号' }}</p>
           </div>
 
@@ -2211,7 +2209,7 @@ onBeforeUnmount(() => {
         <div v-else-if="activeTab === 'system'" class="space-y-4">
           <GameResourceSyncPanel />
           <GiftCodeRedeemPanel />
-          <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
+          <h3 class="text-lg text-ink font-bold">
             系统设置
           </h3>
 
@@ -2223,21 +2221,21 @@ onBeforeUnmount(() => {
                     <span class="i-carbon-settings-adjust text-xl" />
                   </div>
                   <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                    <h4 class="text-base text-ink font-bold">
                       运行环境
                     </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    <p class="mt-0.5 text-xs text-ink-3">
                       服务器连接、时区与客户端设备参数
                     </p>
                   </div>
                 </div>
 
-                <div v-if="systemConfigLoading" class="py-8 text-center text-gray-500">
+                <div v-if="systemConfigLoading" class="py-8 text-center text-ink-3">
                   <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
                 </div>
                 <div v-else class="space-y-3">
-                  <div v-if="devicePresets.length" class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-                    <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">设备预设</label>
+                  <div v-if="devicePresets.length" class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                    <label class="mb-2 block text-sm text-ink-2 font-medium">设备预设</label>
                     <div class="flex flex-wrap gap-2">
                       <NButton
                         v-for="preset in devicePresets"
@@ -2266,15 +2264,15 @@ onBeforeUnmount(() => {
                         label="系统时区"
                         :options="timeZoneOptions"
                       />
-                      <p class="mt-1 text-xs text-gray-500 leading-relaxed dark:text-gray-400">
+                      <p class="mt-1 text-xs text-ink-3 leading-relaxed">
                         礼包、任务、安静时段和日志均以此时区为准。
                       </p>
                     </div>
                   </div>
 
                   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-                      <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">平台</label>
+                    <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                      <label class="mb-2 block text-sm text-ink-2 font-medium">平台</label>
                       <div class="flex flex-wrap gap-2">
                         <NButton
                           v-for="option in platformOptions"
@@ -2288,8 +2286,8 @@ onBeforeUnmount(() => {
                         </NButton>
                       </div>
                     </div>
-                    <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
-                      <label class="mb-2 block text-sm text-gray-700 font-medium dark:text-gray-300">系统</label>
+                    <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                      <label class="mb-2 block text-sm text-ink-2 font-medium">系统</label>
                       <div class="flex flex-wrap gap-2">
                         <NButton
                           v-for="option in osOptions"
@@ -2350,7 +2348,7 @@ onBeforeUnmount(() => {
                     />
                   </div>
 
-                  <div class="flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
+                  <div class="flex justify-end gap-2 border-t pt-3">
                     <BaseButton variant="secondary" size="sm" :loading="systemConfigSaving" @click="handleResetSystemConfig">
                       重置
                     </BaseButton>
@@ -2367,27 +2365,27 @@ onBeforeUnmount(() => {
                     <span class="i-carbon-login text-xl" />
                   </div>
                   <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                    <h4 class="text-base text-ink font-bold">
                       登录设置
                     </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    <p class="mt-0.5 text-xs text-ink-3">
                       控制添加账号时可用的扫码登录方式
                     </p>
                   </div>
                 </div>
 
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
+                  <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
                     <BaseSwitch v-model="localLoginSettings.wechatQrLogin" label="微信扫码登录" />
                   </div>
-                  <div class="border border-gray-200 rounded-lg bg-gray-50/70 p-3 dark:border-gray-700 dark:bg-gray-900/30">
+                  <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
                     <BaseSwitch v-model="localLoginSettings.qqQrLogin" label="QQ扫码登录" />
                   </div>
                 </div>
 
                 <div
                   v-if="localLoginSettings.qqQrLogin"
-                  class="grid grid-cols-1 mt-4 gap-3 border border-gray-200 rounded-lg bg-gray-50/70 p-4 sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900/30"
+                  class="grid grid-cols-1 mt-4 gap-3 border border-line rounded-lg bg-gray-50/70 p-4 sm:grid-cols-2 dark:bg-gray-900/30"
                 >
                   <BaseInput
                     v-model="localLoginSettings.napCatEndpoint"
@@ -2403,7 +2401,7 @@ onBeforeUnmount(() => {
                   />
                 </div>
 
-                <div class="mt-3 flex justify-end border-t pt-3 dark:border-gray-700">
+                <div class="mt-3 flex justify-end border-t pt-3">
                   <BaseButton
                     variant="primary"
                     size="sm"
@@ -2423,10 +2421,10 @@ onBeforeUnmount(() => {
                     <span class="i-carbon-notification text-xl" />
                   </div>
                   <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                    <h4 class="text-base text-ink font-bold">
                       通知设置
                     </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    <p class="mt-0.5 text-xs text-ink-3">
                       商人提醒需在对应账号的「自动控制」中开启。
                     </p>
                   </div>
@@ -2482,7 +2480,7 @@ onBeforeUnmount(() => {
                   />
                 </div>
 
-                <div class="mt-3 flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
+                <div class="mt-3 flex justify-end gap-2 border-t pt-3">
                   <BaseButton
                     variant="secondary"
                     size="sm"
@@ -2510,10 +2508,10 @@ onBeforeUnmount(() => {
                     <span class="i-carbon-password text-xl" />
                   </div>
                   <div>
-                    <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                    <h4 class="text-base text-ink font-bold">
                       修改管理员密码
                     </h4>
-                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                    <p class="mt-0.5 text-xs text-ink-3">
                       更新后台管理登录凭据
                     </p>
                   </div>
@@ -2540,7 +2538,7 @@ onBeforeUnmount(() => {
                   />
                 </div>
 
-                <div class="mt-3 flex items-center justify-end border-t pt-3 dark:border-gray-700">
+                <div class="mt-3 flex items-center justify-end border-t pt-3">
                   <BaseButton
                     variant="primary"
                     size="sm"
@@ -2559,16 +2557,16 @@ onBeforeUnmount(() => {
                   <span class="i-carbon-renew text-xl" />
                 </div>
                 <div>
-                  <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                  <h4 class="text-base text-ink font-bold">
                     版本更新
                   </h4>
-                  <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  <p class="mt-0.5 text-xs text-ink-3">
                     检查分支更新、拉取代码与回滚历史版本
                   </p>
                 </div>
               </div>
 
-              <div v-if="updateLoading && !updateStatus" class="py-6 text-center text-gray-500">
+              <div v-if="updateLoading && !updateStatus" class="py-6 text-center text-ink-3">
                 <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
               </div>
               <div v-else-if="updateStatus" class="update-workspace">

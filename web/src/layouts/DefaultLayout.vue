@@ -68,10 +68,7 @@ useResizeObserver(scrollEl, measureScrollbar)
         <div
           ref="scrollEl"
           class="page-scroll custom-scrollbar flex flex-1 flex-col"
-          :class="[
-            route.meta.fullBleed ? 'overflow-hidden p-0' : 'overflow-y-auto',
-            { 'page-scroll--fill': activityDetail },
-          ]"
+          :class="[ route.meta.fullBleed ? 'overflow-hidden p-0' : 'overflow-y-auto', { 'page-scroll--fill': activityDetail }, ]"
           @scroll.passive="onPageScroll"
         >
           <RouterView v-slot="{ Component, route: currentRoute }">
@@ -115,7 +112,7 @@ useResizeObserver(scrollEl, measureScrollbar)
 
 /* 页头和内容共用左右留白，顶栏透出页面原有的渐变背景。 */
 .app-content {
-  --page-pad: clamp(16px, 2.4vw, 34px);
+  --page-pad: clamp(var(--shell-gutter), 2.4vw, 34px);
   --sticky-top: 0px;
 }
 
@@ -130,7 +127,7 @@ useResizeObserver(scrollEl, measureScrollbar)
 
 .page-header-content {
   width: 100%;
-  max-width: 1580px;
+  max-width: var(--content-max);
   margin-inline: auto;
 }
 
@@ -153,7 +150,7 @@ useResizeObserver(scrollEl, measureScrollbar)
 .page-scroll > :deep(*) {
   flex: 0 0 auto;
   width: 100%;
-  max-width: 1580px;
+  max-width: var(--content-max);
   margin-block-start: 16px;
   margin-inline: auto;
 }

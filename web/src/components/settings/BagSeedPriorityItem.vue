@@ -66,7 +66,7 @@ function handleLandTypesChange(value: (string | number)[]) {
 
 <template>
   <div
-    class="flex flex-col gap-2 border cartoon-card border-amber-200 rounded-xl bg-white px-3 py-2.5 dark:border-amber-700/50 dark:bg-gray-800"
+    class="flex flex-col gap-2 border cartoon-card border-amber-200 rounded-xl bg-surface1 px-3 py-2.5 dark:border-amber-700/50"
     :class="{ 'opacity-60 ring-2 ring-amber-400': dragging }"
     draggable="true"
     @dragstart="emit('dragStart', $event)"
@@ -78,7 +78,7 @@ function handleLandTypesChange(value: (string | number)[]) {
       <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-amber-100 text-xs text-amber-700 font-bold dark:bg-amber-900/50 dark:text-amber-300">
         {{ index + 1 }}
       </div>
-      <div class="h-9 w-9 flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-amber-50 dark:bg-gray-700">
+      <div class="h-9 w-9 flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-amber-50">
         <img
           v-if="seed.image && !imageFailed"
           :src="seed.image"
@@ -91,14 +91,14 @@ function handleLandTypesChange(value: (string | number)[]) {
       </div>
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5">
-          <div class="truncate text-sm text-gray-800 font-semibold dark:text-gray-200">
+          <div class="truncate text-sm text-ink font-semibold">
             {{ seed.name }}
           </div>
           <span class="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700 font-semibold dark:bg-amber-900/50 dark:text-amber-300">
             {{ seed.plantSize }}x{{ seed.plantSize }}
           </span>
         </div>
-        <div class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+        <div class="mt-0.5 text-xs text-ink-3">
           库存 {{ seed.count }} · {{ seed.requiredLevel }} 级 · ID {{ seed.seedId }}
         </div>
       </div>
@@ -132,7 +132,7 @@ function handleLandTypesChange(value: (string | number)[]) {
       <button
         type="button"
         class="w-full flex items-center justify-between gap-2 rounded text-left text-xs"
-        :class="restricted ? 'text-amber-700 font-medium dark:text-amber-300' : 'text-gray-500 dark:text-gray-400'"
+        :class="restricted ? 'text-amber-700 font-medium dark:text-amber-300' : 'text-ink-3 '"
         @click="editing = !editing"
       >
         <span class="truncate">土地：{{ restrictionLabel }}</span>
@@ -154,7 +154,7 @@ function handleLandTypesChange(value: (string | number)[]) {
             </NCheckbox>
           </div>
         </NCheckboxGroup>
-        <p class="mt-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+        <p class="mt-1.5 text-[11px] text-ink-3">
           不勾或勾满即为不限制。
         </p>
       </div>

@@ -157,11 +157,7 @@ function formatGiftProgress(gift: any) {
           <div class="mb-2 flex items-center gap-2">
             <div
               class="h-7 w-7 flex flex-shrink-0 items-center justify-center rounded-lg text-base 2xl:h-8 2xl:w-8 2xl:text-lg"
-              :class="gift.result === 'error' || gift.result === 'partial'
-                ? 'bg-red-100 dark:bg-red-900/30'
-                : gift.key === 'daily_share' && gift.mode === 'check_only'
-                  ? 'bg-blue-100 dark:bg-blue-900/30'
-                  : (gift.doneToday ? 'bg-green-100 dark:bg-green-900/30' : (gift.enabled ? 'bg-blue-100 dark:bg-blue-900/30' : 'bg-gray-100 dark:bg-gray-700'))"
+              :class="gift.result === 'error' || gift.result === 'partial' ? 'bg-red-100 dark:bg-red-900/30' : gift.key === 'daily_share' && gift.mode === 'check_only' ? 'bg-blue-100 dark:bg-blue-900/30' : (gift.doneToday ? 'bg-green-100 dark:bg-green-900/30' : (gift.enabled ? 'bg-blue-100 dark:bg-blue-900/30' : 'bg-surface2 '))"
             >
               <span :class="getGiftIcon(gift.key)" />
             </div>
@@ -173,11 +169,7 @@ function formatGiftProgress(gift: any) {
           <div class="flex flex-col items-start gap-1">
             <span
               class="text-xs 2xl:text-sm"
-              :class="gift.result === 'error' || gift.result === 'partial'
-                ? 'text-red-500'
-                : gift.key === 'daily_share' && gift.mode === 'check_only'
-                  ? 'text-blue-500'
-                  : (gift.doneToday ? 'text-green-500' : (gift.enabled ? 'text-blue-500' : 'text-gray-400'))"
+              :class="gift.result === 'error' || gift.result === 'partial' ? 'text-red-500' : gift.key === 'daily_share' && gift.mode === 'check_only' ? 'text-blue-500' : (gift.doneToday ? 'text-green-500' : (gift.enabled ? 'text-blue-500' : 'text-ink-3'))"
             >
               {{ getGiftStatusText(gift) }}
             </span>
@@ -188,7 +180,7 @@ function formatGiftProgress(gift: any) {
               </span>
               <span
                 v-if="formatGiftSubText(gift)"
-                class="mt-0.5 text-[10px] text-gray-400 2xl:text-xs"
+                class="mt-0.5 text-[10px] text-ink-3 2xl:text-xs"
               >
                 {{ formatGiftSubText(gift) }}
               </span>

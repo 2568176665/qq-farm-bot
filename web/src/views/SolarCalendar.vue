@@ -165,7 +165,7 @@ onUnmounted(() => sequence++)
 <template>
   <div class="solar">
     <header class="page-toolbar">
-      <span class="text-sm text-gray-500">按当前账号读取节令进度</span>
+      <span class="text-sm text-ink-3">按当前账号读取节令进度</span>
       <NButton :loading="busy" :disabled="!currentAccountId || !connected" @click="request()">
         <template #icon>
           <span class="i-carbon-renew" />

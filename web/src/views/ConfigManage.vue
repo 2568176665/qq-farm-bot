@@ -370,9 +370,9 @@ function itemDescription(item: any): string {
 
 <template>
   <div class="space-y-5">
-    <div class="border farm-card border-gray-200 rounded-2xl bg-white shadow-md dark:border-gray-700 dark:bg-gray-800">
+    <div class="border farm-card border-line rounded-2xl bg-surface1 shadow-2">
       <!-- 搜索 + 筛选 -->
-      <div class="catalog-toolbar flex flex-wrap items-center gap-2 border-b border-gray-100 p-4 dark:border-gray-700">
+      <div class="catalog-toolbar flex flex-wrap items-center gap-2 border-b border-line p-4">
         <NInput
           v-model:value="searchKeyword"
           class="catalog-search"
@@ -432,7 +432,7 @@ function itemDescription(item: any): string {
           :options="itemSortOptions"
           class="w-40"
         />
-        <span class="shrink-0 text-xs text-gray-400">
+        <span class="shrink-0 text-xs text-ink-3">
           {{ activeTab === 'seeds' ? filteredSeeds.length : activeTab === 'fruits' ? filteredFruits.length : filteredItems.length }} 条
         </span>
       </div>
@@ -444,13 +444,13 @@ function itemDescription(item: any): string {
 
       <!-- ============ 种子列表 ============ -->
       <div v-else-if="activeTab === 'seeds'" class="p-4">
-        <div v-if="filteredSeeds.length === 0" class="py-16 text-center text-gray-400">
+        <div v-if="filteredSeeds.length === 0" class="py-16 text-center text-ink-3">
           {{ searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
         </div>
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
-              <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
+              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase dark:bg-gray-700/50">
                 <tr>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     种子
@@ -476,16 +476,16 @@ function itemDescription(item: any): string {
                   <th class="px-4 py-3 font-medium">
                     价格
                   </th>
-                  <th class="sticky right-0 z-10 bg-gray-50 px-4 py-3 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] font-medium dark:bg-gray-800">
+                  <th class="sticky right-0 z-10 bg-surface2 px-4 py-3 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] font-medium">
                     操作
                   </th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody class="divide-y divide-gray-100">
                 <tr v-for="item in paginatedSeeds" :key="item.seedId" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
-                      <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+                      <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                         <img
                           v-if="item.image && !imageErrors[item.seedId]"
                           v-lazy-src="item.image"
@@ -494,40 +494,38 @@ function itemDescription(item: any): string {
                           decoding="async"
                           @error="imageErrors[item.seedId] = true"
                         >
-                        <div v-else class="i-carbon-sprout text-xl text-gray-400" />
+                        <div v-else class="i-carbon-sprout text-xl text-ink-3" />
                       </div>
-                      <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                      <span class="text-ink font-bold">{{ item.name }}</span>
                     </div>
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.seedId }}
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     Lv.{{ item.requiredLevel }}
                   </td>
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.seasons === 2
-                        ? 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400'
-                        : 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400'"
+                      :class="item.seasons === 2 ? 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400' : 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400'"
                     >
                       {{ item.seasons === 2 ? '双季' : '单季' }}
                     </span>
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ formatGrowTime(item.growTime) }}
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.harvestCount || '-' }}
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.exp || '-' }}
                   </td>
                   <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
                     {{ formatPrice(item.price, item.priceId) }}
                   </td>
-                  <td class="sticky right-0 bg-white px-4 py-2 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] dark:bg-gray-800 dark:group-hover:bg-gray-700/50">
+                  <td class="sticky right-0 bg-surface1 px-4 py-2 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] dark:group-hover:bg-gray-700/50">
                     <div class="flex items-center justify-center gap-1">
                       <NButton
                         quaternary
@@ -549,9 +547,9 @@ function itemDescription(item: any): string {
         </div>
         <!-- 移动端卡片 -->
         <div v-else class="space-y-3">
-          <div v-for="item in paginatedSeeds" :key="item.seedId" class="border border-gray-200 rounded-xl bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+          <div v-for="item in paginatedSeeds" :key="item.seedId" class="border border-line rounded-xl bg-surface1 p-3">
             <div class="flex items-center gap-3">
-              <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+              <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                 <img
                   v-if="item.image && !imageErrors[item.seedId]"
                   v-lazy-src="item.image"
@@ -560,11 +558,11 @@ function itemDescription(item: any): string {
                   decoding="async"
                   @error="imageErrors[item.seedId] = true"
                 >
-                <div v-else class="i-carbon-sprout text-xl text-gray-400" />
+                <div v-else class="i-carbon-sprout text-xl text-ink-3" />
               </div>
               <div class="flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                  <span class="text-ink font-bold">{{ item.name }}</span>
                   <span
                     class="rounded-full px-1.5 py-0.5 text-xs"
                     :class="item.seasons === 2 ? 'bg-purple-100 text-purple-600' : 'bg-green-100 text-green-600'"
@@ -572,7 +570,7 @@ function itemDescription(item: any): string {
                     {{ item.seasons === 2 ? '双季' : '单季' }}
                   </span>
                 </div>
-                <div class="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
+                <div class="mt-1 flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>ID:{{ item.seedId }}</span>
                   <span>Lv.{{ item.requiredLevel }}</span>
                   <span>{{ formatGrowTime(item.growTime) }}</span>
@@ -580,7 +578,7 @@ function itemDescription(item: any): string {
                 </div>
               </div>
             </div>
-            <div class="mt-3 flex justify-end border-t border-gray-100 pt-2 dark:border-gray-700">
+            <div class="mt-3 flex justify-end border-t border-line pt-2">
               <NButton
                 quaternary
                 size="small"
@@ -599,13 +597,13 @@ function itemDescription(item: any): string {
 
       <!-- ============ 果实列表 ============ -->
       <div v-else-if="activeTab === 'fruits'" class="p-4">
-        <div v-if="filteredFruits.length === 0" class="py-16 text-center text-gray-400">
+        <div v-if="filteredFruits.length === 0" class="py-16 text-center text-ink-3">
           {{ searchKeyword ? '没有匹配的果实' : '暂无果实数据' }}
         </div>
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
-              <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
+              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase dark:bg-gray-700/50">
                 <tr>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     果实
@@ -630,11 +628,11 @@ function itemDescription(item: any): string {
                   </th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody class="divide-y divide-gray-100">
                 <tr v-for="item in paginatedFruits" :key="item.id" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
-                      <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+                      <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                         <img
                           v-if="item.image && !imageErrors[item.id]"
                           v-lazy-src="item.image"
@@ -643,30 +641,30 @@ function itemDescription(item: any): string {
                           decoding="async"
                           @error="imageErrors[item.id] = true"
                         >
-                        <div v-else class="i-carbon-crop-growth text-xl text-gray-400" />
+                        <div v-else class="i-carbon-crop-growth text-xl text-ink-3" />
                       </div>
-                      <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                      <span class="text-ink font-bold">{{ item.name }}</span>
                     </div>
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.id }}
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.plantName || '-' }}
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.seedId || '-' }}
                   </td>
                   <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
                     {{ formatPrice(item.price, item.priceId) }}
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     Lv.{{ item.level }}
                   </td>
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'"
+                      :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-surface2 text-ink-3'"
                     >
                       {{ rarityLabelMap[item.rarity] || '普通' }}
                     </span>
@@ -677,9 +675,9 @@ function itemDescription(item: any): string {
           </div>
         </div>
         <div v-else class="space-y-3">
-          <div v-for="item in paginatedFruits" :key="item.id" class="border border-gray-200 rounded-xl bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+          <div v-for="item in paginatedFruits" :key="item.id" class="border border-line rounded-xl bg-surface1 p-3">
             <div class="flex items-center gap-3">
-              <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+              <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                 <img
                   v-if="item.image && !imageErrors[item.id]"
                   v-lazy-src="item.image"
@@ -688,19 +686,19 @@ function itemDescription(item: any): string {
                   decoding="async"
                   @error="imageErrors[item.id] = true"
                 >
-                <div v-else class="i-carbon-crop-growth text-xl text-gray-400" />
+                <div v-else class="i-carbon-crop-growth text-xl text-ink-3" />
               </div>
               <div class="flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                  <span class="text-ink font-bold">{{ item.name }}</span>
                   <span
                     class="rounded-full px-1.5 py-0.5 text-xs"
-                    :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : 'bg-gray-100 text-gray-500'"
+                    :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : 'bg-surface2 text-ink-3'"
                   >
                     {{ rarityLabelMap[item.rarity] || '普通' }}
                   </span>
                 </div>
-                <div class="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
+                <div class="mt-1 flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>ID:{{ item.id }}</span>
                   <span v-if="item.plantName">{{ item.plantName }}</span>
                   <span class="text-amber-600">{{ formatPrice(item.price, item.priceId) }}</span>
@@ -713,13 +711,13 @@ function itemDescription(item: any): string {
 
       <!-- ============ 道具列表 ============ -->
       <div v-else-if="activeTab === 'items'" class="p-4">
-        <div v-if="filteredItems.length === 0" class="py-16 text-center text-gray-400">
+        <div v-if="filteredItems.length === 0" class="py-16 text-center text-ink-3">
           {{ searchKeyword || itemTypeFilter ? '没有匹配的道具' : '暂无道具数据' }}
         </div>
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
-              <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
+              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase dark:bg-gray-700/50">
                 <tr>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     道具
@@ -747,11 +745,11 @@ function itemDescription(item: any): string {
                   </th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-gray-100 dark:divide-gray-700">
+              <tbody class="divide-y divide-gray-100">
                 <tr v-for="item in paginatedItems" :key="item.id" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
-                      <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+                      <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                         <img
                           v-if="item.image && !imageErrors[item.id]"
                           v-lazy-src="item.image"
@@ -760,12 +758,12 @@ function itemDescription(item: any): string {
                           decoding="async"
                           @error="imageErrors[item.id] = true"
                         >
-                        <div v-else class="i-carbon-box text-xl text-gray-400" />
+                        <div v-else class="i-carbon-box text-xl text-ink-3" />
                       </div>
-                      <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                      <span class="text-ink font-bold">{{ item.name }}</span>
                     </div>
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.id }}
                   </td>
                   <td class="px-4 py-2">
@@ -779,23 +777,23 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.canUse ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-500'"
+                      :class="item.canUse ? 'bg-green-100 text-green-600' : 'bg-surface2 text-ink-3'"
                     >
                       {{ item.canUse ? '是' : '否' }}
                     </span>
                   </td>
-                  <td class="px-4 py-2 text-gray-500 dark:text-gray-400">
+                  <td class="px-4 py-2 text-ink-3">
                     {{ item.level > 0 ? `Lv.${item.level}` : '-' }}
                   </td>
                   <td class="px-4 py-2">
                     <span
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
-                      :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-gray-100 text-gray-500'"
+                      :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600' : 'bg-surface2 text-ink-3'"
                     >
                       {{ rarityLabelMap[item.rarity] || '普通' }}
                     </span>
                   </td>
-                  <td class="max-w-[240px] px-4 py-2 text-xs text-gray-400">
+                  <td class="max-w-[240px] px-4 py-2 text-xs text-ink-3">
                     <OverflowTooltip class="w-[240px]" :text="itemDescription(item) || '-'" />
                   </td>
                 </tr>
@@ -805,9 +803,9 @@ function itemDescription(item: any): string {
         </div>
         <!-- 移动端卡片 -->
         <div v-else class="space-y-3">
-          <div v-for="item in paginatedItems" :key="item.id" class="w-full overflow-hidden border border-gray-200 rounded-lg bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+          <div v-for="item in paginatedItems" :key="item.id" class="w-full overflow-hidden border border-line rounded-lg bg-surface1 p-3">
             <div class="flex items-center gap-3">
-              <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+              <div class="relative h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                 <img
                   v-if="item.image && !imageErrors[item.id]"
                   v-lazy-src="item.image"
@@ -816,23 +814,23 @@ function itemDescription(item: any): string {
                   decoding="async"
                   @error="imageErrors[item.id] = true"
                 >
-                <div v-else class="i-carbon-box text-xl text-gray-400" />
+                <div v-else class="i-carbon-box text-xl text-ink-3" />
               </div>
               <div class="min-w-0 flex-1 overflow-hidden">
                 <div class="min-w-0 flex items-center gap-2">
-                  <span class="min-w-0 flex-1 truncate text-gray-900 font-bold dark:text-gray-100" :title="item.name">{{ item.name }}</span>
+                  <span class="min-w-0 flex-1 truncate text-ink font-bold" :title="item.name">{{ item.name }}</span>
                   <span class="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 text-xs text-blue-600">
                     {{ itemTypeLabelMap[item.type] || `类型${item.type}` }}
                   </span>
                 </div>
-                <div class="mt-1 flex flex-wrap gap-3 text-xs text-gray-500">
+                <div class="mt-1 flex flex-wrap gap-3 text-xs text-ink-3">
                   <span>ID:{{ item.id }}</span>
                   <span v-if="item.price > 0" class="text-amber-600">{{ formatPrice(item.price, item.priceId) }}</span>
                   <span v-if="item.canUse" class="text-green-600">可使用</span>
                 </div>
                 <OverflowTooltip
                   v-if="item.desc || item.effectDesc"
-                  class="mt-1 text-xs text-gray-400"
+                  class="mt-1 text-xs text-ink-3"
                   :text="itemDescription(item)"
                   :lines="2"
                 />
@@ -842,7 +840,7 @@ function itemDescription(item: any): string {
         </div>
       </div>
 
-      <div v-if="!loading && totalPages > 1" class="flex items-center justify-center border-t border-gray-100 px-4 py-3 dark:border-gray-700">
+      <div v-if="!loading && totalPages > 1" class="flex items-center justify-center border-t border-line px-4 py-3">
         <NPagination v-model:page="currentPage" :page-count="totalPages" :page-slot="5" />
       </div>
     </div>

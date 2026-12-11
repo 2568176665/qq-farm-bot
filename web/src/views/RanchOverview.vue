@@ -203,7 +203,7 @@ function facilityMeter(f: any) {
             </h3>
             <dl class="grid grid-cols-2 gap-2">
               <div v-for="item in todayOperations" :key="item.key" class="ranch-todo" :class="{ 'is-zero': !item.count }">
-                <dt class="text-xs text-gray-500 dark:text-gray-400">
+                <dt class="text-xs text-ink-3">
                   {{ item.label }}
                 </dt>
                 <dd class="m-0 tabular-nums font-semibold">
@@ -227,7 +227,7 @@ function facilityMeter(f: any) {
               <div v-for="item in todo" :key="item.key" class="ranch-todo" :class="{ 'is-zero': !item.value }">
                 <div class="flex items-center gap-2">
                   <span class="select-none text-base" :class="item.icon" />
-                  <span class="text-xs text-gray-500">{{ item.label }}</span>
+                  <span class="text-xs text-ink-3">{{ item.label }}</span>
                 </div>
                 <b>{{ item.value }}</b>
               </div>

@@ -306,16 +306,16 @@ function getSeedNameById(seedId: number) {
 
     <div>
       <div v-if="activeTab === 'strategy'" class="space-y-4">
-        <div class="overflow-hidden border farm-card border-blue-200 rounded-2xl from-blue-50 to-indigo-50 bg-gradient-to-r shadow-md dark:border-blue-800 dark:from-blue-900/20 dark:to-indigo-900/20">
+        <div class="overflow-hidden border farm-card border-blue-200 rounded-2xl from-blue-50 to-indigo-50 bg-gradient-to-r shadow-2 dark:border-blue-800 dark:from-blue-900/20 dark:to-indigo-900/20">
           <div class="p-4">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-3">
                 <span class="i-carbon-center-circle text-xl text-blue-500" />
                 <div>
-                  <h3 class="text-gray-700 font-semibold dark:text-gray-300">
+                  <h3 class="text-ink-2 font-semibold">
                     当前策略: {{ currentStrategyLabel }}
                   </h3>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                  <p class="text-xs text-ink-3">
                     与设置页种植策略同步
                   </p>
                 </div>
@@ -326,7 +326,7 @@ function getSeedNameById(seedId: number) {
               背包种子优先策略：优先使用背包中的种子，按背包优先级排序，用完后回退到商店购买。具体种植内容取决于背包中实际持有的种子。
             </div>
             <div v-else-if="currentStrategyBestPlant" class="mt-3 flex items-center gap-3">
-              <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-blue-200 rounded-lg bg-white dark:border-blue-700 dark:bg-gray-800">
+              <div class="h-12 w-12 flex shrink-0 items-center justify-center overflow-hidden border border-blue-200 rounded-lg bg-surface1 dark:border-blue-700">
                 <img
                   v-if="currentStrategyBestPlant.image && !imageErrors[currentStrategyBestPlant.seedId]"
                   :src="currentStrategyBestPlant.image"
@@ -334,13 +334,13 @@ function getSeedNameById(seedId: number) {
                   loading="lazy"
                   @error="imageErrors[currentStrategyBestPlant.seedId] = true"
                 >
-                <span v-else class="i-carbon-sprout text-2xl text-gray-400" />
+                <span v-else class="i-carbon-sprout text-2xl text-ink-3" />
               </div>
               <div class="flex-1">
-                <div class="text-gray-800 font-bold dark:text-gray-100">
+                <div class="text-ink font-bold">
                   {{ currentStrategyBestPlant.name }}
-                  <span class="ml-1 text-xs text-gray-500">Lv{{ formatLv(currentStrategyBestPlant.level) }}</span>
-                  <span class="ml-1 text-xs text-gray-400">{{ currentStrategyBestPlant.seasons }}季</span>
+                  <span class="ml-1 text-xs text-ink-3">Lv{{ formatLv(currentStrategyBestPlant.level) }}</span>
+                  <span class="ml-1 text-xs text-ink-3">{{ currentStrategyBestPlant.seasons }}季</span>
                 </div>
                 <div class="mt-1 flex flex-wrap gap-3 text-xs">
                   <span v-if="currentStrategyBestPlant.expPerHour" class="text-purple-600 dark:text-purple-400">经验/时: {{ currentStrategyBestPlant.expPerHour }}</span>
@@ -350,28 +350,28 @@ function getSeedNameById(seedId: number) {
                 </div>
               </div>
             </div>
-            <div v-else class="mt-3 text-sm text-gray-400">
+            <div v-else class="mt-3 text-sm text-ink-3">
               暂无可种植作物
             </div>
           </div>
         </div>
 
-        <div class="overflow-hidden border farm-card border-gray-200 rounded-2xl bg-white shadow-md dark:border-gray-700 dark:bg-gray-800">
-          <div class="border-b border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/50">
+        <div class="overflow-hidden border farm-card border-line rounded-2xl bg-surface1 shadow-2">
+          <div class="border-b border-line bg-surface2 p-4 dark:bg-gray-700/50">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-3">
                 <span class="i-carbon-chart-line text-xl text-blue-500" />
                 <div>
-                  <h3 class="text-gray-700 font-semibold dark:text-gray-300">
+                  <h3 class="text-ink-2 font-semibold">
                     策略对比
                   </h3>
-                  <p class="text-xs text-gray-500 dark:text-gray-400">
+                  <p class="text-xs text-ink-3">
                     各策略下可种植的最优作物
                   </p>
                 </div>
               </div>
               <div class="flex items-center gap-2">
-                <span class="text-sm text-gray-500">参考等级:</span>
+                <span class="text-sm text-ink-3">参考等级:</span>
                 <NInputNumber
                   v-model:value="strategyLevel"
                   class="w-24"
@@ -389,11 +389,8 @@ function getSeedNameById(seedId: number) {
               <div
                 v-for="strategy in strategies"
                 :key="strategy.key"
-                class="overflow-hidden border cartoon-card rounded-2xl bg-white transition-shadow dark:bg-gray-800 hover:shadow-md"
-                :class="[
-                  getColorClass(strategy.color, 'border'),
-                  currentStrategy === strategy.key ? 'ring-2 ring-blue-400 dark:ring-blue-500' : '',
-                ]"
+                class="overflow-hidden border cartoon-card rounded-2xl bg-surface1 transition-shadow hover:shadow-md"
+                :class="[ getColorClass(strategy.color, 'border'), currentStrategy === strategy.key ? 'ring-2 ring-blue-400 dark:ring-blue-500' : '', ]"
               >
                 <div class="p-3">
                   <div class="mb-2 flex items-center gap-2">
@@ -415,7 +412,7 @@ function getSeedNameById(seedId: number) {
 
                   <div v-if="getStrategyBestPlant(strategy.key)" class="space-y-2">
                     <div class="flex items-center gap-2">
-                      <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border rounded-lg bg-gray-50 dark:border-gray-600 dark:bg-gray-700" :class="getColorClass(strategy.color, 'border')">
+                      <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border rounded-lg bg-surface2" :class="getColorClass(strategy.color, 'border')">
                         <img
                           v-if="getStrategyBestPlant(strategy.key)?.image && !imageErrors[getStrategyBestPlant(strategy.key)?.seedId]"
                           :src="getStrategyBestPlant(strategy.key)?.image"
@@ -423,34 +420,34 @@ function getSeedNameById(seedId: number) {
                           loading="lazy"
                           @error="imageErrors[getStrategyBestPlant(strategy.key)?.seedId] = true"
                         >
-                        <span v-else class="i-carbon-sprout text-lg text-gray-400" />
+                        <span v-else class="i-carbon-sprout text-lg text-ink-3" />
                       </div>
                       <div class="min-w-0 flex-1">
-                        <div class="truncate text-sm text-gray-800 font-medium dark:text-gray-200">
+                        <div class="truncate text-sm text-ink font-medium">
                           {{ getStrategyBestPlant(strategy.key)?.name }}
                         </div>
-                        <div class="text-xs text-gray-500">
+                        <div class="text-xs text-ink-3">
                           Lv{{ formatLv(getStrategyBestPlant(strategy.key)?.level) }}
                         </div>
                       </div>
                     </div>
-                    <div class="rounded-md bg-gray-50 px-2 py-1.5 dark:bg-gray-900/50">
+                    <div class="rounded-md bg-surface2 px-2 py-1.5 dark:bg-gray-900/50">
                       <div class="flex items-baseline justify-between">
-                        <span class="text-xs text-gray-500">{{ strategy.unit }}/时</span>
+                        <span class="text-xs text-ink-3">{{ strategy.unit }}/时</span>
                         <span class="text-base font-bold" :class="getColorClass(strategy.color, 'text')">
                           {{ getStrategyBestPlant(strategy.key)?.[strategy.metric] }}
                         </span>
                       </div>
                     </div>
                   </div>
-                  <div v-else class="py-3 text-center text-xs text-gray-400">
+                  <div v-else class="py-3 text-center text-xs text-ink-3">
                     暂无可种植作物
                   </div>
                 </div>
               </div>
             </div>
 
-            <div class="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            <div class="mt-3 flex items-center gap-2 text-xs text-ink-3">
               <span class="i-carbon-idea" />
               <span>可种植 {{ getStrategyAvailableCount() }}/{{ list.length }} 种作物 · 蓝色边框为当前设置的种植策略</span>
             </div>
@@ -458,16 +455,16 @@ function getSeedNameById(seedId: number) {
         </div>
       </div>
 
-      <div v-if="activeTab === 'blacklist'" class="overflow-hidden border farm-card border-gray-200 rounded-2xl bg-white shadow-md dark:border-gray-700 dark:bg-gray-800">
-        <div class="border-b border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-700/50 sm:p-4">
+      <div v-if="activeTab === 'blacklist'" class="overflow-hidden border farm-card border-line rounded-2xl bg-surface1 shadow-2">
+        <div class="border-b border-line bg-surface2 p-3 dark:bg-gray-700/50 sm:p-4">
           <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0 flex items-start gap-3 sm:items-center">
               <span class="i-carbon-user-x-ray text-xl text-red-500" />
               <div class="min-w-0">
-                <h3 class="text-gray-700 font-semibold dark:text-gray-300">
+                <h3 class="text-ink-2 font-semibold">
                   偷菜黑名单
                 </h3>
-                <p class="text-xs text-gray-500 dark:text-gray-400">
+                <p class="text-xs text-ink-3">
                   加入黑名单的蔬菜在自动偷菜时会被跳过，但不会影响自己种植
                 </p>
               </div>
@@ -502,30 +499,30 @@ function getSeedNameById(seedId: number) {
         </div>
 
         <div class="p-4">
-          <div v-if="blacklist.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
+          <div v-if="blacklist.length === 0" class="py-8 text-center text-ink-3">
             暂无黑名单蔬菜
           </div>
           <div v-else class="space-y-3">
             <div
               v-for="seedId in blacklist"
               :key="seedId"
-              class="flex flex-col items-stretch gap-3 rounded-lg bg-gray-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between dark:bg-gray-700/50 sm:px-4"
+              class="flex flex-col items-stretch gap-3 rounded-lg bg-surface2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between dark:bg-gray-700/50 sm:px-4"
             >
               <div class="min-w-0 flex items-center gap-3">
-                <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 rounded-lg bg-gray-100 dark:border-gray-600 dark:bg-gray-700">
+                <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
                   <img
                     v-if="list.find(i => i.seedId === seedId)?.image"
                     :src="list.find(i => i.seedId === seedId)?.image"
                     class="h-8 w-8 object-contain"
                     loading="lazy"
                   >
-                  <span v-else class="i-carbon-sprout text-xl text-gray-400" />
+                  <span v-else class="i-carbon-sprout text-xl text-ink-3" />
                 </div>
                 <div class="min-w-0">
-                  <div class="truncate text-sm text-gray-900 font-medium dark:text-white">
+                  <div class="truncate text-sm text-ink font-medium dark:text-white">
                     {{ getSeedNameById(seedId) }}
                   </div>
-                  <div class="text-xs text-gray-400">
+                  <div class="text-xs text-ink-3">
                     ID: {{ seedId }}
                   </div>
                 </div>

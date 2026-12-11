@@ -712,7 +712,7 @@ onBeforeUnmount(() => {
             class="farm-input"
           />
           <div class="min-h-64 flex flex-col items-center justify-center gap-3">
-            <div v-if="wxQrUrl" class="bg-white p-2">
+            <div v-if="wxQrUrl" class="bg-surface1 p-2">
               <img :src="wxQrUrl" alt="微信登录二维码" class="h-52 w-52">
             </div>
             <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">
@@ -742,7 +742,7 @@ onBeforeUnmount(() => {
             class="farm-input"
           />
           <div class="min-h-64 flex flex-col items-center justify-center gap-3">
-            <div v-if="qqQrUrl" class="bg-white p-2">
+            <div v-if="qqQrUrl" class="bg-surface1 p-2">
               <img :src="qqQrUrl" alt="QQ登录二维码" class="h-52 w-52">
             </div>
             <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">

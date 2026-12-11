@@ -292,7 +292,7 @@ onUnmounted(() => {
 
 <template>
   <section class="space-y-4">
-    <div class="relative isolate overflow-hidden rounded-xl bg-[#4d2b1f] p-4 text-white shadow-sm sm:p-6">
+    <div class="relative isolate overflow-hidden rounded-xl bg-[#4d2b1f] p-4 text-white shadow-1 sm:p-6">
       <img
         src="/activity/yishuhuanfu/stall.png"
         alt=""
@@ -374,13 +374,13 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="!accountId" class="rounded-xl bg-white p-10 text-center text-sm text-gray-500 shadow-sm dark:bg-gray-800">
+    <div v-if="!accountId" class="rounded-xl bg-surface1 p-10 text-center text-sm text-ink-3 shadow-1">
       请先选择账号，再查看活动数据。
     </div>
-    <div v-else-if="store.loading && !activity" class="rounded-xl bg-white p-10 text-center text-sm text-gray-500 shadow-sm dark:bg-gray-800">
+    <div v-else-if="store.loading && !activity" class="rounded-xl bg-surface1 p-10 text-center text-sm text-ink-3 shadow-1">
       正在读取活动状态…
     </div>
-    <div v-else-if="store.error && !activity" class="rounded-xl bg-white p-10 text-center text-sm text-red-500 shadow-sm dark:bg-gray-800">
+    <div v-else-if="store.error && !activity" class="rounded-xl bg-surface1 p-10 text-center text-sm text-red-500 shadow-1">
       {{ store.error }}
     </div>
     <template v-else-if="activity">
@@ -388,11 +388,11 @@ onUnmounted(() => {
         背包余额暂时读不到，展示的是上次成功读取的数值，请勿据此重复提交。
       </div>
 
-      <div class="flex gap-2 rounded-xl bg-white p-1.5 shadow-sm dark:bg-gray-800">
+      <div class="flex gap-2 rounded-xl bg-surface1 p-1.5 shadow-1">
         <button
           v-for="item in tabs" :key="item.key"
           class="flex-1 rounded-lg px-3 py-2 text-sm transition"
-          :class="tab === item.key ? 'bg-[var(--theme-primary)] text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'"
+          :class="tab === item.key ? 'bg-[var(--theme-primary)] text-white' : 'text-ink-2 hover:bg-gray-100 '"
           @click="tab = item.key"
         >
           {{ item.label }}
@@ -401,30 +401,30 @@ onUnmounted(() => {
 
       <!-- 红薯小铺 -->
       <div v-if="tab === 'shop'" class="space-y-4">
-        <section class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
+        <section class="rounded-xl bg-surface1 p-5 shadow-1">
           <h2 class="text-base font-semibold">
             今日小铺
           </h2>
           <div class="grid mt-4 gap-4 sm:grid-cols-2">
-            <div class="border border-gray-200 rounded-lg p-4 dark:border-gray-700">
-              <p class="text-xs text-gray-500">
+            <div class="border border-line rounded-lg p-4">
+              <p class="text-xs text-ink-3">
                 今日蜜薯收购价
               </p>
               <p class="mt-1 text-2xl text-orange-600 font-semibold dark:text-orange-400">
                 {{ fmt(price) }}
               </p>
-              <p class="mt-1 text-xs text-gray-500">
+              <p class="mt-1 text-xs text-ink-3">
                 基础 {{ fmt(activity.shop.price) }} + 分享暴击 {{ fmt(bonus) }}
               </p>
             </div>
-            <div class="border border-gray-200 rounded-lg p-4 dark:border-gray-700">
-              <p class="text-xs text-gray-500">
+            <div class="border border-line rounded-lg p-4">
+              <p class="text-xs text-ink-3">
                 小铺今日接收额度
               </p>
               <div class="mt-2 h-3 overflow-hidden rounded-full bg-orange-100 dark:bg-orange-950">
                 <div class="h-full rounded-full bg-orange-500" :style="{ width: `${quotaPercent()}%` }" />
               </div>
-              <p class="mt-2 text-xs text-gray-500">
+              <p class="mt-2 text-xs text-ink-3">
                 已收 {{ fmt(activity.shop.quotaUsed) }} / {{ fmt(activity.shop.quotaCap) }}
                 <span v-if="activity.shop.quota !== null"> · 还可收 {{ fmt(activity.shop.quota) }}</span>
               </p>
@@ -484,11 +484,11 @@ onUnmounted(() => {
           </p>
         </section>
 
-        <section class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
+        <section class="rounded-xl bg-surface1 p-5 shadow-1">
           <h2 class="text-base font-semibold">
             出售蜜薯
           </h2>
-          <p class="mt-1 text-xs text-gray-500">
+          <p class="mt-1 text-xs text-ink-3">
             不填数量默认卖出背包全部；卖给好友会占用对方今日额度，自家铺子不限额。
           </p>
           <div class="grid mt-4 gap-3 sm:grid-cols-3">
@@ -500,7 +500,7 @@ onUnmounted(() => {
               </BaseButton>
             </div>
           </div>
-          <div class="mt-4 flex flex-wrap items-end gap-2 border-t border-gray-100 pt-4 dark:border-gray-700">
+          <div class="mt-4 flex flex-wrap items-end gap-2 border-t border-line pt-4">
             <BaseInput v-model="manualGid" label="目标 GID（非好友也可）" placeholder="填铺子主人 QQ 号" type="number" class="min-w-48 flex-1" />
             <BaseButton variant="secondary" size="sm" :loading="queryingQuote" @click="queryManualQuote">
               查行情
@@ -509,15 +509,15 @@ onUnmounted(() => {
               选它出售
             </BaseButton>
           </div>
-          <p v-if="manualNote" class="mt-2 text-xs text-gray-500">
+          <p v-if="manualNote" class="mt-2 text-xs text-ink-3">
             {{ manualNote }}
           </p>
-          <p v-if="activity.actions.sell.reason" class="mt-2 text-xs text-gray-500">
+          <p v-if="activity.actions.sell.reason" class="mt-2 text-xs text-ink-3">
             {{ activity.actions.sell.reason }}
           </p>
         </section>
 
-        <section class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
+        <section class="rounded-xl bg-surface1 p-5 shadow-1">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-semibold">
               小铺收购记录
@@ -526,12 +526,12 @@ onUnmounted(() => {
               刷新记录
             </BaseButton>
           </div>
-          <div v-if="!store.recordsList.length" class="mt-4 rounded-lg bg-gray-50 p-6 text-center text-sm text-gray-500 dark:bg-gray-900">
+          <div v-if="!store.recordsList.length" class="mt-4 rounded-lg bg-surface2 p-6 text-center text-sm text-ink-3">
             暂无收购记录，好友把蜜薯卖进你的铺子后会产生提成。
           </div>
           <div v-else class="mt-4 overflow-x-auto">
             <table class="w-full text-left text-sm">
-              <thead class="text-xs text-gray-500">
+              <thead class="text-xs text-ink-3">
                 <tr>
                   <th class="py-2">
                     时间
@@ -539,7 +539,7 @@ onUnmounted(() => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(row, index) in store.recordsList" :key="`${row.timestamp}-${row.gid}-${index}`" class="border-t border-gray-100 dark:border-gray-700">
+                <tr v-for="(row, index) in store.recordsList" :key="`${row.timestamp}-${row.gid}-${index}`" class="border-t border-line">
                   <td class="py-2 text-xs">
                     {{ recordTime(row.timestamp) }}
                   </td>
@@ -553,40 +553,40 @@ onUnmounted(() => {
               </tbody>
             </table>
           </div>
-          <p v-if="store.notes.records" class="mt-2 text-xs text-gray-500">
+          <p v-if="store.notes.records" class="mt-2 text-xs text-ink-3">
             {{ store.notes.records }}
           </p>
         </section>
       </div>
 
       <!-- 兑换商店 -->
-      <section v-else-if="tab === 'store'" class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
+      <section v-else-if="tab === 'store'" class="rounded-xl bg-surface1 p-5 shadow-1">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-semibold">
               福气兑换
             </h2>
-            <p class="mt-1 text-xs text-gray-500">
+            <p class="mt-1 text-xs text-ink-3">
               当前福气币 {{ activity.luckCoin.balanceKnown ? fmt(luckCoin) : '—' }}
             </p>
           </div>
           <div class="flex items-center gap-2">
-            <span class="text-xs text-gray-500">数量</span>
+            <span class="text-xs text-ink-3">数量</span>
             <BaseInput v-model="exchangeCount" type="number" min="1" class="w-20" />
           </div>
         </div>
-        <div v-if="!catalog.length" class="mt-4 rounded-lg bg-gray-50 p-8 text-center text-sm text-gray-500 dark:bg-gray-900">
+        <div v-if="!catalog.length" class="mt-4 rounded-lg bg-surface2 p-8 text-center text-sm text-ink-3">
           {{ store.loadingCatalog ? '正在读取兑换目录…' : (store.notes.catalog || '兑换目录暂不可用') }}
         </div>
         <div v-else class="grid mt-4 gap-3 lg:grid-cols-3 sm:grid-cols-2">
-          <div v-for="entry in catalog" :key="entry.index" class="flex flex-col border border-gray-200 rounded-lg p-4 dark:border-gray-700">
+          <div v-for="entry in catalog" :key="entry.index" class="flex flex-col border border-line rounded-lg p-4">
             <div class="text-sm font-medium">
               {{ entry.name || `第 ${entry.index} 档` }}
             </div>
             <div class="mt-2 text-xs text-[var(--ui-muted)]">
               {{ fmt(entry.price) }} 福气币 · 限购 {{ fmt(entry.remaining) }}/{{ fmt(entry.limit) }}
             </div>
-            <div class="mt-1 flex-1 text-xs" :class="entry.exchangeable ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'">
+            <div class="mt-1 flex-1 text-xs" :class="entry.exchangeable ? 'text-emerald-600 dark:text-emerald-400' : 'text-ink-3'">
               {{ entry.exchangeable ? '可兑换' : '暂不可兑' }}
             </div>
             <BaseButton
@@ -599,20 +599,20 @@ onUnmounted(() => {
             </BaseButton>
           </div>
         </div>
-        <p v-if="activity.actions.exchange.reason" class="mt-3 text-xs text-gray-500">
+        <p v-if="activity.actions.exchange.reason" class="mt-3 text-xs text-ink-3">
           {{ activity.actions.exchange.reason }}
         </p>
       </section>
 
       <!-- 好友比价 -->
       <section v-else class="space-y-4">
-        <div class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
+        <div class="rounded-xl bg-surface1 p-5 shadow-1">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base font-semibold">
                 好友铺子比价
               </h2>
-              <p class="mt-1 text-xs text-gray-500">
+              <p class="mt-1 text-xs text-ink-3">
                 按今日收购价从高到低排列，只查询不成交。
               </p>
             </div>
@@ -640,13 +640,13 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
-        <div v-if="!store.friendShops.length" class="rounded-xl bg-white p-10 text-center text-sm text-gray-500 shadow-sm dark:bg-gray-800">
+        <div v-if="!store.friendShops.length" class="rounded-xl bg-surface1 p-10 text-center text-sm text-ink-3 shadow-1">
           还没有好友铺子行情，点「开始比价」查询。
         </div>
         <div v-else class="grid gap-3 lg:grid-cols-3 sm:grid-cols-2">
           <div
             v-for="shop in store.friendShops" :key="shop.gid"
-            class="border border-gray-200 rounded-xl bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800"
+            class="border border-line rounded-xl bg-surface1 p-4 shadow-1"
             :class="shop.own ? 'ring-1 ring-orange-300 dark:ring-orange-700' : ''"
           >
             <div class="flex items-center justify-between">
@@ -655,15 +655,15 @@ onUnmounted(() => {
                 <span v-if="shop.own" class="ml-1 text-xs text-orange-500">自家</span>
                 <span v-else-if="shop.via === 'panel'" class="ml-1 text-xs text-violet-500">其它号好友</span>
               </div>
-              <span class="text-xs text-gray-500">Lv.{{ fmt(shop.level) }}</span>
+              <span class="text-xs text-ink-3">Lv.{{ fmt(shop.level) }}</span>
             </div>
             <div class="mt-3 text-2xl text-orange-600 font-semibold dark:text-orange-400">
               {{ fmt(shop.totalPrice) }}
             </div>
-            <div class="mt-1 text-xs text-gray-500">
+            <div class="mt-1 text-xs text-ink-3">
               基础 {{ fmt(shop.price) }} + 暴击 {{ fmt(shop.bonus) }}
             </div>
-            <div class="mt-3 text-xs" :class="shop.canSell === false ? 'text-red-500' : 'text-gray-500'">
+            <div class="mt-3 text-xs" :class="shop.canSell === false ? 'text-red-500' : 'text-ink-3'">
               {{ shop.unlimited ? '还可收 不限' : shop.canSell === false ? '当前不收薯' : `还可收 ${fmt(shop.quota)} / ${fmt(shop.quotaCap)}` }}
             </div>
             <div class="mt-1 text-xs">
@@ -691,11 +691,11 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <section v-if="activity.rules.length" class="rounded-xl bg-white p-5 shadow-sm dark:bg-gray-800">
+      <section v-if="activity.rules.length" class="rounded-xl bg-surface1 p-5 shadow-1">
         <h2 class="text-base font-semibold">
           活动规则
         </h2>
-        <ul class="mt-3 text-xs text-gray-600 space-y-1 dark:text-gray-300">
+        <ul class="mt-3 text-xs text-ink-2 space-y-1">
           <li v-for="(rule, index) in activity.rules" :key="index">
             · {{ rule }}
           </li>

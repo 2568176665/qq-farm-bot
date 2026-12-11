@@ -332,10 +332,7 @@ async function handleRedeem() {
             v-for="acc in accounts"
             :key="acc.id"
             class="giftcode-chip"
-            :class="{
-              'is-selected': acc.connected && selectedIdSet.has(String(acc.id)),
-              'is-offline': !acc.connected,
-            }"
+            :class="{ 'is-selected': acc.connected && selectedIdSet.has(String(acc.id)), 'is-offline': !acc.connected, }"
             :title="acc.nick && acc.nick !== acc.name ? `${getAccountDisplayName(acc)}（${acc.nick}）` : getAccountDisplayName(acc)"
           >
             <input

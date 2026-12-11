@@ -208,18 +208,7 @@ const ariaLabel = computed(() => {
 <template>
   <article
     class="plot"
-    :class="[
-      `plot--lv${level}`,
-      stateTag ? `plot--${stateTag.kind}` : '',
-      {
-        'plot--locked': isLocked,
-        'plot--follower': isFollower,
-        'plot--interactive': interactive,
-        'plot--selectable': selectable,
-        'plot--selected': selectable && selected,
-        'plot--disabled': selectable && selectionDisabled,
-      },
-    ]"
+    :class="[ `plot--lv${level}`, stateTag ? `plot--${stateTag.kind}` : '', { 'plot--locked': isLocked, 'plot--follower': isFollower, 'plot--interactive': interactive, 'plot--selectable': selectable, 'plot--selected': selectable && selected, 'plot--disabled': selectable && selectionDisabled, }, ]"
     :role="interactive ? (selectable ? 'checkbox' : 'button') : undefined"
     :tabindex="interactive && !(selectable && selectionDisabled) ? 0 : undefined"
     :aria-checked="selectable ? selected : undefined"

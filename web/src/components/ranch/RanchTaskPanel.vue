@@ -120,10 +120,10 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
             class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm transition hover:bg-black/5 dark:hover:bg-white/5"
           >
             <span class="min-w-0 break-words" style="color: var(--theme-text, #6b7280); opacity: 0.85">{{ task.desc }}</span>
-            <span class="shrink-0 text-xs text-gray-500">{{ growthStatus(task) }}</span>
+            <span class="shrink-0 text-xs text-ink-3">{{ growthStatus(task) }}</span>
           </div>
         </div>
-        <div v-else class="text-center text-sm text-gray-400">
+        <div v-else class="text-center text-sm text-ink-3">
           暂无成长任务
         </div>
       </section>

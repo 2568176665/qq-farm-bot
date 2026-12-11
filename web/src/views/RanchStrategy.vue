@@ -148,7 +148,7 @@ async function save() {
       <p v-if="error" class="text-sm text-red-600 dark:text-red-400" role="alert">
         {{ error }}
       </p>
-      <p v-if="settingsLoading" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400" role="status">
+      <p v-if="settingsLoading" class="py-8 text-center text-sm text-ink-3" role="status">
         <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
         加载中...
       </p>

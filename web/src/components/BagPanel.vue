@@ -252,7 +252,7 @@ function getPriceClass(item: any) {
     return 'text-amber-400 dark:text-amber-300'
   if (priceId === 1002)
     return 'text-sky-400 dark:text-sky-300'
-  return 'text-gray-400'
+  return 'text-ink-3'
 }
 
 function canSell(item: any) {
@@ -784,7 +784,7 @@ useIntervalFn(loadBag, 60000)
         <span class="i-carbon-box" /> 背包
       </h2>
       <div class="flex items-center gap-2">
-        <div v-if="items.length" class="text-sm text-gray-500">
+        <div v-if="items.length" class="text-sm text-ink-3">
           共 {{ items.length }} 种物品
         </div>
         <NButton
@@ -807,7 +807,7 @@ useIntervalFn(loadBag, 60000)
       <span class="i-carbon-circle-dash animate-spin text-4xl" />
     </div>
 
-    <div v-else-if="!currentAccountId" class="farm-card rounded-xl p-8 text-center text-gray-500">
+    <div v-else-if="!currentAccountId" class="farm-card rounded-xl p-8 text-center text-ink-3">
       请选择账号后查看背包
     </div>
 
@@ -823,7 +823,7 @@ useIntervalFn(loadBag, 60000)
     <EmptyState v-else-if="!status?.connection?.connected" title="账号未运行" description="启动账号后读取背包物品" icon="i-carbon-connection-signal-off" />
 
     <div v-else class="personal-panel__card bag-panel-card farm-card rounded-2xl">
-      <div v-if="items.length === 0" class="farm-card rounded-xl p-8 text-center text-gray-500">
+      <div v-if="items.length === 0" class="farm-card rounded-xl p-8 text-center text-ink-3">
         无可展示物品
       </div>
 
@@ -912,11 +912,7 @@ useIntervalFn(loadBag, 60000)
               v-for="item in filteredItems"
               :key="itemKey(item)"
               class="bag-item farm-card"
-              :class="batchMode ? {
-                'bag-item--selectable': isBatchEligible(item),
-                'bag-item--selected': selectedForBatch.has(itemKey(item)),
-                'bag-item--disabled': !isBatchEligible(item),
-              } : null"
+              :class="batchMode ? { 'bag-item--selectable': isBatchEligible(item), 'bag-item--selected': selectedForBatch.has(itemKey(item)), 'bag-item--disabled': !isBatchEligible(item), } : null"
               :role="batchMode && isBatchEligible(item) ? 'checkbox' : undefined"
               :aria-checked="batchMode && isBatchEligible(item) ? selectedForBatch.has(itemKey(item)) : undefined"
               @click="batchMode && toggleBatchSelection(item)"

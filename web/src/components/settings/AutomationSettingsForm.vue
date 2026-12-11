@@ -151,8 +151,8 @@ const ranchFeedStages = [
     <div class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
       <div v-if="inRanch" class="automation-card-column">
         <section v-if="panel === 'automation'" class="farm-card rounded-2xl p-4">
-          <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">稀有商店</h4>
-          <p class="mt-1 text-xs text-gray-500">定时检查当前货架；购买结果不明确时当天不重复尝试。广告刷新需在游戏内完成。</p>
+          <h4 class="text-base text-ink font-bold">稀有商店</h4>
+          <p class="mt-1 text-xs text-ink-3">定时检查当前货架；购买结果不明确时当天不重复尝试。广告刷新需在游戏内完成。</p>
           <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <BaseSwitch v-model="settings.automation.rare_shop_auto_refresh" label="自动购买稀有种子" />
             <BaseSwitch v-model="settings.automation.rare_shop_allow_gold" label="允许金币" :disabled="!settings.automation.rare_shop_auto_refresh" />
@@ -172,10 +172,10 @@ const ranchFeedStages = [
               <span class="i-fa-solid-paw text-xl" />
             </div>
             <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+              <h4 class="text-base text-ink font-bold">
                 {{ panel === 'strategy' ? '养殖策略' : '日常牧场' }}
               </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              <p class="mt-0.5 text-xs text-ink-3">
                 {{ panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励' }}
               </p>
             </div>
@@ -198,7 +198,7 @@ const ranchFeedStages = [
                 :disabled="!settings.automation[key]"
               />
             </div>
-            <div class="col-span-full text-xs text-gray-500 dark:text-gray-400">
+            <div class="col-span-full text-xs text-ink-3">
               两种兑换可独立开启；松果按 8 小时、4 小时、1 小时兑换，粑粑按 4 小时、1 小时兑换。到访或货币到账后排队，登录、重连和日常巡查时核对集市状态。
             </div>
             <div class="automation-setting-item">
@@ -222,7 +222,7 @@ const ranchFeedStages = [
             <BaseSelect v-model="settings.automation.ranch_strategy" label="养殖策略" :options="ranchStrategies" />
             <BaseSelect v-if="settings.automation.ranch_strategy === 'bag_priority'" v-model="settings.automation.ranch_bag_fallback" label="同类幼崽用完后" :options="ranchStrategies.slice(0, 2)" />
             <template v-if="settings.automation.ranch_strategy === 'preferred' || settings.automation.ranch_strategy === 'bag_priority' && settings.automation.ranch_bag_fallback === 'preferred'">
-              <p v-if="ranchAnimalOptionsLoading" class="col-span-full text-sm text-gray-500 dark:text-gray-400" role="status">
+              <p v-if="ranchAnimalOptionsLoading" class="col-span-full text-sm text-ink-3" role="status">
                 正在读取牧场动物选项…
               </p>
               <div v-else-if="ranchAnimalOptionsError" class="col-span-full flex flex-wrap items-center gap-2">
@@ -256,10 +256,10 @@ const ranchFeedStages = [
               <span class="i-carbon-sprout text-xl" />
             </div>
             <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+              <h4 class="text-base text-ink font-bold">
                 日常农场
               </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              <p class="mt-0.5 text-xs text-ink-3">
                 管理巡田、种植、任务和产出处理
               </p>
             </div>
@@ -349,10 +349,10 @@ const ranchFeedStages = [
               <span class="i-carbon-chemistry text-xl" />
             </div>
             <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+              <h4 class="text-base text-ink font-bold">
                 施肥管理
               </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              <p class="mt-0.5 text-xs text-ink-3">
                 设置施肥策略、范围和化肥补充
               </p>
             </div>
@@ -396,7 +396,7 @@ const ranchFeedStages = [
               </div>
             </div>
             <BaseInput v-model.number="settings.fertilizerBuyCheckIntervalMinutes" label="检测间隔 (分钟)" type="number" min="1" max="1440" />
-            <p class="text-xs text-gray-500 dark:text-gray-400">
+            <p class="text-xs text-ink-3">
               系统会按检测间隔检查化肥余量，低于阈值时自动购买。两种化肥同时开启时优先购买有机化肥。
             </p>
           </div>
@@ -416,7 +416,7 @@ const ranchFeedStages = [
                 </NCheckbox>
               </div>
             </NCheckboxGroup>
-            <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p class="mt-2 text-xs text-ink-3">
               仅对选中土地类型的地块执行施肥策略。
             </p>
           </div>
@@ -435,10 +435,10 @@ const ranchFeedStages = [
                 max="3600"
                 class="w-40"
               />
-              <span class="flex items-end pb-2 text-xs text-gray-500 dark:text-gray-400">
+              <span class="flex items-end pb-2 text-xs text-ink-3">
                 距离成熟时间 ≤ 此秒数时施{{ ripeningFertilizerLabel }}（默认 300 秒）
               </span>
-              <p v-if="ripeningOnly" class="w-full text-xs text-gray-500 dark:text-gray-400">
+              <p v-if="ripeningOnly" class="w-full text-xs text-ink-3">
                 只在巡田时催熟，不在播种后提前施肥；每季独立判断，不受「多季补肥」开关影响。
               </p>
             </div>
@@ -453,10 +453,10 @@ const ranchFeedStages = [
               <span class="i-carbon-user-multiple text-xl" />
             </div>
             <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+              <h4 class="text-base text-ink font-bold">
                 好友互动
               </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              <p class="mt-0.5 text-xs text-ink-3">
                 管理好友农场互动和好友申请
               </p>
             </div>
@@ -503,11 +503,11 @@ const ranchFeedStages = [
               </div>
             </div>
 
-            <p v-if="settings.automation.friend_steal" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p v-if="settings.automation.friend_steal" class="mt-2 text-xs text-ink-3">
               好友的作物成熟后先等这么久再偷；填 0 表示成熟即偷。「不偷的好友」在好友页「不偷的好友」页签里维护。
             </p>
 
-            <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-ink-3">
               每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。
             </p>
 
@@ -539,10 +539,10 @@ const ranchFeedStages = [
                 </button>
               </p>
               <div class="flex items-center gap-2">
-                <span class="text-xs text-gray-600 dark:text-gray-300">扫描间隔（分钟）</span>
+                <span class="text-xs text-ink-2">扫描间隔（分钟）</span>
                 <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
               </div>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
+              <p class="text-xs text-ink-3">
                 只投给选中的好友（黑名单优先）。不指定道具时自动选择背包中的可用农场道具；每轮每位好友投放一种。道具从自己背包扣除，达到上限时跳过。
               </p>
             </div>
@@ -555,7 +555,7 @@ const ranchFeedStages = [
                 <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" label="最低等级" type="number" min="0" max="200" />
                 <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" class="automation-setting-item" label="不低于自己等级" />
               </div>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
+              <p class="text-xs text-ink-3">
                 最低等级设为 0 表示不限制固定等级；开启等级条件时需同时满足所有条件。
               </p>
               <div class="flex flex-wrap items-end gap-3">
@@ -569,7 +569,7 @@ const ranchFeedStages = [
                   class="w-28"
                   :disabled="!settings.autoAcceptHarvestStealEnabled"
                 />
-                <span class="pb-2 text-xs text-gray-500 dark:text-gray-400">:</span>
+                <span class="pb-2 text-xs text-ink-3">:</span>
                 <BaseInput
                   v-model.number="settings.autoAcceptHarvestStealSteal"
                   label="偷菜"
@@ -580,7 +580,7 @@ const ranchFeedStages = [
                   :disabled="!settings.autoAcceptHarvestStealEnabled"
                 />
               </div>
-              <p class="text-xs text-gray-500 dark:text-gray-400">
+              <p class="text-xs text-ink-3">
                 默认按 8:1 比较收获/偷菜数量，不合格的申请会直接拒绝。
               </p>
             </template>
@@ -593,10 +593,10 @@ const ranchFeedStages = [
               <span class="i-carbon-store text-xl" />
             </div>
             <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+              <h4 class="text-base text-ink font-bold">
                 神秘商人
               </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              <p class="mt-0.5 text-xs text-ink-3">
                 自动购买商品并接收相关提醒
               </p>
             </div>
@@ -619,8 +619,8 @@ const ranchFeedStages = [
             </div>
           </div>
 
-          <div v-if="settings.automation.mystery_shop_auto_buy" class="mt-3 rounded-lg bg-gray-50 p-3 space-y-3 dark:bg-gray-800/60">
-            <div class="text-sm text-gray-800 font-medium dark:text-gray-200">
+          <div v-if="settings.automation.mystery_shop_auto_buy" class="mt-3 rounded-lg bg-surface2 p-3 space-y-3 dark:bg-gray-800/60">
+            <div class="text-sm text-ink font-medium">
               允许使用的货币
             </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -637,18 +637,18 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation.mystery_shop_allow_diamond" class="automation-setting-item" label="钻石" />
               </div>
             </div>
-            <p class="text-xs text-gray-500 dark:text-gray-400">
+            <p class="text-xs text-ink-3">
               自动购买会先按标价币种筛选，再检查余额是否足够。提醒使用「系统设置 → 通知设置」中启用的类型和渠道。
             </p>
           </div>
-          <p v-else class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <p v-else class="mt-3 text-xs text-ink-3">
             到货提醒可单独开启；购买提醒需先打开自动购买。
           </p>
         </section>
       </div>
     </div>
 
-    <div v-if="!hideSave" class="flex justify-end gap-2 border-t pt-3 dark:border-gray-700">
+    <div v-if="!hideSave" class="flex justify-end gap-2 border-t pt-3">
       <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
         保存自动控制
       </BaseButton>

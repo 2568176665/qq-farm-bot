@@ -112,6 +112,58 @@ textarea * {
   --fw-800: 800;
   --fw-900: 900;
 
+  /* 设计令牌：表面、文字层级、阴影沿用上面的 --ui-* 明暗派生，别名让新旧命名
+     都能用；尺寸、字号层级、数据语义色由令牌层单独定义。 */
+  --app-bg: var(--ui-bg);
+  --surface-1: var(--ui-surface-solid);
+  --surface-2: color-mix(in srgb, var(--ui-primary) 4%, var(--ui-bg-soft));
+  --surface-3: color-mix(in srgb, var(--ui-primary) 8%, var(--ui-bg-soft));
+  --surface-inset: color-mix(in srgb, var(--ui-primary) 5%, var(--ui-bg-soft));
+  --surface-border: var(--ui-border);
+  --surface-border-strong: var(--ui-border-strong);
+  --text-1: var(--ui-ink);
+  --text-2: var(--ui-muted);
+  --text-3: var(--ui-subtle);
+  --shadow-1: var(--ui-shadow-sm);
+  --shadow-2: var(--ui-shadow-md);
+  --shadow-3: var(--ui-shadow-lg);
+  --panel-glow: color-mix(in srgb, var(--ui-primary) 10%, transparent);
+  --success: #16a34a;
+  --warning: var(--ui-warning);
+  --danger: var(--ui-danger);
+  --info: var(--ui-primary);
+
+  /* 货币与经验用固定含义色，不随主题变，便于跨页面辨认。 */
+  --data-gold: #b45309;
+  --data-coupon: #047857;
+  --data-diamond: #0e7490;
+  --data-bean: #a16207;
+  --data-exp: #2563eb;
+
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+  --r-xs: 6px;
+  --r-sm: var(--ui-radius-control);
+  --r-md: var(--ui-radius-control);
+  --r-lg: var(--ui-radius-card);
+  --r-pill: 999px;
+
+  --text-h1: 1.5rem;
+  --text-h2: 1.0625rem;
+  --text-body: 0.9375rem;
+  --text-meta: 0.875rem;
+
+  /* 壳层尺寸：顶栏与内容区共用同一组水平内边距，左右边缘严格对齐。 */
+  --shell-gutter: 1rem;
+  --topbar-h: 60px;
+  --sidebar-w: 248px;
+  --content-max: 1580px;
+
   /* 弹簧缓动（质量 1）。拖拽类用过阻尼 k1200/c80：零回弹、咬死目标；
      点赞、对勾类用欠阻尼 k380/c18：约 19% 微弹。时长取收敛到 ±0.2% 的时间。 */
   --spring-drag: linear(
@@ -230,6 +282,7 @@ textarea * {
   --ui-subtle: #78818c;
   /* 主色与状态色提亮、降饱和，深底上可读；淡色背景改为半透明叠加，避免发闷。 */
   --ui-primary: #5bbd88;
+  --success: #4ade80;
   --ui-primary-soft: rgba(91, 189, 136, 0.14);
   --ui-primary-fill: #3f9c6b;
   --ui-warning-fill: #b9813a;
@@ -588,15 +641,23 @@ th {
   color: var(--ui-ink);
 }
 
+.rounded-xl,
 .rounded-2xl,
 .rounded-3xl {
   border-radius: var(--ui-radius-card) !important;
 }
 
-.shadow-md,
+.shadow-sm {
+  box-shadow: var(--shadow-1) !important;
+}
+
+.shadow-md {
+  box-shadow: var(--shadow-2) !important;
+}
+
 .shadow-lg,
 .shadow-xl {
-  box-shadow: var(--ui-shadow-sm) !important;
+  box-shadow: var(--shadow-3) !important;
 }
 
 .bg-white {
@@ -1348,4 +1409,166 @@ select:focus-visible {
   .app-main:has(+ .mobile-bottom-nav) .page-scroll {
     padding-bottom: calc(66px + max(12px, env(safe-area-inset-bottom)) + 12px);
   }
+}
+
+/* ---------- 设计令牌通用类 ---------- */
+
+/* 表面：卡片默认一级阴影，浮层用 .ui-card-elevated 抬一级。 */
+.ui-card,
+.ui-card-elevated,
+.ui-panel,
+.ui-subtle-panel {
+  border: 1px solid var(--surface-border);
+}
+
+.ui-card {
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-1);
+}
+
+.ui-card-elevated {
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-2);
+}
+
+.ui-panel {
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+
+.ui-subtle-panel {
+  border-radius: var(--r-md);
+  background: var(--surface-inset);
+}
+
+/* 文字层级。不能用 .text-1 这类命名：UnoCSS 会把 text-1 当成字号。 */
+.ui-fg-1 {
+  color: var(--text-1);
+}
+
+.ui-fg-2 {
+  color: var(--text-2);
+}
+
+.ui-fg-3 {
+  color: var(--text-3);
+}
+
+.t-page-title {
+  color: var(--text-1);
+  font-size: var(--text-h1);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.t-section-title {
+  color: var(--text-1);
+  font-size: var(--text-h2);
+  font-weight: 600;
+}
+
+.t-meta {
+  color: var(--text-3);
+  font-size: var(--text-meta);
+}
+
+.metric-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.metric-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, var(--panel-glow), transparent 46%);
+}
+
+.metric-card > * {
+  position: relative;
+}
+
+/* ---------- 分段控件：页签与视图切换的统一形态 ---------- */
+.segmented {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.segmented-item {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.segmented-item:hover {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--surface-3) 70%, transparent);
+}
+
+.segmented-item[aria-pressed='true'],
+.segmented-item.is-active {
+  color: #fff;
+  background: var(--theme-primary);
+  box-shadow: var(--shadow-1);
+}
+
+.dark .segmented-item[aria-pressed='true'],
+.dark .segmented-item.is-active {
+  color: #0b0e13;
+}
+
+.segmented-count {
+  display: inline-flex;
+  min-width: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.375rem;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+/* ---------- 字号与灰阶兜底 ---------- */
+
+/* 最小的两档字号统一抬高：12px → 13px，14px → 15px。
+   style.css 在 virtual:uno.css 之后引入，同权重覆盖生效。 */
+.text-xs {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.text-sm {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.text-gray-300,
+.text-gray-400 {
+  color: var(--text-3);
+}
+
+.text-gray-500,
+.text-gray-600 {
+  color: var(--text-2);
 }

@@ -67,22 +67,22 @@ watch([currentAccountId, space, days], () => void refresh(), { immediate: true }
         </NButton>
       </div>
     </div>
-    <p class="text-sm text-gray-500">
+    <p class="text-sm text-ink-3">
       记录启用后已确认的操作，最多显示最近 200 条，保留约 30 天。
     </p>
     <EmptyState v-if="!currentAccountId" title="请先选择账号" />
     <EmptyState v-else-if="error" title="流水读取失败" :description="error" tone="error" />
     <EmptyState v-else-if="!loading && !entries.length" title="暂无流水" />
     <div v-else class="overflow-hidden farm-card rounded-xl">
-      <div v-for="(entry, index) in entries" :key="`${entry.time}-${index}`" class="border-b border-gray-200 px-4 py-3 last:border-0 dark:border-gray-700">
+      <div v-for="(entry, index) in entries" :key="`${entry.time}-${index}`" class="border-b border-line px-4 py-3 last:border-0">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <strong>{{ entry.label }}<template v-if="entry.count && entry.count > 1"> · {{ entry.count }} 项</template></strong>
-          <time class="text-xs text-gray-500">{{ new Date(entry.time).toLocaleString() }}</time>
+          <time class="text-xs text-ink-3">{{ new Date(entry.time).toLocaleString() }}</time>
         </div>
-        <div v-if="entry.costs?.length" class="mt-1 text-sm text-gray-500">
+        <div v-if="entry.costs?.length" class="mt-1 text-sm text-ink-3">
           消耗：{{ itemsText(entry.costs) }}
         </div>
-        <div v-if="entry.rewards?.length" class="mt-1 text-sm text-gray-500">
+        <div v-if="entry.rewards?.length" class="mt-1 text-sm text-ink-3">
           获得：{{ itemsText(entry.rewards) }}
         </div>
       </div>
