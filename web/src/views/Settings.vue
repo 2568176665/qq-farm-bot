@@ -1967,7 +1967,7 @@ onBeforeUnmount(() => {
                   {{ localStrategySettings.plantingStrategy === 'bag_priority' ? '第二优先策略预览' : '策略选种预览' }}
                 </label>
                 <div
-                  class="w-full flex items-center justify-between border border-line rounded-lg bg-surface2 px-3 py-2 text-ink-3 dark:bg-gray-800/50"
+                  class="w-full flex items-center justify-between border border-line rounded-lg bg-surface2 px-3 py-2 text-ink-3"
                 >
                   <span class="truncate">{{ strategyPreviewLabel ?? '加载中...' }}</span>
                   <span class="shrink-0 text-lg text-ink-3">▼</span>
@@ -1982,7 +1982,7 @@ onBeforeUnmount(() => {
                 :options="BAG_FALLBACK_STRATEGY_OPTIONS"
                 @change="handleBagFallbackStrategyChange"
               />
-              <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-800/40">
+              <div class="border border-line rounded-lg bg-surface-inset p-3">
                 <BaseSwitch
                   v-model="localStrategySettings.bagSeedMultiLandReservationEnabled"
                   label="为高优先级多格种子预留土地"
@@ -2234,7 +2234,7 @@ onBeforeUnmount(() => {
                   <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
                 </div>
                 <div v-else class="space-y-3">
-                  <div v-if="devicePresets.length" class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                  <div v-if="devicePresets.length" class="border border-line rounded-lg bg-surface-inset p-3">
                     <label class="mb-2 block text-sm text-ink-2 font-medium">设备预设</label>
                     <div class="flex flex-wrap gap-2">
                       <NButton
@@ -2271,7 +2271,7 @@ onBeforeUnmount(() => {
                   </div>
 
                   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                    <div class="border border-line rounded-lg bg-surface-inset p-3">
                       <label class="mb-2 block text-sm text-ink-2 font-medium">平台</label>
                       <div class="flex flex-wrap gap-2">
                         <NButton
@@ -2286,7 +2286,7 @@ onBeforeUnmount(() => {
                         </NButton>
                       </div>
                     </div>
-                    <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                    <div class="border border-line rounded-lg bg-surface-inset p-3">
                       <label class="mb-2 block text-sm text-ink-2 font-medium">系统</label>
                       <div class="flex flex-wrap gap-2">
                         <NButton
@@ -2375,17 +2375,17 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                  <div class="border border-line rounded-lg bg-surface-inset p-3">
                     <BaseSwitch v-model="localLoginSettings.wechatQrLogin" label="微信扫码登录" />
                   </div>
-                  <div class="border border-line rounded-lg bg-gray-50/70 p-3 dark:bg-gray-900/30">
+                  <div class="border border-line rounded-lg bg-surface-inset p-3">
                     <BaseSwitch v-model="localLoginSettings.qqQrLogin" label="QQ扫码登录" />
                   </div>
                 </div>
 
                 <div
                   v-if="localLoginSettings.qqQrLogin"
-                  class="grid grid-cols-1 mt-4 gap-3 border border-line rounded-lg bg-gray-50/70 p-4 sm:grid-cols-2 dark:bg-gray-900/30"
+                  class="grid grid-cols-1 mt-4 gap-3 border border-line rounded-lg bg-surface-inset p-4 sm:grid-cols-2"
                 >
                   <BaseInput
                     v-model="localLoginSettings.napCatEndpoint"

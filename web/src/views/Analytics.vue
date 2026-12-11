@@ -357,7 +357,7 @@ function getSeedNameById(seedId: number) {
         </div>
 
         <div class="overflow-hidden border farm-card border-line rounded-2xl bg-surface1 shadow-2">
-          <div class="border-b border-line bg-surface2 p-4 dark:bg-gray-700/50">
+          <div class="border-b border-line bg-surface2 p-4">
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-3">
                 <span class="i-carbon-chart-line text-xl text-blue-500" />
@@ -431,7 +431,7 @@ function getSeedNameById(seedId: number) {
                         </div>
                       </div>
                     </div>
-                    <div class="rounded-md bg-surface2 px-2 py-1.5 dark:bg-gray-900/50">
+                    <div class="rounded-md bg-surface2 px-2 py-1.5">
                       <div class="flex items-baseline justify-between">
                         <span class="text-xs text-ink-3">{{ strategy.unit }}/时</span>
                         <span class="text-base font-bold" :class="getColorClass(strategy.color, 'text')">
@@ -456,7 +456,7 @@ function getSeedNameById(seedId: number) {
       </div>
 
       <div v-if="activeTab === 'blacklist'" class="overflow-hidden border farm-card border-line rounded-2xl bg-surface1 shadow-2">
-        <div class="border-b border-line bg-surface2 p-3 dark:bg-gray-700/50 sm:p-4">
+        <div class="border-b border-line bg-surface2 p-3 sm:p-4">
           <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0 flex items-start gap-3 sm:items-center">
               <span class="i-carbon-user-x-ray text-xl text-red-500" />
@@ -506,7 +506,7 @@ function getSeedNameById(seedId: number) {
             <div
               v-for="seedId in blacklist"
               :key="seedId"
-              class="flex flex-col items-stretch gap-3 rounded-lg bg-surface2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between dark:bg-gray-700/50 sm:px-4"
+              class="flex flex-col items-stretch gap-3 rounded-lg bg-surface2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4"
             >
               <div class="min-w-0 flex items-center gap-3">
                 <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">

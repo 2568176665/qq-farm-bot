@@ -281,7 +281,7 @@ const connectionStatus = computed(() => {
   if (!currentAccount.value?.id) {
     return {
       text: '请添加账号',
-      color: 'bg-gray-400',
+      color: 'bg-surface3',
       pulse: false,
     }
   }
@@ -297,7 +297,7 @@ const connectionStatus = computed(() => {
 
   return {
     text: '未连接',
-    color: 'bg-gray-400', // Or red? Old version uses gray/offline class which is gray usually
+    color: 'bg-surface3', // Or red? Old version uses gray/offline class which is gray usually
     pulse: false,
   }
 })
@@ -381,7 +381,7 @@ async function copyToken() {
     </div>
 
     <!-- User Info -->
-    <div class="sidebar-section border-b border-gray-200/40 p-4 dark:border-gray-700/40">
+    <div class="sidebar-section border-b border-line p-4">
       <div class="group relative">
         <NTooltip
           :disabled="!isSidebarCollapsed || showUserDropdown"
@@ -447,7 +447,7 @@ async function copyToken() {
           v-if="showUserDropdown"
           class="sidebar-dropdown absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden py-1"
         >
-          <div class="border-b border-gray-100/60 px-4 py-2 dark:border-gray-700/60">
+          <div class="border-b border-line px-4 py-2">
             <div class="text-sm text-ink font-medium dark:text-white">
               {{ userStore.username }}
             </div>
@@ -472,7 +472,7 @@ async function copyToken() {
     </div>
 
     <!-- Account Selector -->
-    <div class="sidebar-section border-b border-gray-200/40 p-4 dark:border-gray-700/40">
+    <div class="sidebar-section border-b border-line p-4">
       <div class="group relative">
         <NTooltip
           :disabled="!isSidebarCollapsed || showAccountDropdown"
@@ -540,7 +540,7 @@ async function copyToken() {
               <div
                 v-for="acc in accounts"
                 :key="acc.id || acc.uin"
-                class="flex items-center rounded-xl pr-1 transition-colors hover:bg-gray-100/50 dark:hover:bg-gray-700/50"
+                class="flex items-center rounded-xl pr-1 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
                 :class="{ 'bg-green-50/50 dark:bg-green-900/20': currentAccount?.id === acc.id }"
                 :style="{ backgroundColor: currentAccount?.id === acc.id ? 'color-mix(in srgb, var(--theme-primary) 10%, transparent)' : undefined }"
               >
@@ -580,7 +580,7 @@ async function copyToken() {
               暂无账号
             </div>
           </div>
-          <div class="mt-1 border-t border-gray-100/60 px-1 pt-1 dark:border-gray-700/60">
+          <div class="mt-1 border-t border-line px-1 pt-1">
             <NButton
               class="sidebar-menu-button"
 
@@ -646,7 +646,7 @@ async function copyToken() {
     </nav>
 
     <!-- Token Display (All Users) -->
-    <div v-if="userStore.token" class="sidebar-token relative border-t border-gray-200/40 px-3 py-2 dark:border-gray-700/40">
+    <div v-if="userStore.token" class="sidebar-token relative border-t border-line px-3 py-2">
       <NTooltip
         :disabled="!isSidebarCollapsed || showTokenDropdown"
         placement="right"
@@ -656,7 +656,7 @@ async function copyToken() {
         <template #trigger>
           <button
             type="button"
-            class="sidebar-token__trigger w-full flex items-center justify-between rounded-xl px-3 py-2 transition-colors hover:bg-gray-100/50 dark:hover:bg-gray-700/50"
+            class="sidebar-token__trigger w-full flex items-center justify-between rounded-xl px-3 py-2 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
             aria-haspopup="true"
             :aria-expanded="showTokenDropdown"
             :aria-label="isSidebarCollapsed ? '我的 Token' : undefined"
@@ -731,7 +731,7 @@ async function copyToken() {
                 target="_blank"
                 rel="noopener noreferrer"
                 title="开源地址"
-                class="inline-flex items-center text-ink-3 transition-colors hover:text-gray-600 dark:hover:text-gray-300"
+                class="inline-flex items-center text-ink-3 transition-colors hover:text-ink-2 dark:hover:text-ink-3"
               >
                 <div class="i-carbon-logo-github text-base" />
               </a>

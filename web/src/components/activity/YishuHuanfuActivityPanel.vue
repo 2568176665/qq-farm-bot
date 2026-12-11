@@ -392,7 +392,7 @@ onUnmounted(() => {
         <button
           v-for="item in tabs" :key="item.key"
           class="flex-1 rounded-lg px-3 py-2 text-sm transition"
-          :class="tab === item.key ? 'bg-[var(--theme-primary)] text-white' : 'text-ink-2 hover:bg-gray-100 '"
+          :class="tab === item.key ? 'bg-[var(--theme-primary)] text-white' : 'text-ink-2 hover:bg-surface2 '"
           @click="tab = item.key"
         >
           {{ item.label }}

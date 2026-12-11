@@ -450,7 +450,7 @@ function itemDescription(item: any): string {
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
-              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase dark:bg-gray-700/50">
+              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase">
                 <tr>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     种子
@@ -482,7 +482,7 @@ function itemDescription(item: any): string {
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
-                <tr v-for="item in paginatedSeeds" :key="item.seedId" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr v-for="item in paginatedSeeds" :key="item.seedId" class="group transition-colors hover:bg-surface2 dark:hover:bg-surface3">
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
                       <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
@@ -525,7 +525,7 @@ function itemDescription(item: any): string {
                   <td class="px-4 py-2 text-amber-600 font-medium dark:text-amber-400">
                     {{ formatPrice(item.price, item.priceId) }}
                   </td>
-                  <td class="sticky right-0 bg-surface1 px-4 py-2 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] dark:group-hover:bg-gray-700/50">
+                  <td class="sticky right-0 bg-surface1 px-4 py-2 text-center shadow-[-1px_0_0_0_rgba(0,0,0,0.05)] group-hover:bg-surface3">
                     <div class="flex items-center justify-center gap-1">
                       <NButton
                         quaternary
@@ -603,7 +603,7 @@ function itemDescription(item: any): string {
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
-              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase dark:bg-gray-700/50">
+              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase">
                 <tr>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     果实
@@ -629,7 +629,7 @@ function itemDescription(item: any): string {
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
-                <tr v-for="item in paginatedFruits" :key="item.id" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr v-for="item in paginatedFruits" :key="item.id" class="group transition-colors hover:bg-surface2 dark:hover:bg-surface3">
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
                       <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">
@@ -717,7 +717,7 @@ function itemDescription(item: any): string {
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
             <table class="catalog-table w-full whitespace-nowrap text-left text-sm">
-              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase dark:bg-gray-700/50">
+              <thead class="border-b bg-surface2 text-xs text-ink-3 uppercase">
                 <tr>
                   <th class="sticky left-0 z-2 px-4 py-3 font-medium">
                     道具
@@ -746,7 +746,7 @@ function itemDescription(item: any): string {
                 </tr>
               </thead>
               <tbody class="divide-y divide-gray-100">
-                <tr v-for="item in paginatedItems" :key="item.id" class="group transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <tr v-for="item in paginatedItems" :key="item.id" class="group transition-colors hover:bg-surface2 dark:hover:bg-surface3">
                   <td class="sticky left-0 z-1 px-4 py-2">
                     <div class="flex items-center gap-3">
                       <div class="relative h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden border border-line rounded-lg bg-surface2">

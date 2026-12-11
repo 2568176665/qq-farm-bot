@@ -176,7 +176,7 @@ function landTypeBadgeClass(level: number) {
     0: 'bg-surface2 text-ink-2  ',
     1: 'bg-surface2 text-ink-2  ',
     2: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
-    3: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+    3: 'bg-surface3 text-ink-2  ',
     4: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     5: 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300',
   }
@@ -238,7 +238,7 @@ function interactionBadgeClass(itemId: string) {
   if (itemId === '301103')
     return 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300'
   if (itemId === '5006')
-    return 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200'
+    return 'bg-surface3 text-ink  '
   return 'bg-surface2 text-ink-2  '
 }
 
@@ -250,7 +250,7 @@ function mutantBadgeClass(effect: { icon?: string }) {
     ice: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
     snow: 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-300',
     love: 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300',
-    dark: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200',
+    dark: 'bg-surface3 text-ink  ',
     moist: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-300',
     haha: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300',
     tata: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300',

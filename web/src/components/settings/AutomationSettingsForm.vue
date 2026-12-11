@@ -619,7 +619,7 @@ const ranchFeedStages = [
             </div>
           </div>
 
-          <div v-if="settings.automation.mystery_shop_auto_buy" class="mt-3 rounded-lg bg-surface2 p-3 space-y-3 dark:bg-gray-800/60">
+          <div v-if="settings.automation.mystery_shop_auto_buy" class="mt-3 rounded-lg bg-surface2 p-3 space-y-3">
             <div class="text-sm text-ink font-medium">
               允许使用的货币
             </div>

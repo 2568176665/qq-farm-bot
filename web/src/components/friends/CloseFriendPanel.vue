@@ -363,11 +363,11 @@ onMounted(() => load(false))
 
     <!-- 加载 / 未就绪 状态必须独立，不能拿全零数据冒充成功 -->
     <div v-if="!currentAccountId" class="border border-line rounded-lg bg-surface1 px-4 py-10 text-center text-sm text-ink-3">
-      <span class="i-carbon-user-avatar mb-2 block text-2xl text-gray-300 dark:text-gray-600" />
+      <span class="i-carbon-user-avatar mb-2 block text-2xl text-ink-3" />
       请先选择账号，再读取密友数据
     </div>
     <div v-else-if="!accountRunning" class="border border-line rounded-lg bg-surface1 px-4 py-10 text-center text-sm text-ink-3">
-      <span class="i-carbon-connection-signal-off mb-2 block text-2xl text-gray-300 dark:text-gray-600" />
+      <span class="i-carbon-connection-signal-off mb-2 block text-2xl text-ink-3" />
       账号未运行，启动账号后才能读取密友数据
     </div>
     <div v-else-if="loading && !overview" class="border border-line rounded-lg bg-surface1 px-4 py-10 text-center text-sm text-ink-3">
@@ -643,14 +643,14 @@ onMounted(() => load(false))
     </template>
 
     <!-- 建立关系：表单类弹窗沿用项目内自建弹层（ConfirmModal 只承载确认文案，不承载输入） -->
-    <div v-if="relationModal.show" class="fixed inset-0 z-50 grid place-items-center bg-gray-950/45 p-4 backdrop-blur-[2px]" @click.self="relationModal = { ...relationModal, show: false }">
+    <div v-if="relationModal.show" class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 backdrop-blur-[2px]" @click.self="relationModal = { ...relationModal, show: false }">
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
         <div class="flex items-center gap-2 border-b border-line px-5 py-4">
           <span class="i-carbon-user-multiple text-lg text-blue-500" />
           <h3 class="flex-1 text-base text-ink font-semibold">
             建立密友关系
           </h3>
-          <button class="i-carbon-close text-ink-3 transition hover:text-gray-600 dark:hover:text-gray-200" type="button" aria-label="关闭" @click="relationModal = { ...relationModal, show: false }" />
+          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2 dark:hover:text-ink" type="button" aria-label="关闭" @click="relationModal = { ...relationModal, show: false }" />
         </div>
         <div class="px-5 py-4 space-y-3">
           <p class="text-sm text-ink-3">
@@ -662,7 +662,7 @@ onMounted(() => load(false))
               :key="option.type"
               type="button"
               class="border rounded-lg px-3 py-2 text-left transition"
-              :class="relationModal.type === option.type ? 'border-pink-400 bg-pink-50 dark:border-pink-500 dark:bg-pink-900/30' : 'border-line bg-surface1 hover:border-pink-300 dark:bg-gray-700/40 dark:hover:border-pink-500'"
+              :class="relationModal.type === option.type ? 'border-pink-400 bg-pink-50 dark:border-pink-500 dark:bg-pink-900/30' : 'border-line bg-surface1 hover:border-pink-300 dark:hover:border-pink-500'"
               @click="relationModal = { ...relationModal, type: option.type }"
             >
               <span class="flex items-center gap-2">
@@ -693,14 +693,14 @@ onMounted(() => load(false))
     </div>
 
     <!-- 改称谓 -->
-    <div v-if="remarkModal.show" class="fixed inset-0 z-50 grid place-items-center bg-gray-950/45 p-4 backdrop-blur-[2px]" @click.self="remarkModal = { ...remarkModal, show: false }">
+    <div v-if="remarkModal.show" class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 backdrop-blur-[2px]" @click.self="remarkModal = { ...remarkModal, show: false }">
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
         <div class="flex items-center gap-2 border-b border-line px-5 py-4">
           <span class="i-carbon-edit text-lg text-pink-500" />
           <h3 class="flex-1 text-base text-ink font-semibold">
             修改称谓
           </h3>
-          <button class="i-carbon-close text-ink-3 transition hover:text-gray-600 dark:hover:text-gray-200" type="button" aria-label="关闭" @click="remarkModal = { ...remarkModal, show: false }" />
+          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2 dark:hover:text-ink" type="button" aria-label="关闭" @click="remarkModal = { ...remarkModal, show: false }" />
         </div>
         <div class="px-5 py-4 space-y-3">
           <p class="text-sm text-ink-3">

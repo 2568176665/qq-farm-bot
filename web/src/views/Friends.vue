@@ -1302,7 +1302,7 @@ async function handleBatchAddKnownFriendGids() {
                         </NButton>
                       </div>
                     </div>
-                    <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-red-700 dark:bg-gray-900/60 dark:text-red-300">
+                    <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-red-700 dark:text-red-300">
                       <div class="mb-1 font-semibold">
                         未成功的地块
                       </div>
@@ -1357,7 +1357,7 @@ async function handleBatchAddKnownFriendGids() {
         </div>
 
         <div v-if="blacklist.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
-          <div class="i-carbon-user-x-ray mx-auto mb-3 text-4xl text-gray-300" />
+          <div class="i-carbon-user-x-ray mx-auto mb-3 text-4xl text-ink-3" />
           暂无黑名单好友
         </div>
 
@@ -1403,7 +1403,7 @@ async function handleBatchAddKnownFriendGids() {
         </div>
 
         <div v-if="stealBlacklist.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
-          <div class="i-carbon-rule mx-auto mb-3 text-4xl text-gray-300" />
+          <div class="i-carbon-rule mx-auto mb-3 text-4xl text-ink-3" />
           暂无「不偷」的好友
         </div>
 
@@ -1467,7 +1467,7 @@ async function handleBatchAddKnownFriendGids() {
         </div>
 
         <div v-else-if="visibleInteractRecords.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
-          <div class="mx-auto mb-3 text-4xl text-gray-300">
+          <div class="mx-auto mb-3 text-4xl text-ink-3">
             👀
           </div>
           暂无访客记录

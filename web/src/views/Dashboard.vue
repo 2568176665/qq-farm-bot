@@ -524,7 +524,7 @@ useIntervalFn(updateCountdowns, 1000)
             <div
               v-for="(val, key) in filteredOperations"
               :key="key"
-              class="flex items-center justify-between rounded-xl bg-surface2 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30"
+              class="flex items-center justify-between rounded-xl bg-surface2 px-3 py-2 transition-transform hover:scale-105"
             >
               <div class="flex items-center gap-2">
                 <span class="select-none text-base 2xl:text-lg" :class="getOpIcon(key)" />
