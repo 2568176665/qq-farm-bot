@@ -65,6 +65,24 @@
 
 活跃 fork 中 `404`/`li` 都没有的独立改动，目前只有 [ZEEYOOJUU](https://github.com/ZEEYOOJUU/qq-farm-bot-404) 的变异作物动画（雾团 + 三层错峰烟团，`MutantAnimationOverlay.vue` 与 `docs/mutant-animation-overlay.md`）。其余 fork 的提交基本是上述 30 个提交的下游或针对其它基座的修补。
 
+## 2026-12-11 本轮合入记录
+
+从 `muyuewang/qq-farm-bot-li`（`57975afb`）与 `muyuewang/qq-farm-bot-404`（`690ba7e2`）按文件移植，逐项适配本仓库的目录结构与既有实现：
+
+| 合入项 | 来源 | 适配说明 |
+| --- | --- | --- |
+| 日志重复抑制 + 实时日志批量下发 | `li` `log-throttle` / `realtime-log-batcher` / `log-buffer` | 新增 `core/src/utils/log-throttle.ts`、`core/src/services/realtime-log-batcher.ts`、`web/src/utils/log-buffer.ts`；`log()` 支持 `meta.throttle`，socket 改发 `log:batch`，日志文件按 20MB×5 轮转 |
+| 账号运行状态机 | `li` `account-runtime-state` | 只落本地实际会产生的四个状态（登录中/运行中/停止中/已停止）；掉线重登两个状态需要微信在线保障那批能力，暂未引入 |
+| 神秘商人读取单飞 + 15s TTL | `404` `232435aa` | 购买前后用 `force=true` 绕过缓存，保留本仓库更严的回包核对 |
+| 偷菜 `1001040` 短冷却 | `404` `3b301368` | 新增 `steal-gone-cache.ts`；`stealHarvest` 改为返回 `effect: confirmed / gone`，保留对非法好友访问错误的重新抛 |
+| 好友不偷名单 + 成熟后延迟 | `404` `7e35c699` | `steal-ripe-cache.ts` 原样复用；`buildFriendVisitPlan` 的新入参改成可选（缺省时行为与旧版一致），避免既有测试夹具全部重写 |
+| SMTP 邮件推送渠道 | `li`（`ccpopy` 亦有） | 新增 `config/email.ts`、`services/email-push.ts`、`controllers/admin/smtp-routes.ts`、`SmtpSettings.vue`；新增依赖 `nodemailer` |
+| 节令自动领取/答题 | `li` `solar-calendar-auto` | 去掉上游的 `phaseMs` 错峰（本仓库调度器不支持），改为首轮 150s 延后 + 实例级间隔 |
+| 图鉴自动领奖 | `li` `illustrated-automation` | 挂到每日例程的 30s 定时器上，由 `isDue()` 门控成 5 分钟一轮；`claimIllustratedRewards` 增加 `canContinue / beforeSend / skipUnavailable` |
+| 自动投放道具查亲密度额度 | `li` `close-friend-auto` 的判定 | 未整模块合入（与本仓库既有 `friend_item_auto_place` + `close-friend-auto-reward` 重复），只补投放前的每周额度检查 |
+
+未合入：`maple-market`（与 `yishuhuanfu` 同活动组互斥）、`404` 的整树（缺 `packages/session-contract` / `core/src/turbo` 等本仓库架构件）、全站设计令牌 UI（约 282 个前端文件，单独评估）、微信在线保障（`wx-keepalive` 等，需随 worker 与登录链路一并改造）、QQ 机器人推送（1444 + 786 行，单独一批）。
+
 ## 后续手动对比与合并命令
 
 ```bash
