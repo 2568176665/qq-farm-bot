@@ -68,6 +68,13 @@ async function request(url: string, cookies: Map<string, string>, init: RequestI
             }
         }
         throw new Error('Too many redirects while contacting WeChat');
+    } catch (error: any) {
+        if (error?.name === 'AbortError')
+            throw new Error(`微信接口请求超时 (${Math.round(timeout / 1000)}s)`);
+        const cause = error?.cause;
+        if (cause)
+            throw new Error(`微信接口请求失败: ${cause.code || cause.message || 'unknown'}`);
+        throw error;
     } finally {
         clearTimeout(timer);
     }
