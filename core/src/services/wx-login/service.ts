@@ -8,7 +8,7 @@ const CALLBACK_URL = 'https://yybadaccess.3g.qq.com/pc_yyb/pcyyb_oauth';
 const LOGIN_BUFFER_URL = 'https://yybadaccess.3g.qq.com/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth';
 const USER_INFO_URL = 'https://yybadaccess.3g.qq.com/pc_yyb/pcyyb_get_user_info';
 const OAUTH_APP_ID = 'wxd44977328b36e647';
-const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.7559.248 Safari/537.36 YYBAppClient/5.10.7600.6722';
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
 
 export type ScanStatus = 'waiting' | 'scanned' | 'authorized' | 'cancelled' | 'expired';
@@ -16,8 +16,10 @@ export type ScanStatus = 'waiting' | 'scanned' | 'authorized' | 'cancelled' | 'e
 export interface WxLoginSession {
     cookies: Map<string, string>;
     uuid: string;
-    /** 应用宝网关要求 OAuth state 为纯数字，且创建与兑换必须一致。 */
+    /** 应用宝网关要求 OAuth state 为 32 位十六进制，兑换时用同名 guid Cookie 校验。 */
     state: string;
+    /** 与 state 配对上报的 36 位十六进制设备标识。 */
+    qimei36: string;
     oauthCode?: string;
     openid?: string;
     nickname?: string;
@@ -56,7 +58,8 @@ async function request(url: string, cookies: Map<string, string>, init: RequestI
         for (let redirects = 0; redirects <= 5; redirects++) {
             const headers = new Headers(init.headers);
             headers.set('User-Agent', USER_AGENT);
-            if (cookies.size) headers.set('Cookie', cookieHeader(cookies));
+            const extraCookie = headers.get('Cookie');
+            if (cookies.size || extraCookie) headers.set('Cookie', [cookieHeader(cookies), extraCookie].filter(Boolean).join('; '));
             const response = await fetch(currentUrl, { ...init, method, body, headers, redirect: 'manual', signal: controller.signal });
             storeCookies(cookies, response.headers);
             const location = response.headers.get('location');
@@ -172,8 +175,8 @@ async function fetchUserInfo(
 export class WxLoginService {
     async createQrSession(): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const cookies = new Map<string, string>();
-        // 官方客户端用 100 * Math.random() 生成 state；非数字 state 会被网关直接拒为 HTTP 403。
-        const state = String(100 * Math.random());
+        const state = crypto.randomBytes(16).toString('hex');
+        const qimei36 = crypto.randomBytes(18).toString('hex');
         const params = new URLSearchParams({
             appid: OAUTH_APP_ID,
             redirect_uri: `${CALLBACK_URL}?login_type=WX`,
@@ -189,7 +192,7 @@ export class WxLoginService {
         if (!uuid) throw new Error('Unable to parse the WeChat QR session');
         const qr = await request(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, cookies);
         if (qr.status < 200 || qr.status >= 300) throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
-        return { session: { cookies, uuid, state }, qr: qr.body };
+        return { session: { cookies, uuid, state, qimei36 }, qr: qr.body };
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
@@ -214,9 +217,9 @@ export class WxLoginService {
 
     async confirm(session: WxLoginSession): Promise<{ openid: string; loginBuffer: string }> {
         if (!session.oauthCode) throw new Error('Waiting for scan authorization');
-        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: session.state || String(100 * Math.random()) });
+        const params = new URLSearchParams({ login_type: 'WX', code: session.oauthCode, state: session.state });
         const callback = await request(`${CALLBACK_URL}?${params}`, session.cookies, {
-            headers: { Referer: 'https://open.weixin.qq.com/', Origin: 'https://open.weixin.qq.com' },
+            headers: { Referer: 'https://open.weixin.qq.com/', Cookie: `guid=${session.state}; qimei36=${session.qimei36}` },
         });
         if (callback.status < 200 || callback.status >= 400) {
             const detail = callback.body.toString('utf8').slice(0, 200).replace(/\s+/g, ' ');

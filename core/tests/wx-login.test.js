@@ -32,7 +32,8 @@ test('WeChat confirm fetches user info and uses nick_name for the session nickna
                 ['refreshtoken', 'refresh-token-value'],
             ]),
             uuid: 'uuid',
-            state: '49.57735723381141',
+            state: '49e5773f5781149a0c3f5a1e6b7d2c84',
+            qimei36: '0123456789abcdef0123456789abcdef0123',
             oauthCode: 'oauth-code',
         };
 
@@ -44,8 +45,11 @@ test('WeChat confirm fetches user info and uses nick_name for the session nickna
             '/pc_yyb/pcyyb_get_user_info',
         ]);
         assert.equal(session.nickname, 'wechat-nickname');
-        // 应用宝网关对非数字 state 直接回 HTTP 403，回调必须原样带创建时的数字 state。
-        assert.equal(new URL(calls[0].url).searchParams.get('state'), '49.57735723381141');
+        // 应用宝网关按 state 校验 guid/qimei36 Cookie，三者不一致直接回 HTTP 403。
+        assert.equal(new URL(calls[0].url).searchParams.get('state'), '49e5773f5781149a0c3f5a1e6b7d2c84');
+        const callbackCookies = calls[0].init.headers.get('Cookie');
+        assert.match(callbackCookies, /(?:^|; )guid=49e5773f5781149a0c3f5a1e6b7d2c84(?:;|$)/);
+        assert.match(callbackCookies, /(?:^|; )qimei36=0123456789abcdef0123456789abcdef0123(?:;|$)/);
         const infoHeaders = calls[2].init.headers;
         const timestamp = infoHeaders.get('Ual-Access-Timestamp');
         const nonce = infoHeaders.get('Ual-Access-Nonce');
