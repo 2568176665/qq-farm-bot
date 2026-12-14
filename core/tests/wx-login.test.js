@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 
 const { WxLoginService } = require('../dist/services/wx-login/service');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
+const { YYB_CLIENT_UA } = require('../dist/services/wx-login/channels/appstore');
 
 /** loginBuffer 是 base64 protobuf，field 3 声明宿主 AppID。 */
 function makeLoginBuffer(hostAppId = 'wxd44977328b36e647') {
@@ -59,12 +60,15 @@ test('扫码确认走渠道层：应用宝 guid 会话回调取 cookie → 换 l
             '/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth',
             '/pc_yyb/pcyyb_get_user_info',
         ]);
-        // OAuth 网关校验：桌面客户端 UA、微信 Referer、guid 头、state 与 Cookie guid 一致。
+        // OAuth 网关校验：官方 UA（浏览器串 + YYBAppClient）、微信 Referer、guid 头、
+        // state 与 Cookie guid 一致，并且 Cookie 里必须有 36 位 qimei36。
         const callbackHeaders = calls[0].init.headers;
-        assert.equal(callbackHeaders.get('User-Agent'), 'YYBAppClient/5.10.8200.6949');
+        assert.equal(callbackHeaders.get('User-Agent'), YYB_CLIENT_UA);
+        assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*YYBAppClient\/5\.10\.8200\.6949$/);
         assert.equal(callbackHeaders.get('Referer'), 'https://open.weixin.qq.com/');
         assert.equal(callbackHeaders.get('Ual-Access-Guid'), guid);
         assert.match(callbackHeaders.get('Cookie'), new RegExp(`(^|;\\s*)guid=${guid}`));
+        assert.match(callbackHeaders.get('Cookie'), /(^|;\s*)qimei36=[0-9a-f]{36}(;|$)/);
         assert.match(String(calls[0].url), new RegExp(`[?&]state=${guid}$`));
         // guid 随凭据留痕，供账号审计与风控。
         assert.equal(session.providerData?.guid, guid);

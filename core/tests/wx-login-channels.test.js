@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { getChannel, listChannels, defaultChannel, CHANNELS, isChannelAvailable } = require('../dist/services/wx-login/channels/registry');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
 const { loginBufferHostAppId } = require('../dist/services/wx-login/channels/types');
-const { guidRegistrar, newAppStoreGuid, YYB_CLIENT_UA, WEIXIN_REFERER } = require('../dist/services/wx-login/channels/appstore');
+const { guidRegistrar, newAppStoreGuid, newQimei36, YYB_CLIENT_UA, WEIXIN_REFERER } = require('../dist/services/wx-login/channels/appstore');
 const { encodeClientFrame, parseWsUrl } = require('../dist/services/wx-login/channels/ws');
 const { ChannelExchangeError } = require('../dist/services/wx-login/channels/types');
 const { WxLoginService, describeChannelError } = require('../dist/services/wx-login/service');
@@ -251,7 +251,10 @@ test('WebSocket 帧编码与 URL 解析', () => {
 test('应用宝 guid 与常量形态', () => {
     assert.match(newAppStoreGuid(), /^[0-9a-f]{32}$/);
     assert.notEqual(newAppStoreGuid(), newAppStoreGuid(), '每次扫码用新 guid');
-    assert.equal(YYB_CLIENT_UA, 'YYBAppClient/5.10.8200.6949');
+    assert.match(newQimei36(), /^[0-9a-f]{36}$/);
+    assert.notEqual(newQimei36(), newQimei36(), '每次扫码用新 qimei36');
+    // 网关校验完整官方 UA：浏览器串前缀 + YYBAppClient 客户端标识缺一不可。
+    assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*Chrome\/[0-9.]+ Safari\/537\.36 YYBAppClient\/[0-9.]+$/);
     assert.equal(WEIXIN_REFERER, 'https://open.weixin.qq.com/');
 });
 

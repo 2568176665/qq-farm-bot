@@ -23,9 +23,17 @@ const USER_INFO_URL = `${YYB_HOST}/pc_yyb/pcyyb_get_user_info`;
  *  注意 wss 域名是 yybadaccessuse（多一个 use），与 HTTP 的 yybadaccess 不是同一个主机；
  *  实测连 yybadaccess 会被网关 404。 */
 const SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
-/** 官方客户端身份与回调页来源，OAuth 网关同时校验这两项。 */
-export const YYB_CLIENT_UA = 'YYBAppClient/5.10.8200.6949';
+/**
+ * 官方客户端身份与回调页来源，OAuth 网关同时校验这两项。
+ * UA 必须是「浏览器串 + YYBAppClient/<版本>」的完整形态，只发客户端标识会被 403。
+ */
+export const YYB_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.7559.248 Safari/537.36 YYBAppClient/5.10.8200.6949';
 export const WEIXIN_REFERER = 'https://open.weixin.qq.com/';
+
+/** 36 位小写十六进制设备标识，回调时必须与 guid 一起作为 Cookie 上报。 */
+export function newQimei36(): string {
+    return crypto.randomBytes(18).toString('hex');
+}
 /** 官方网页脚本里的 Ual-Access 签名口令，非用户凭据。 */
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
 const DEFAULT_EXPIRES_IN_SECONDS = 7200;
@@ -210,8 +218,9 @@ export const appstoreChannel: ScanChannel = {
         const timeout = ctx.timeoutMs ?? 35_000;
         const guid = ctx.state;
         const host = new URL(YYB_HOST).hostname;
-        // state 与 Cookie: guid 必须一致，回调前把 guid 写进会话 cookie。
+        // 2026-12-11 起网关要求回调同时带 guid 与 qimei36，且 guid 与 state 一致。
         ctx.jar.set(host, 'guid', guid);
+        ctx.jar.set(host, 'qimei36', newQimei36());
         const params = new URLSearchParams({ login_type: 'WX', code, state: guid });
         const callback = await httpRequest(`${CALLBACK_URL}?${params.toString()}`, ctx.jar, {
             timeout,
