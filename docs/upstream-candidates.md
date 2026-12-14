@@ -83,6 +83,41 @@
 
 未合入：`maple-market`（与 `yishuhuanfu` 同活动组互斥）、`404` 的整树（缺 `packages/session-contract` / `core/src/turbo` 等本仓库架构件）、全站设计令牌 UI（约 282 个前端文件，单独评估）、微信在线保障（`wx-keepalive` 等，需随 worker 与登录链路一并改造）、QQ 机器人推送（1444 + 786 行，单独一批）。
 
+## 2026-12-14 复查与合入
+
+### 复查结论
+
+| 来源 | 最新提交 | 变化 | 结论 |
+| --- | --- | --- | --- |
+| `ccpopy/qq-farm-bot-upstream` | `edb155c`（12-03） | 无新增 | 上次已复查完 |
+| `shufflewzc/qq-farm-bot` | `bd76e15`（11-27） | 无新增 | 已全部合入 |
+| `liyangpengs/qq-farm-bot` | `5049f69`（11-25） | 无新增 | 已停更 |
+| `muyuewang/qq-farm-bot-li` | `57975afb` → `d3cd676b`（12-14） | +51 个提交 | 本轮主力来源 |
+| `muyuewang/qq-farm-bot-404` | `690ba7e2` → `fcd003c9`（12-13） | +25 个提交 | 与 `li` 同批内容的镜像 |
+
+GitHub 同类项目扫描（12-12～12-14 有更新）：[hb268039591/qq-farm-bot-auto-refresh](https://github.com/hb268039591/qq-farm-bot-auto-refresh)（32★，合并版，主打微信凭证续期 / 自动刷新 Code / 掉线重登，但基于旧架构无 `session-contract`，同样能力直接从 `li` 取）；`Foch0x97`、`9527-bit`、`Phantom-MacArthur/qq-farm-bot-sl`、`Anrylin`（安装包仓库）等均为 `li`/`404` 下游改版，无独有功能；`hacker-frok/qq-farm-bot-ai`、`XyhTender/qq-farm-automation-bot`、`BUGDey`、`rainnight6/qq-farm-copilot` 技术路线不同，代码不可直接复用。
+
+### 本轮合入项
+
+| 合入项 | 来源 | 适配说明 |
+| --- | --- | --- |
+| 客户端 `1.18.1.20_20261210` 与双端 TSDK | `li` `1d201ddb` / `d54d72dd` | QQ `v3.9.0.1797075610` / 微信 `v3.9.0.1797074874`；凭据向量重算并冻结（前 40 字节不变、尾部整段变化） |
+| 12-11 游戏配置与贴图 | `li` `ea15e10c` | 只取语义有变化的表（`Plant.json` 键序重排不动）、`plant_images` 只补缺失的 273 套（保留本仓库既有高清 12 套）、`InvalidPlants` / `EventPlants` / `MutantGroupSource` 等依赖未合入代码的表不取 |
+| 川蜀纪行宠物旅行 | `li` `ed48991e`～`d3cd676b` | 协议 2 个 proto、服务 1870 行、自动化 731 行、路由、快照、前端面板与 111 个素材；`data-provider` 与 `worker` 两层白名单同步补齐，调度器不支持 `phaseMs` 改为固定 10 分钟 |
+| 场景装扮与宠物装扮商店 | `li` `650872b8` / `266f476e` | `skin-shop` 服务 + 商城「场景装扮」页签 + 宠物子页；新增契约测试保证路由 / provider / worker / proto 四处对齐 |
+| 微信保活、凭证续期与掉线重登 | `li`（12-11～12-12） | 整个 `wx-login` 换成渠道层（应用宝 / 手游助手 / 雷电），新增 `wx-credential` / `code-watch` / `wx-keepalive` / `preflight-stats`，账号状态机扩到六态，账号列表只下发续期能力标记 |
+| 面板只读接口跳过互斥队列 | `li` `4c0617b1` | 57 个只读方法直接执行；新增契约测试防止写操作混入 |
+| 以薯换福自动化下线 | `li` `67a61bba` / `404` `33b3a818` | 活动窗口 12-10 已结束，删除自动化与 10 个开关，保留手工活动页与路由 |
+
+### 本轮未合入
+
+- **QQ 机器人单聊推送**（`qq-bot-push` 1444 + 786 行）：与现有 pushoo / SMTP 渠道功能重叠，单独评估
+- **账号卡片的凭证徽章、手动续期按钮**与 **WxLoginModal 的渠道下拉**：后端接口与 `/api/wx-login/channels` 已就绪，界面未跟；默认渠道仍是应用宝（本仓库 12-13 的 403 修复与其 guid 注册方案一致）
+- **`404` 的整树 UI 改造**（变异动画、详情卡片、设计令牌）：单独一批
+
+验证方式：`core` 定向 `node --test`（登录渠道、账号状态、配置持久化、旅行协议、装扮契约、只读契约等）+ `web` `vue-tsc -b` 与 `HEAD` 基线错误数一致。未做在线联调：旅行、装扮、续期三条链路都只经过离线测试与静态契约。
+
+
 ## 后续手动对比与合并命令
 
 ```bash

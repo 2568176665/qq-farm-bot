@@ -4,14 +4,22 @@ const { mountWxLoginRoutes } = require('../src/controllers/admin/wx-login-routes
 const { handleApiError } = require('../src/controllers/admin/middleware');
 const { runExclusiveAutomationTask } = require('../src/services/automation-lock');
 
-test('清理不存在的微信登录任务可重复执行', () => {
+test('清理不存在的微信登录任务返回 404 而不是抛错', () => {
     const routes = new Map();
     const app = { use() {}, post() {}, get() {}, delete: (path, handler) => routes.set(path, handler) };
     mountWxLoginRoutes(app, { tokens: new Set() });
     let response;
-    const res = { json: value => { response = value; return res; }, status: () => { throw new Error('unexpected status'); } };
-    routes.get('/api/wx-login/tasks/:taskId')({ params: { taskId: 'missing' } }, res);
-    assert.deepEqual(response, { ok: true });
+    let status = 0;
+    const res = {
+        json: value => { response = value; return res; },
+        status: value => { status = value; return res; },
+    };
+    // routes 是 Map：读取挂载的 handler 必须用 get，Map 自带的 delete 会把条目删掉。
+    const handler = routes.get('/api/wx-login/tasks/:taskId');
+    assert.equal(typeof handler, 'function');
+    handler({ params: { taskId: 'missing' } }, res);
+    assert.equal(status, 404);
+    assert.deepEqual(response, { ok: false, error: 'Login task not found or expired' });
 });
 
 test('等待锁超时返回可识别的繁忙状态且不执行过期任务', async () => {

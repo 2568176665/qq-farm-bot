@@ -216,6 +216,8 @@ test('上游 Worker 的登录与跨日强制任务遵守邮箱时刻，同日整
         '../services/warehouse': { openCharitySettlementGiftPacksSilently: async () => { otherRoutines += 1; } },
         '../services/share': { checkDailyShareStatus: noop },
         '../services/monthcard': { performDailyMonthCardGift: noop },
+        // 登录后的日常链会问图鉴自动领奖是否到期，不桩就见不到「同日整点只跑邮箱」。
+        '../services/illustrated-automation': { isDue: () => false },
         '../services/mall': { buyFreeGifts: noop },
         '../services/qqvip': { performDailyVipGift: noop },
         '../utils/utils': { ...h.utils, setLogHook: noop },
