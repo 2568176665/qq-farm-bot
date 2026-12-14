@@ -1,6 +1,7 @@
 import type { ActivityGameplayModule, ResolvedActivityGameplay } from './types'
 import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/activity-center'
 import { charityGameplay } from './charity'
+import { chuanshuGameplay } from './chuanshu'
 import { petGameplay } from './pet'
 import { qingMeiGameplay } from './qingmei'
 import { qixiGameplay } from './qixi'
@@ -19,6 +20,7 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   qingmei: qingMeiGameplay,
   charity: charityGameplay,
   weather: weatherGameplay,
+  chuanshu: chuanshuGameplay,
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
@@ -36,6 +38,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qixi'
   if (activity.detailTarget === 'qingmei')
     return 'qingmei'
+  if (activity.detailTarget === 'trip' || activity.detailTarget === 'pass' || activity.detailTarget === 'map' || activity.detailTarget === 'memory')
+    return 'chuanshu'
   if (activity.detailTarget)
     return 'stellar'
 
@@ -50,6 +54,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qingmei'
   if (['2026090900', '2026090901'].some(id => activityIds.has(id)))
     return 'charity'
+  if (['2026122500', '2026122501'].some(id => activityIds.has(id)))
+    return 'chuanshu'
 
   const name = activity.name.trim()
   if (name.includes('雨落成诗'))
@@ -60,6 +66,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qingmei'
   if (name.includes('公益小红花'))
     return 'charity'
+  if (name.includes('川蜀'))
+    return 'chuanshu'
   if (/千星|星砂|星宿|节令/.test(name))
     return 'stellar'
   return null

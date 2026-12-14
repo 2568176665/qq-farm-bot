@@ -21,6 +21,7 @@ const { createQixiActivityService } = require('./activity-center/qixi');
 const { createQingMeiActivityService } = require('./activity-center/qingmei');
 const { createPetDiaryService } = require('./activity-center/pet-diary');
 const { createYishuHuanfuActivityService } = require('./activity-center/yishuhuanfu');
+const { createTravelService } = require('./activity-center/travel');
 const {
     createEmptyCharityRedFlowerState,
     loadCharityRedFlowerState,
@@ -597,6 +598,24 @@ async function getCurrentYishuHuanfuActivity() {
     return yishuHuanfuService.getCurrentYishuHuanfuActivity();
 }
 
+const travelService = createTravelService({
+    types,
+    sendMsgAsync,
+    getBag,
+    getBagItems,
+    getServerTimeSec,
+    int64String,
+    int64Number,
+    itemDto,
+    businessError,
+    serializeMutation,
+    // 明信片持卡回包（GetFriendCardCounts）只有 uid，没有昵称：缺名字时回退到好友列表。
+    // 好友列表自己会合并同优先级请求，这里按低优先级取，不抢巡田/活动的通道。
+    getFriendList: (forceSync: boolean, priority: 'low' | 'normal') => (
+        require('./friend/api').getAllFriends(forceSync, priority)
+    ),
+});
+
 function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
     const result = mutationTail.then(operation, operation);
     mutationTail = result.then(() => undefined, () => undefined);
@@ -662,4 +681,31 @@ module.exports = {
     shareYishuHuanfuShop: yishuHuanfuService.shareYishuHuanfuShop,
     importYishuHuanfuShareKey: yishuHuanfuService.importYishuHuanfuShareKey,
     forgetYishuHuanfuShareKey: yishuHuanfuService.forgetYishuHuanfuShareKey,
+    // 川蜀纪行 · 宠物旅行（活动 2026122501）
+    getTravelActivity: travelService.getTravelActivity,
+    getTravelTrip: travelService.getTravelTrip,
+    getTravelMemory: travelService.getTravelMemory,
+    getTravelInvites: travelService.getTravelInvites,
+    getTravelMap: travelService.getTravelMap,
+    getTravelDiaries: travelService.getTravelDiaries,
+    getTravelPass: travelService.getTravelPass,
+    claimTravelPass: travelService.claimTravelPass,
+    placeTravelItem: travelService.placeTravelItem,
+    sendTravelInvite: travelService.sendTravelInvite,
+    acceptTravelInvite: travelService.acceptTravelInvite,
+    claimTravelInitialItem: travelService.claimTravelInitialItem,
+    claimTravelLetter: travelService.claimTravelLetter,
+    claimTravelSettle: travelService.claimTravelSettle,
+    buyTravelFood: travelService.buyTravelFood,
+    withdrawTravelDog: travelService.withdrawTravelDog,
+    deployTravelDog: travelService.deployTravelDog,
+    unlockTravelCard: travelService.unlockTravelCard,
+    getTravelCardHolders: travelService.getTravelCardHolders,
+    getTravelCardInbox: travelService.getTravelCardInbox,
+    giftTravelCard: travelService.giftTravelCard,
+    requestTravelCard: travelService.requestTravelCard,
+    claimTravelCardGift: travelService.claimTravelCardGift,
+    agreeTravelCardRequest: travelService.agreeTravelCardRequest,
+    declineTravelCardRequest: travelService.declineTravelCardRequest,
+    markTravelCardsRead: travelService.markTravelCardsRead,
 };

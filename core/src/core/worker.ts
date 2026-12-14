@@ -23,6 +23,7 @@ const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/s
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
 const { startYishuTimer, stopYishuTimer } = require('../services/yishuhuanfu-auto');
+const { startTravelTimer } = require('../services/travel-auto');
 const { createSolarCalendarAutomation, isSolarCalendarAutomationEnabled, SOLAR_CALENDAR_CHECK_INTERVAL_MS } = require('../services/solar-calendar-auto');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData } = require('../services/status');
@@ -552,6 +553,7 @@ function startBusinessLoops(): void {
     startRareShopTimer();
     startSolarCalendarTimer();
     startYishuTimer(workerScheduler, () => loginReady);
+    startTravelTimer(workerScheduler, () => loginReady);
 }
 
 let solarCalendarAutomation: any = null;
@@ -692,6 +694,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startRareShopTimer();
             startSolarCalendarTimer();
             startYishuTimer(workerScheduler, () => loginReady);
+            startTravelTimer(workerScheduler, () => loginReady);
         }
     }
 
@@ -1269,6 +1272,84 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'getPetDiaryFriend':
                     result = await require('../services/activity-center').getPetDiaryFriend(args[0]);
+                    break;
+                case 'getTravelActivity':
+                    result = await require('../services/activity-center').getTravelActivity();
+                    break;
+                case 'getTravelTrip':
+                    result = await require('../services/activity-center').getTravelTrip();
+                    break;
+                case 'getTravelMemory':
+                    result = await require('../services/activity-center').getTravelMemory();
+                    break;
+                case 'getTravelInvites':
+                    result = await require('../services/activity-center').getTravelInvites();
+                    break;
+                case 'getTravelMap':
+                    result = await require('../services/activity-center').getTravelMap();
+                    break;
+                case 'getTravelDiaries':
+                    result = await require('../services/activity-center').getTravelDiaries();
+                    break;
+                case 'getTravelPass':
+                    result = await require('../services/activity-center').getTravelPass();
+                    break;
+                case 'getTravelCardHolders':
+                    result = await require('../services/activity-center').getTravelCardHolders(undefined, args[0]);
+                    break;
+                case 'getTravelCardInbox':
+                    result = await require('../services/activity-center').getTravelCardInbox();
+                    break;
+                case 'claimTravelPass':
+                    result = await require('../services/activity-center').claimTravelPass();
+                    break;
+                case 'placeTravelItem':
+                    result = await require('../services/activity-center').placeTravelItem(undefined, args[0]);
+                    break;
+                case 'sendTravelInvite':
+                    result = await require('../services/activity-center').sendTravelInvite(undefined, args[0]);
+                    break;
+                case 'acceptTravelInvite':
+                    result = await require('../services/activity-center').acceptTravelInvite(undefined, args[0]);
+                    break;
+                case 'claimTravelInitialItem':
+                    result = await require('../services/activity-center').claimTravelInitialItem();
+                    break;
+                case 'claimTravelLetter':
+                    result = await require('../services/activity-center').claimTravelLetter();
+                    break;
+                case 'claimTravelSettle':
+                    result = await require('../services/activity-center').claimTravelSettle();
+                    break;
+                case 'buyTravelFood':
+                    result = await require('../services/activity-center').buyTravelFood(undefined, args[0], args[1]);
+                    break;
+                case 'withdrawTravelDog':
+                    result = await require('../services/activity-center').withdrawTravelDog();
+                    break;
+                case 'deployTravelDog':
+                    result = await require('../services/activity-center').deployTravelDog(undefined, args[0]);
+                    break;
+                case 'unlockTravelCard':
+                    result = await require('../services/activity-center').unlockTravelCard(undefined, args[0]);
+                    break;
+                case 'giftTravelCard':
+                    result = await require('../services/activity-center').giftTravelCard(undefined, args[0], args[1]);
+                    break;
+                case 'requestTravelCard':
+                    result = await require('../services/activity-center').requestTravelCard(undefined, args[0], args[1]);
+                    break;
+                case 'claimTravelCardGift':
+                    result = await require('../services/activity-center').claimTravelCardGift(undefined, args[0]);
+                    break;
+                case 'agreeTravelCardRequest':
+                    result = await require('../services/activity-center').agreeTravelCardRequest(undefined, args[0]);
+                    break;
+                case 'declineTravelCardRequest':
+                    result = await require('../services/activity-center').declineTravelCardRequest(undefined, args[0]);
+                    break;
+                case 'markTravelCardsRead':
+                    result = await require('../services/activity-center').markTravelCardsRead(undefined, args[0]);
                     break;
                 case 'claimCharityRedFlowerSeeds':
                     result = await require('../services/activity-center').claimCharityRedFlowerSeeds();

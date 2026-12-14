@@ -35,6 +35,31 @@ export interface AutomationConfig extends RanchAutomationConfig {
   /** 自动给白名单好友投放农场级道具（小兔子 / 发疯大葱 / 烟花桶）；默认关闭。 */
   friend_item_auto_place: boolean;
   close_friend_auto_reward: boolean;
+  /** 宠物旅行自动化：领奖 / 出游 / 买食物 / 看护换岗，默认全开 */
+  travel_auto_enabled: boolean;
+  travel_auto_claim_letter: boolean;
+  travel_auto_claim_settle: boolean;
+  travel_auto_claim_pass: boolean;
+  /** 出行初始道具（见面礼）：空请求、服务端幂等，重复调用不会重复发奖。 */
+  travel_auto_claim_initial: boolean;
+  /** @deprecated 旧的自动出游开关，已合并进 travel_auto_enabled；保留字段只为兼容旧配置。 */
+  travel_auto_start_trip: boolean;
+  travel_auto_buy_food: boolean;
+  /** 库存为 0 时允许用来买食物的货币：默认只开金币 */
+  travel_auto_buy_allow_gold: boolean;
+  travel_auto_buy_allow_coupon: boolean;
+  travel_auto_buy_allow_diamond: boolean;
+  travel_auto_guard_swap: boolean;
+  /** 自动收取好友赠来的明信片（重复卡会由服务端折成碎片，一并收下） */
+  travel_auto_claim_card: boolean;
+  /** 自动邀请同游：只在出发后 60 分钟窗口内、且只邀请白名单里的好友 */
+  travel_auto_invite: boolean;
+  /** 自动接受同游邀请：只接受白名单里的好友，自己已在旅行中时不接受 */
+  travel_auto_accept_invite: boolean;
+  /** 自动邀请白名单（好友 uid；空列表=一个都不邀请，不是「全部」） */
+  travel_auto_invite_uids: string[];
+  /** 自动接受白名单（好友 uid；空列表=一个都不接受） */
+  travel_auto_accept_uids: string[];
   task: boolean;
   fertilizer_gift: boolean;
   fertilizer_buy_organic: boolean;

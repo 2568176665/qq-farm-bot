@@ -103,6 +103,21 @@ watch(() => [props.accountId, props.connected, settings.value.automation.friend_
   void loadPlacementOptions()
 }, { immediate: true })
 
+/** 同游白名单用好友 uid（数字串）；好友列表没读到时只能保留已配置的 uid。 */
+const travelFriendOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
+  .map((friend: any) => ({
+    label: `${String(friend?.name || friend?.remark || '好友')}（${String(friend?.gid || '')}）`,
+    value: String(friend?.gid || ''),
+  }))
+  .filter(option => /^[1-9]\d{4,19}$/.test(option.value)))
+
+watch(() => [props.accountId, props.connected, settings.value.automation.travel_auto_enabled], () => {
+  const accountId = props.accountId
+  if (!accountId || !props.connected || !settings.value.automation.travel_auto_enabled)
+    return
+  void friendStore.fetchFriends(accountId)
+}, { immediate: true })
+
 const ripeningOnly = computed(() => ['normal_ripen', 'organic_ripen'].includes(settings.value.automation.fertilizer ?? 'none'))
 const ripeningEnabled = computed(() => ripeningOnly.value || settings.value.automation.fertilizer === 'smart')
 const ripeningFertilizerLabel = computed(() => settings.value.automation.fertilizer === 'normal_ripen' ? '普通化肥' : '有机化肥')
@@ -582,6 +597,104 @@ const ranchFeedStages = [
               </div>
               <p class="text-xs text-ink-3">
                 默认按 8:1 比较收获/偷菜数量，不合格的申请会直接拒绝。
+              </p>
+            </template>
+          </div>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+              <span class="i-carbon-earth text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                宠物旅行自动化
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                按加点自动选狗出游、缺货买食物，并自动领信件 / 游历结算 / 川蜀纪行奖励
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_enabled" class="automation-setting-item" label="开启宠物旅行自动化" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" class="automation-setting-item" label="自动领取信件奖励" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" class="automation-setting-item" label="自动领取游历结算 / 日记奖励" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" class="automation-setting-item" label="自动领取川蜀纪行战令" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" class="automation-setting-item" label="自动领取初始道具（见面礼）" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_card" class="automation-setting-item" label="自动收取好友赠送的明信片" />
+            </div>
+          </div>
+
+          <div v-if="settings.automation.travel_auto_enabled" class="mt-3 space-y-3 border-t border-info-border pt-3">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" class="automation-setting-item" label="守护中的狗先收回再出游，出发后自动补看护" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_food" class="automation-setting-item" label="食物库存为 0 时自动购买" />
+              </div>
+            </div>
+
+            <div v-if="settings.automation.travel_auto_buy_food" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" class="automation-setting-item" label="金币" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" class="automation-setting-item" label="点券" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" class="automation-setting-item" label="钻石" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_invite" class="automation-setting-item" label="自动邀请指定好友同游" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_accept_invite" class="automation-setting-item" label="自动接受指定好友的同游邀请" />
+              </div>
+            </div>
+
+            <template v-if="settings.automation.travel_auto_invite || settings.automation.travel_auto_accept_invite">
+              <NSelect
+                v-if="settings.automation.travel_auto_invite"
+                v-model:value="settings.automation.travel_auto_invite_uids"
+                multiple
+                filterable
+                clearable
+                :options="travelFriendOptions"
+                :loading="friendStore.loading"
+                placeholder="选择要自动邀请同游的好友（可多选）"
+              />
+              <NSelect
+                v-if="settings.automation.travel_auto_accept_invite"
+                v-model:value="settings.automation.travel_auto_accept_uids"
+                multiple
+                filterable
+                clearable
+                :options="travelFriendOptions"
+                :loading="friendStore.loading"
+                placeholder="选择要自动接受同游邀请的好友（可多选）"
+              />
+              <p v-if="friendStore.friendsError" class="text-xs text-danger">
+                {{ friendStore.friendsError }}
+              </p>
+              <p class="text-xs text-ink-3">
+                白名单为空时一个都不邀请、也不接受；邀请只在出发后 60 分钟窗口内发一次，接受需要自己在行程中。
               </p>
             </template>
           </div>

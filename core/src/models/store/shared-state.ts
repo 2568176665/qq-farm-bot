@@ -70,6 +70,29 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_help_protect_dog_ignore_exp_limit: true,
         friend_item_auto_place: false,
         close_friend_auto_reward: false,
+        // 宠物旅行自动化：常驻玩法，功能开关默认全开；
+        // 买食物默认只花金币，点券 / 钻石要用户显式打开（1001/1002/1004）。
+        travel_auto_enabled: true,
+        travel_auto_claim_letter: true,
+        travel_auto_claim_settle: true,
+        travel_auto_claim_pass: true,
+        // 出行初始道具（见面礼）：幂等领取，默认开
+        travel_auto_claim_initial: true,
+        // 旧字段保留给已有配置；自动出游现在只由 travel_auto_enabled 控制
+        travel_auto_start_trip: true,
+        travel_auto_buy_food: true,
+        travel_auto_buy_allow_gold: true,
+        travel_auto_buy_allow_coupon: false,
+        travel_auto_buy_allow_diamond: false,
+        /** 高加点狗在看守时先收回，出发后让另一条狗接替看护 */
+        travel_auto_guard_swap: true,
+        /** 收件箱里的好友赠卡（含重复卡折成的碎片）默认自动收下 */
+        travel_auto_claim_card: true,
+        /** 同游邀请 / 接受默认关：必须先勾白名单，否则等于给全部好友发邀请 */
+        travel_auto_invite: false,
+        travel_auto_accept_invite: false,
+        travel_auto_invite_uids: [],
+        travel_auto_accept_uids: [],
         task: true,
         fertilizer_gift: false,
         fertilizer_buy_organic: false,
@@ -447,6 +470,11 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                     const mm = Math.max(0, Math.min(59, Number(match[2])));
                     (cfg.automation as any)[k] = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
                 }
+            } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
+                // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
+                (cfg.automation as any)[k] = Array.isArray(v)
+                    ? [...new Set(v.map(uid => String(uid).trim()).filter(uid => /^[1-9]\d{4,19}$/.test(uid)))]
+                    : [];
             } else {
                 (cfg.automation as any)[k] = !!v;
             }
