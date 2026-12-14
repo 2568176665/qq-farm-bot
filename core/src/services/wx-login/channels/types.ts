@@ -47,6 +47,8 @@ export interface RefreshContext extends ExchangeContext {
 export interface OAuthSpec {
     url: string;
     state: string;
+    /** 拉扫码页时使用的 UA；网关会校验会话是否由官方客户端身份创建。 */
+    userAgent?: string;
 }
 
 /** 渠道兑换失败：stage 用于分层诊断，code 只保留数字业务码。 */

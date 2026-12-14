@@ -214,8 +214,10 @@ test('腾讯手游助手：回调缺少运行时授权时拒绝', async () => {
 test('service：应用宝可创建扫码会话（guid 注册桩），雷电不能走自动连回', async () => {
     const service = new WxLoginService();
     const originalFetch = global.fetch;
+    const calls = [];
     // 二维码页 + 二维码图片。
-    global.fetch = async (url) => {
+    global.fetch = async (url, init = {}) => {
+        calls.push({ url: String(url), init });
         if (String(url).includes('open.weixin.qq.com')) {
             return response('<img src="https://open.weixin.qq.com/connect/qrcode/uuid-value">', [], 200);
         }
@@ -227,6 +229,9 @@ test('service：应用宝可创建扫码会话（guid 注册桩），雷电不�
         assert.equal(session.channel, 'appstore');
         assert.equal(session.state, registered[0], '会话 state 即注册的 guid');
         assert.equal(registered[0].length, 32);
+        // 扫码页按官方客户端 UA 拉取，否则回调侧会认为会话身份不一致。
+        const pageCall = calls.find((call) => call.url.includes('/connect/qrconnect'));
+        assert.equal(pageCall.init.headers.get('User-Agent'), YYB_CLIENT_UA);
     }
     finally {
         global.fetch = originalFetch;

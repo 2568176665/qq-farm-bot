@@ -231,7 +231,7 @@ export const appstoreChannel: ScanChannel = {
             fast_login: '1',
             self_redirect: 'true',
         });
-        return { url: `https://open.weixin.qq.com/connect/qrconnect?${params.toString()}`, state: guid };
+        return { url: `https://open.weixin.qq.com/connect/qrconnect?${params.toString()}`, state: guid, userAgent: YYB_CLIENT_UA };
     },
 
     async exchange(code: string, ctx: ExchangeContext): Promise<ChannelCredential> {

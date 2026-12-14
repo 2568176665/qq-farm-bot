@@ -142,7 +142,8 @@ export class WxLoginService {
         const jar = new CookieJar();
         // 渠道可能需要先做异步激活（应用宝 guid 注册），再生成 OAuth 地址。
         const spec = await channel.buildOAuth();
-        const page = await httpRequest(spec.url, jar);
+        // 扫码页也要用渠道声明的 UA 拉取：应用宝会话按官方客户端身份创建，UA 不一致会在回调被拒。
+        const page = await httpRequest(spec.url, jar, spec.userAgent ? { headers: { 'User-Agent': spec.userAgent } } : {});
         if (page.status < 200 || page.status >= 300) {
             throw new Error(`Unable to create WeChat QR session (HTTP ${page.status})`);
         }
