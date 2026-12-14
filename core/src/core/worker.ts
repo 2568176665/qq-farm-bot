@@ -22,7 +22,6 @@ const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../co
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
-const { startYishuTimer, stopYishuTimer } = require('../services/yishuhuanfu-auto');
 const { startTravelTimer } = require('../services/travel-auto');
 const { createSolarCalendarAutomation, isSolarCalendarAutomationEnabled, SOLAR_CALENDAR_CHECK_INTERVAL_MS } = require('../services/solar-calendar-auto');
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
@@ -552,7 +551,6 @@ function startBusinessLoops(): void {
     startMysteryShopTimer();
     startRareShopTimer();
     startSolarCalendarTimer();
-    startYishuTimer(workerScheduler, () => loginReady);
     startTravelTimer(workerScheduler, () => loginReady);
 }
 
@@ -693,7 +691,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startMysteryShopTimer();
             startRareShopTimer();
             startSolarCalendarTimer();
-            startYishuTimer(workerScheduler, () => loginReady);
             startTravelTimer(workerScheduler, () => loginReady);
         }
     }
@@ -942,7 +939,6 @@ function quiesceBot(reason: string, detach = false): void | Promise<void> {
     stopFriendCheckLoop();
     stopDailyRoutineTimer();
     cleanupTaskSystem();
-    stopYishuTimer(workerScheduler);
     workerScheduler.clearAll();
     detachRuntimeListeners();
     const done = detach ? detachHostedSession() : cleanup(reason);

@@ -1,7 +1,6 @@
 import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig } from '../../types/config';
 import { normalizeNotificationTypes } from '../../config/notification-types';
 import { PUSHOO_CHANNELS } from '../../config/push-channels';
-import { normalizeYishuDailyTime, YISHU_DAILY_DEFAULT_TIME } from '../../config/yishuhuanfu-window';
 export {};
 
 const { DEFAULT_TIME_ZONE, normalizeAutoCodeRefresh, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
@@ -120,18 +119,6 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
         skip_auto_social_cleanup: false,
         show_manual_fertilizer: true,
-        // 以薯换福按本项目保守默认：会改状态的自动动作全部关闭，由用户主动开启。
-        yishu_claim_seed: false,
-        yishu_share: false,
-        yishu_auto_sell: false,
-        yishu_claim_commission: false,
-        yishu_sell_fallback_own: false,
-        yishu_scan_friend_limit: 20,
-        yishu_scan_interval_minutes: 30,
-        yishu_sell_min_count: 1,
-        // 空串 = 不限时段；填 "HH:MM" 就等过了这个点才卖。
-        yishu_sell_after_time: '',
-        yishu_daily_time: YISHU_DAILY_DEFAULT_TIME,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -451,25 +438,6 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                     ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : '';
             } else if (k === 'rare_shop_stagger_minutes') {
                 cfg.automation.rare_shop_stagger_minutes = Math.max(0, Math.min(59, Math.floor(Number(v) || 0)));
-            } else if (k === 'yishu_scan_friend_limit') {
-                (cfg.automation as any)[k] = Math.max(1, Math.min(200, Number.parseInt(String(v), 10) || 60));
-            } else if (k === 'yishu_scan_interval_minutes') {
-                (cfg.automation as any)[k] = Math.max(5, Math.min(720, Number.parseInt(String(v), 10) || 30));
-            } else if (k === 'yishu_sell_min_count') {
-                (cfg.automation as any)[k] = Math.max(1, Math.min(10000, Number.parseInt(String(v), 10) || 1));
-            } else if (k === 'yishu_daily_time') {
-                cfg.automation.yishu_daily_time = normalizeYishuDailyTime(v);
-            } else if (k === 'yishu_sell_after_time') {
-                // "HH:MM" 是字符串项，走下面的 !!v 会被折成 true，时间闸门直接失效。
-                const raw = String(v ?? '').trim();
-                const match = /^(\d{1,2})\s*[:：]\s*(\d{1,2})$/.exec(raw);
-                if (!match) {
-                    (cfg.automation as any)[k] = '';
-                } else {
-                    const hh = Math.max(0, Math.min(23, Number(match[1])));
-                    const mm = Math.max(0, Math.min(59, Number(match[2])));
-                    (cfg.automation as any)[k] = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-                }
             } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
                 // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
                 (cfg.automation as any)[k] = Array.isArray(v)
