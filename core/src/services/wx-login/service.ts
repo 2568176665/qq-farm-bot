@@ -192,7 +192,10 @@ export class WxLoginService {
         try {
             credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state });
         } catch (error: any) {
-            throw new Error(describeChannelError(channel, error));
+            // 面板只看友好文案，原始阶段/HTTP 状态码留给日志。
+            const mapped: any = new Error(describeChannelError(channel, error));
+            mapped.detail = String(error?.message || error);
+            throw mapped;
         }
         const expires_in = positiveSeconds(credential.expiresIn);
         const expires_at = Number(credential.expiresAt) || Date.now() + expires_in * 1000;

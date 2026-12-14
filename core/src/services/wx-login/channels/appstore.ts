@@ -221,7 +221,9 @@ export const appstoreChannel: ScanChannel = {
 
     async buildOAuth(): Promise<OAuthSpec> {
         const guid = newAppStoreGuid();
-        await guidRegistrar.current(guid);
+        // 默认不做 subscribe 注册：2026-12-14 实测带注册的会话在 pcyyb_oauth 一律 403，
+        // 而不注册的旧实现（a24106cc）与 yybgo 都能过。需要排查 WSS 链路时用环境变量打开。
+        if (process.env.WX_APPSTORE_GUID_REGISTER === '1') await guidRegistrar.current(guid);
         const params = new URLSearchParams({
             appid: APPSTORE_APP_ID,
             redirect_uri: `${CALLBACK_URL}?login_type=WX`,
@@ -251,7 +253,19 @@ export const appstoreChannel: ScanChannel = {
             },
         });
         if (callback.status < 200 || callback.status >= 400) {
-            throw new ChannelExchangeError('appstore', 'oauth_callback', `HTTP ${callback.status}`);
+            // 回包里带业务码（如 -107 无权限）时一并抛出，日志能区分 UA/state 与授权权限问题。
+            let businessCode: number | null = null;
+            try {
+                businessCode = numericCode(parseJson(callback.body)?.code);
+            } catch {
+                businessCode = null;
+            }
+            throw new ChannelExchangeError(
+                'appstore',
+                'oauth_callback',
+                `HTTP ${callback.status} code=${businessCode === null ? 'n/a' : businessCode}`,
+                businessCode,
+            );
         }
         const openid = ctx.jar.get(host, 'openid') || '';
         const accessToken = ctx.jar.get(host, 'accesstoken') || '';

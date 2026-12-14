@@ -10,12 +10,18 @@ const { encodeClientFrame, parseWsUrl } = require('../dist/services/wx-login/cha
 const { ChannelExchangeError } = require('../dist/services/wx-login/channels/types');
 const { WxLoginService, describeChannelError } = require('../dist/services/wx-login/service');
 
-/** 替换 guid 注册入口为桩，测试不连真实 WebSocket 网关。 */
+/** 替换 guid 注册入口为桩，测试不连真实 WebSocket 网关。注册默认关闭，用开关打开。 */
 function stubGuidRegistrar(task) {
     const original = guidRegistrar.current;
+    const previousEnv = process.env.WX_APPSTORE_GUID_REGISTER;
     const registered = [];
+    process.env.WX_APPSTORE_GUID_REGISTER = '1';
     guidRegistrar.current = async (guid) => { registered.push(guid); };
-    return Promise.resolve(task()).finally(() => { guidRegistrar.current = original; }).then((value) => ({ value, registered }));
+    return Promise.resolve(task()).finally(() => {
+        guidRegistrar.current = original;
+        if (previousEnv === undefined) delete process.env.WX_APPSTORE_GUID_REGISTER;
+        else process.env.WX_APPSTORE_GUID_REGISTER = previousEnv;
+    }).then((value) => ({ value, registered }));
 }
 
 /** 构造 loginBuffer：base64(protobuf)，field 3 是宿主 AppID。 */
@@ -95,14 +101,19 @@ test('各渠道 OAuth 参数符合渠道要求', () => {
     assert.match(ldplayer.searchParams.get('scope'), /snsapi_runtime_pcsdk/);
 });
 
-test('应用宝：guid 先注册再进 OAuth 地址，state 就是 guid', async () => {
+test('应用宝：默认不注册 guid，开关打开才先注册再进 OAuth 地址', async () => {
+    // 默认路径：不碰 WSS，state 仍是新的 32 位 guid。
+    const plain = await getChannel('appstore').buildOAuth();
+    assert.match(plain.state, /^[0-9a-f]{32}$/);
+    assert.equal(new URL(plain.url).searchParams.get('state'), plain.state);
+
     const { value: spec, registered } = await stubGuidRegistrar(async () => getChannel('appstore').buildOAuth());
     assert.equal(registered.length, 1);
     assert.match(registered[0], /^[0-9a-f]{32}$/);
     const url = new URL(spec.url);
     assert.equal(url.searchParams.get('appid'), 'wxd44977328b36e647');
     assert.match(url.searchParams.get('redirect_uri'), /pcyyb_oauth/);
-    assert.equal(url.searchParams.get('state'), registered[0], 'OAuth state 必须等于注册的 guid');
+    assert.equal(url.searchParams.get('state'), registered[0], '开关打开时 OAuth state 等于注册的 guid');
     assert.equal(spec.state, registered[0]);
 });
 
