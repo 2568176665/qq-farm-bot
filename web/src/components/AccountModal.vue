@@ -40,6 +40,8 @@ let wxPollController: AbortController | undefined
 let wxPollInFlight: Promise<void> | undefined
 let wxPollKey = ''
 let wxPendingCode = ''
+/** 扫码换回来的续期凭据：重新登录走 /code 写回，新账号随账号一起保存。 */
+let wxPendingCredential: any = null
 const qqTaskId = ref('')
 const qqStatus = ref('')
 const qqError = ref('')
@@ -142,7 +144,11 @@ async function submitPendingQrAccount(platform: 'wx' | 'qq') {
   }
 
   const payload: any = { name, code, platform, loginType: 'manual' }
+  if (platform === 'wx' && wxPendingCredential)
+    Object.assign(payload, wxPendingCredential)
   const saved = await addAccount(payload, !!props.editData)
+  if (saved && platform === 'wx')
+    wxPendingCredential = null
   if (!saved && props.show && activeLoginTab.value === `${platform}_qr`) {
     if (platform === 'wx')
       wxPendingCode = code
@@ -246,6 +252,7 @@ function resetWxLogin() {
   wxQrUrl.value = ''
   wxLoading.value = false
   wxPendingCode = ''
+  wxPendingCredential = null
   clearQrNameSubmitTimer()
 }
 
@@ -256,11 +263,29 @@ function isWxFlowActive(taskId: string, flowVersion: number) {
 async function getWxCodeAndAdd(taskId: string, flowVersion: number) {
   if (!isWxFlowActive(taskId, flowVersion))
     return
-  const codeResult = await api.post(`/api/wx-login/tasks/${taskId}/code`)
+  // 重新登录已有账号时把账号 id 带上：/code 接口会把整租续期凭据直接写回账号，
+  // 否则只更新 Code，下次续期用的是旧 token。
+  const codeResult = await api.post(`/api/wx-login/tasks/${taskId}/code`, props.editData?.id ? { account_id: props.editData.id } : undefined)
   if (!isWxFlowActive(taskId, flowVersion))
     return
   const code = String(codeResult.data?.data?.code || '').trim()
   const nickname = String(codeResult.data?.data?.nickname || '').trim()
+  // 新账号场景：凭据随账号一起提交，否则同样拿不到续期能力。
+  const credential = codeResult.data?.data?.credential
+  wxPendingCredential = credential
+    ? {
+        wxid: credential.wxid,
+        refreshtoken: credential.refreshtoken,
+        accesstoken: credential.accesstoken,
+        loginBuffer: credential.loginBuffer,
+        wxLoginProvider: credential.wxLoginProvider,
+        wxLoginGuid: credential.wxLoginGuid,
+        hostAppId: credential.hostAppId,
+        expires_in: credential.expires_in,
+        expires_at: credential.expires_at,
+        wxCredentialRefreshedAt: credential.wxCredentialRefreshedAt,
+      }
+    : null
   if (!code)
     throw new Error('未获取到登录 Code')
 
