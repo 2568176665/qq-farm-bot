@@ -2,12 +2,12 @@ export {};
 
 import { httpRequest } from './http';
 import { requestLoginBuffer } from './appstore';
-import { SYZS_CHECK_LOGIN_URL, SYZS_REFRESH_URL, requestTokenRefresh } from './credentials';
+import { SYZS_ACCESS_KEY, SYZS_AUTH_ACCESS_KEY, SYZS_AUTH_BUSINESS_ID, SYZS_BUSINESS_ID, SYZS_CHECK_LOGIN_URL, SYZS_LOGIN_BUFFER_URL, SYZS_REFRESH_URL, requestTokenRefresh } from './credentials';
 import type { ChannelCredential, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
 import { ChannelExchangeError } from './types';
 
 const OAUTH_APP_ID = 'wxef99873dbfab493c';
-/** 手游助手是 Androws 重编译产物，宿主身份与应用宝相同，登录票据接口也共用。 */
+/** 手游助手是 Androws 重编译产物，宿主身份与应用宝相同，但换票走 syzslogin_auth 业务。 */
 const HOST_APP_ID = 'wxd44977328b36e647';
 const CALLBACK_URL = 'https://yybadaccess.3g.qq.com/syzslogin/syzs_oauth';
 const SCOPE = 'snsapi_login,snsapi_runtime_pcsdk';
@@ -82,7 +82,7 @@ function buildCallbackCredential(source: Map<string, string>, json: any, now: nu
         openid: read('openId', 'openid'),
         accessToken: read('accessToken', 'access_token', 'accesstoken'),
         refreshToken: read('refreshToken', 'refresh_token', 'refreshtoken'),
-        loginType: read('loginType', 'login_type', 'logintype') || 'WX',
+        loginType: (read('loginType', 'login_type', 'logintype') || 'WX').toUpperCase(),
         scope: read('scope'),
         expiresIn,
         expiresAt: now + expiresIn * 1000,
@@ -158,6 +158,13 @@ export const gameassistChannel: ScanChannel = {
         const { loginBuffer, hostAppId } = await requestLoginBuffer(
             { openid: credential.openid, accessToken: credential.accessToken, refreshToken: credential.refreshToken },
             timeout,
+            {
+                provider: 'gameassist',
+                url: SYZS_LOGIN_BUFFER_URL,
+                businessId: SYZS_AUTH_BUSINESS_ID,
+                accessKey: SYZS_AUTH_ACCESS_KEY,
+                userType: 1,
+            },
         );
         return {
             provider: 'gameassist',
@@ -181,10 +188,10 @@ export const gameassistChannel: ScanChannel = {
             throw new ChannelExchangeError('gameassist', 'refresh_token', 'empty token');
         }
         const timeout = ctx.timeoutMs ?? 35_000;
-        let tokens = await requestTokenRefresh(credential, SYZS_REFRESH_URL, 'syzslogin', '', timeout);
+        let tokens = await requestTokenRefresh(credential, SYZS_REFRESH_URL, SYZS_BUSINESS_ID, SYZS_ACCESS_KEY, timeout);
         if (tokens.code === -109) {
             // -109 只是外层包装，check_login 可能拿到真实结论或直接轮换成功。
-            tokens = await requestTokenRefresh(credential, SYZS_CHECK_LOGIN_URL, 'syzslogin', '', timeout);
+            tokens = await requestTokenRefresh(credential, SYZS_CHECK_LOGIN_URL, SYZS_BUSINESS_ID, SYZS_ACCESS_KEY, timeout);
         }
         if (tokens.code !== 0) {
             throw new ChannelExchangeError('gameassist', 'refresh_token', 'credential response rejected', tokens.code);
@@ -196,13 +203,21 @@ export const gameassistChannel: ScanChannel = {
             ...credential,
             accessToken,
             refreshToken,
+            // 网关按大写校验 loginType，回调里可能带来小写的 wx。
+            loginType: String(credential.loginType || 'WX').toUpperCase(),
             expiresIn: tokens.expiresIn,
             expiresAt: Date.now() + tokens.expiresIn * 1000,
             observedAt: Date.now(),
-            providerData: { ...(credential.providerData || {}), refreshBusiness: 'syzslogin' },
+            providerData: { ...(credential.providerData || {}), refreshBusiness: SYZS_BUSINESS_ID },
         };
         if (ctx.onRotated) await ctx.onRotated(rotated);
-        const { loginBuffer, hostAppId } = await requestLoginBuffer({ openid: rotated.openid, accessToken, refreshToken }, timeout);
+        const { loginBuffer, hostAppId } = await requestLoginBuffer({ openid: rotated.openid, accessToken, refreshToken }, timeout, {
+            provider: 'gameassist',
+            url: SYZS_LOGIN_BUFFER_URL,
+            businessId: SYZS_AUTH_BUSINESS_ID,
+            accessKey: SYZS_AUTH_ACCESS_KEY,
+            userType: 1,
+        });
         return { ...rotated, loginBuffer, hostAppId };
     },
 };

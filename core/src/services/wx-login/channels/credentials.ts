@@ -10,6 +10,13 @@ export const YYB_REFRESH_TOKEN_URL = `${YYB_HOST}/pc_yyb_auth/pcyyb_refresh_toke
 export const YYB_CHECK_LOGIN_URL = `${YYB_HOST}/pc_yyb/pcyyb_check_login`;
 export const SYZS_REFRESH_URL = `${YYB_HOST}/v3/syzs_refresh_token`;
 export const SYZS_CHECK_LOGIN_URL = `${YYB_HOST}/v3/syzs_check_login`;
+/** 手游助手换 loginBuffer 走独立的 v3 端点，业务号与签名口令都与应用宝不同。 */
+export const SYZS_LOGIN_BUFFER_URL = `${YYB_HOST}/v3/syzs_get_wx_login_buffer_auth`;
+export const SYZS_AUTH_BUSINESS_ID = 'syzslogin_auth';
+export const SYZS_AUTH_ACCESS_KEY = 'b33c215aeed11ecafdd81f1aaafee732';
+/** syzs 侧业务号同时充当签名口令（官方客户端即如此签名）。 */
+export const SYZS_BUSINESS_ID = 'syzslogin';
+export const SYZS_ACCESS_KEY = 'syzslogin';
 /** pc_yyb_auth 业务头使用的签名口令（公开脚本常量，不是用户凭据）。 */
 export const AUTH_ACCESS_KEY = 'wgrdg373hy26ww2';
 

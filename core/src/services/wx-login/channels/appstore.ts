@@ -9,7 +9,7 @@ import {
     YYB_REFRESH_TOKEN_URL,
     requestTokenRefresh,
 } from './credentials';
-import type { ChannelCredential, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
+import type { ChannelCredential, ChannelId, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
 import { ChannelExchangeError, loginBufferHostAppId } from './types';
 import { wsPing } from './ws';
 
@@ -79,8 +79,8 @@ export function buildOAuthUrl(appId: string, redirectUri: string, state: string,
     return { url: `https://open.weixin.qq.com/connect/qrconnect?${params.toString()}`, state };
 }
 
-function accessSignature(payload: string, timestamp: string, nonce: string): string {
-    return crypto.createHash('md5').update(`${payload}${timestamp}${LOGIN_BUFFER_ACCESS_KEY}${nonce}`).digest('hex');
+function accessSignature(payload: string, timestamp: string, nonce: string, key: string): string {
+    return crypto.createHash('md5').update(`${payload}${timestamp}${key}${nonce}`).digest('hex');
 }
 
 function cookieHeaderValue(value: unknown): string {
@@ -93,13 +93,33 @@ export interface LoginBufferIdentity {
     refreshToken?: string;
 }
 
+/** 各渠道换 buffer 的端点、业务号、签名口令与 user_type 都不同（手游助手走 syzs 那一套）。 */
+export interface LoginBufferTarget {
+    provider: ChannelId;
+    url: string;
+    businessId: string;
+    accessKey: string;
+    userType: number;
+}
+
+/** 应用宝（含历史账号）：pc_yyb_auth 业务，user_type=0。 */
+export const APPSTORE_LOGIN_BUFFER_TARGET: LoginBufferTarget = {
+    provider: 'appstore',
+    url: LOGIN_BUFFER_URL,
+    businessId: 'pc_yyb_auth',
+    accessKey: LOGIN_BUFFER_ACCESS_KEY,
+    userType: 0,
+};
+
 /**
- * 用 openid + access_token 换 loginBuffer。应用宝与手游助手共用这个接口与签名，
- * 差别只在凭据来源与刷新端点；宿主 AppID 由凭据自身声明的宿主决定。
+ * 用 openid + access_token 换 loginBuffer。请求体与签名算法各渠道一致，
+ * 差别在端点、业务号、签名口令与 user_type，由调用方传入 target。
+ * 宿主 AppID 由凭据自身声明的宿主决定。
  */
 export async function requestLoginBuffer(
     identity: LoginBufferIdentity,
     timeoutMs: number,
+    target: LoginBufferTarget = APPSTORE_LOGIN_BUFFER_TARGET,
 ): Promise<{ loginBuffer: string; hostAppId: string }> {
     const payload = JSON.stringify({
         extInfo: {
@@ -108,43 +128,43 @@ export async function requestLoginBuffer(
                 user_id: { value: [identity.openid] },
                 access_token: { value: [identity.accessToken] },
             },
-            listI: { user_type: { value: [0] } },
+            listI: { user_type: { value: [target.userType] } },
         },
     });
     const timestamp = String(Date.now());
     const nonce = String(crypto.randomInt(1000, 10000));
-    const response = await httpRequest(LOGIN_BUFFER_URL, null, {
+    const response = await httpRequest(target.url, null, {
         method: 'POST',
         body: payload,
         timeout: timeoutMs,
         headers: {
             'Content-Type': 'application/json',
-            'Ual-Access-Businessid': 'pc_yyb_auth',
+            'Ual-Access-Businessid': target.businessId,
             'Ual-Access-Timestamp': timestamp,
             'Ual-Access-Nonce': nonce,
-            'Ual-Access-Signature': accessSignature(payload, timestamp, nonce),
+            'Ual-Access-Signature': accessSignature(payload, timestamp, nonce, target.accessKey),
             'Cookie': `openid=${cookieHeaderValue(identity.openid)}; accesstoken=${cookieHeaderValue(identity.accessToken)}; refreshtoken=${cookieHeaderValue(identity.refreshToken || '')}`,
         },
     });
     if (response.status < 200 || response.status >= 300) {
-        throw new ChannelExchangeError('appstore', 'login_buffer', `HTTP ${response.status}`);
+        throw new ChannelExchangeError(target.provider, 'login_buffer', `HTTP ${response.status}`);
     }
     let data: any;
     try {
         data = parseJson(response.body);
     } catch {
-        throw new ChannelExchangeError('appstore', 'login_buffer', 'invalid JSON response');
+        throw new ChannelExchangeError(target.provider, 'login_buffer', 'invalid JSON response');
     }
     const code = numericCode(data?.code);
     if (code !== 0) {
-        throw new ChannelExchangeError('appstore', 'login_buffer', 'credential response rejected', code);
+        throw new ChannelExchangeError(target.provider, 'login_buffer', 'credential response rejected', code);
     }
     const source = data || {};
     const snake = source?.ext_info?.list_s?.login_buffer?.value;
     const camel = source?.extInfo?.listS?.loginBuffer?.value;
     const value = (Array.isArray(snake) ? snake[0] : undefined) || (Array.isArray(camel) ? camel[0] : undefined) || '';
     const loginBuffer = typeof value === 'string' ? value.trim() : '';
-    if (!loginBuffer) throw new ChannelExchangeError('appstore', 'login_buffer', 'missing login buffer');
+    if (!loginBuffer) throw new ChannelExchangeError(target.provider, 'login_buffer', 'missing login buffer');
     const hostAppId = loginBufferHostAppId(loginBuffer);
     if (!hostAppId) throw new ChannelExchangeError('appstore', 'login_buffer', 'unreadable login buffer');
     return { loginBuffer, hostAppId };

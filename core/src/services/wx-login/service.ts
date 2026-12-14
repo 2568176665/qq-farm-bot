@@ -6,6 +6,8 @@ import { ChannelExchangeError } from './channels/types';
 import { requestLoginBuffer } from './channels/appstore';
 import {
     AUTH_ACCESS_KEY,
+    SYZS_ACCESS_KEY,
+    SYZS_BUSINESS_ID,
     SYZS_CHECK_LOGIN_URL,
     SYZS_REFRESH_URL,
     YYB_REFRESH_TOKEN_URL,
@@ -255,12 +257,12 @@ export class WxLoginService {
         if (provider === 'gameassist') {
             let tokens = await requestTokenRefresh(
                 { openid, accessToken: accesstoken, refreshToken: refreshtoken, loginType: 'WX' },
-                SYZS_REFRESH_URL, 'syzslogin', '', 35_000,
+                SYZS_REFRESH_URL, SYZS_BUSINESS_ID, SYZS_ACCESS_KEY, 35_000,
             );
             if (tokens.code === -109) {
                 tokens = await requestTokenRefresh(
                     { openid, accessToken: accesstoken, refreshToken: refreshtoken, loginType: 'WX' },
-                    SYZS_CHECK_LOGIN_URL, 'syzslogin', '', 35_000,
+                    SYZS_CHECK_LOGIN_URL, SYZS_BUSINESS_ID, SYZS_ACCESS_KEY, 35_000,
                 );
             }
             if (tokens.code !== 0) {

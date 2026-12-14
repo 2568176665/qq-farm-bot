@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 
 const { getChannel, listChannels, defaultChannel, CHANNELS, isChannelAvailable } = require('../dist/services/wx-login/channels/registry');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
@@ -159,7 +160,7 @@ test('雷电模拟器：票据宿主不一致时拒绝，业务码非 200 时拒
     );
 });
 
-test('腾讯手游助手：回调 JSON 解析并复用同宿主取票据接口', async () => {
+test('腾讯手游助手：回调 JSON 解析并走 syzslogin_auth 取票据接口', async () => {
     const buffer = makeLoginBuffer('wxd44977328b36e647');
     const calls = [];
     await withFetch(
@@ -171,6 +172,7 @@ test('腾讯手游助手：回调 JSON 解析并复用同宿主取票据接口',
                     accessToken: 'access-syzs',
                     refreshToken: 'refresh-syzs',
                     scope: 'snsapi_login,snsapi_runtime_pcsdk',
+                    login_type: 'wx',
                     expireTime: Math.floor(Date.now() / 1000) + 3600,
                 }));
             }
@@ -183,7 +185,18 @@ test('腾讯手游助手：回调 JSON 解析并复用同宿主取票据接口',
             assert.equal(credential.hostAppId, 'wxd44977328b36e647');
             assert.equal(credential.provider, 'gameassist');
             assert.ok(credential.expiresIn > 3000 && credential.expiresIn <= 3600);
-            assert.match(String(calls[1].url), /pcyyb_get_wx_login_buffer_auth/);
+            // 手游助手换票走独立的 v3 端点与 syzslogin_auth 业务，user_type=1。
+            const bufferCall = calls[1];
+            assert.match(bufferCall.url, /\/v3\/syzs_get_wx_login_buffer_auth/);
+            const headers = bufferCall.init.headers;
+            assert.equal(headers.get('Ual-Access-Businessid'), 'syzslogin_auth');
+            assert.deepEqual(JSON.parse(String(bufferCall.init.body)).extInfo.listI.user_type.value, [1]);
+            const signature = crypto.createHash('md5')
+                .update(`${String(bufferCall.init.body)}${headers.get('Ual-Access-Timestamp')}b33c215aeed11ecafdd81f1aaafee732${headers.get('Ual-Access-Nonce')}`)
+                .digest('hex');
+            assert.equal(headers.get('Ual-Access-Signature'), signature);
+            // 回调里的小写 wx 要归一化为网关要求的大写 WX。
+            assert.equal(credential.loginType, 'WX');
         },
     );
 });
@@ -263,7 +276,7 @@ test('service：历史账号（无 provider）按应用宝端点续期，手游�
     const calls = [];
     await withFetch(
         async (url, init = {}) => {
-            calls.push(String(url));
+            calls.push({ url: String(url), init });
             return response(JSON.stringify({
                 code: 0,
                 user_info: { access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 7200 },
@@ -273,12 +286,18 @@ test('service：历史账号（无 provider）按应用宝端点续期，手游�
             const legacy = await service.refreshOAuthToken({ openid: 'o', refreshtoken: 'r', accesstoken: 'a' });
             assert.equal(legacy.accesstoken, 'new-access');
             assert.equal(legacy.refreshtoken, 'new-refresh');
-            assert.match(calls[0], /pcyyb_refresh_token_auth/);
+            assert.match(calls[0].url, /pcyyb_refresh_token_auth/);
 
             calls.length = 0;
             const current = await service.refreshOAuthToken({ openid: 'o', refreshtoken: 'r', accesstoken: 'a', provider: 'gameassist' });
             assert.equal(current.accesstoken, 'new-access');
-            assert.match(calls[0], /syzs_refresh_token/);
+            assert.match(calls[0].url, /syzs_refresh_token/);
+            // syzs 侧用业务号本作签名口令。
+            const headers = calls[0].init.headers;
+            const signature = crypto.createHash('md5')
+                .update(`${String(calls[0].init.body)}${headers.get('Ual-Access-Timestamp')}syzslogin${headers.get('Ual-Access-Nonce')}`)
+                .digest('hex');
+            assert.equal(headers.get('Ual-Access-Signature'), signature);
         },
     );
 });
