@@ -43,11 +43,12 @@ interface RuntimeConfig extends SystemConfig {
 // ============ 设备预设 ============
 
 // clientVersion 由 CONFIG.clientVersion 动态获取，不写死在预设中
-// 上游依据 2026-12-04/05 双端抓包更新；本仓库尚未进行在线验证。
-const DEFAULT_CLIENT_VERSION = '1.18.0.6_20261201';
-const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1796461158667;
-const DEFAULT_WX_CLIENT_VERSION = '1.18.0.6_20261201';
-const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1796461158667;
+// 2026-12-13 起对齐客户端 1.18.1.20_20261210（微信 95 包 config.version=1.18.1.20，QQ 与微信同版）；
+// 依据上游解包与 CDN 对比，本仓库尚未进行在线握手比对。
+const DEFAULT_CLIENT_VERSION = '1.18.1.20_20261210';
+const DEFAULT_CLIENT_VERSION_UPDATED_AT = 1797156300000;
+const DEFAULT_WX_CLIENT_VERSION = '1.18.1.20_20261210';
+const DEFAULT_WX_CLIENT_VERSION_UPDATED_AT = 1797156300000;
 const DEFAULT_TIME_ZONE = 'Asia/Shanghai';
 
 function resolveClientVersion(savedVersion: unknown, savedUpdatedAt: unknown, platform = 'qq'): { clientVersion: string; clientVersionUpdatedAt: number } {
