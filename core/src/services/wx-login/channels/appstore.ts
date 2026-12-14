@@ -27,7 +27,7 @@ const SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
  * 官方客户端身份与回调页来源，OAuth 网关同时校验这两项。
  * UA 必须是「浏览器串 + YYBAppClient/<版本>」的完整形态，只发客户端标识会被 403。
  */
-export const YYB_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.7559.248 Safari/537.36 YYBAppClient/5.10.8200.6949';
+export const YYB_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.7559.248 Safari/537.36 YYBAppClient/5.10.7600.6722';
 export const WEIXIN_REFERER = 'https://open.weixin.qq.com/';
 
 /** 36 位小写十六进制设备标识，回调时必须与 guid 一起作为 Cookie 上报。 */
@@ -249,7 +249,6 @@ export const appstoreChannel: ScanChannel = {
             headers: {
                 'User-Agent': YYB_CLIENT_UA,
                 'Referer': WEIXIN_REFERER,
-                'Ual-Access-Guid': guid,
             },
         });
         if (callback.status < 200 || callback.status >= 400) {

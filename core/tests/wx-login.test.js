@@ -60,13 +60,13 @@ test('扫码确认走渠道层：应用宝 guid 会话回调取 cookie → 换 l
             '/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth',
             '/pc_yyb/pcyyb_get_user_info',
         ]);
-        // OAuth 网关校验：官方 UA（浏览器串 + YYBAppClient）、微信 Referer、guid 头、
+        // OAuth 网关校验：官方 UA（浏览器串 + YYBAppClient）、微信 Referer、
         // state 与 Cookie guid 一致，并且 Cookie 里必须有 36 位 qimei36。
         const callbackHeaders = calls[0].init.headers;
         assert.equal(callbackHeaders.get('User-Agent'), YYB_CLIENT_UA);
-        assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*YYBAppClient\/5\.10\.8200\.6949$/);
+        assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*YYBAppClient\/5\.10\.7600\.6722$/);
         assert.equal(callbackHeaders.get('Referer'), 'https://open.weixin.qq.com/');
-        assert.equal(callbackHeaders.get('Ual-Access-Guid'), guid);
+        assert.equal(callbackHeaders.get('Ual-Access-Guid'), null, '回调不属于 Ual 签名接口，不带该头');
         assert.match(callbackHeaders.get('Cookie'), new RegExp(`(^|;\\s*)guid=${guid}`));
         assert.match(callbackHeaders.get('Cookie'), /(^|;\s*)qimei36=[0-9a-f]{36}(;|$)/);
         assert.match(String(calls[0].url), new RegExp(`[?&]state=${guid}$`));
