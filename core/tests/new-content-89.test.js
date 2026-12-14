@@ -106,8 +106,10 @@ test('图鉴与物品静态表收录新条目，且不覆盖既有热更条目',
 
 test('新物品图标按已有贴图降级，缺口显式可见', () => {
     assert.equal(getItemImageById(101627), '/game-config/seed_images_named/seed_images/101627.png');
-    assert.equal(getItemImageById(2165), '');
+    // 12-11 贴图同步已补齐头像框图标；仍不存在的 id 继续显式返回空串而不是拼一个假路径。
+    assert.equal(getItemImageById(2165), '/game-config/seed_images_named/seed_images/2165.png');
     assert.equal(getItemImageById(204013), '/game-config/seed_images_named/seed_images/204013.png');
+    assert.equal(getItemImageById(999999999), '');
 
     const gift = getItemById(101627);
     assert.equal(gift.name, '福气金豆礼包');
