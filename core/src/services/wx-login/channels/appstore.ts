@@ -176,16 +176,32 @@ export async function requestLoginBuffer(
     }
     const code = numericCode(data?.code);
     if (code !== 0) {
-        throw new ChannelExchangeError(target.provider, 'login_buffer', 'credential response rejected', code);
+        throw new ChannelExchangeError(target.provider, 'login_buffer', `credential response rejected (code=${code})`, code);
     }
     const source = data || {};
-    const snake = source?.ext_info?.list_s?.login_buffer?.value;
-    const camel = source?.extInfo?.listS?.loginBuffer?.value;
-    const value = (Array.isArray(snake) ? snake[0] : undefined) || (Array.isArray(camel) ? camel[0] : undefined) || '';
-    const loginBuffer = typeof value === 'string' ? value.trim() : '';
-    if (!loginBuffer) throw new ChannelExchangeError(target.provider, 'login_buffer', 'missing login buffer');
+    // 回包形状跟业务号走：pc_yyb_auth 是 snake，syzs 会把 listS 与 login_buffer 混用，四种组合都试。
+    const candidates = [
+        source?.ext_info?.list_s?.login_buffer?.value,
+        source?.extInfo?.listS?.loginBuffer?.value,
+        source?.extInfo?.listS?.login_buffer?.value,
+        source?.extInfo?.list_s?.loginBuffer?.value,
+    ];
+    let loginBuffer = '';
+    for (const candidate of candidates) {
+        const raw = Array.isArray(candidate) ? candidate[0] : undefined;
+        if (typeof raw === 'string' && raw.trim()) {
+            loginBuffer = raw.trim();
+            break;
+        }
+    }
+    if (!loginBuffer) {
+        // 只把结构（键名）带进错误里，不带任何凭据值。
+        const ext = source?.extInfo || source?.ext_info || {};
+        const shape = [...Object.keys(source), '>', ...Object.keys(ext)].join(',');
+        throw new ChannelExchangeError(target.provider, 'login_buffer', `missing login buffer keys=${shape}`);
+    }
     const hostAppId = loginBufferHostAppId(loginBuffer);
-    if (!hostAppId) throw new ChannelExchangeError('appstore', 'login_buffer', 'unreadable login buffer');
+    if (!hostAppId) throw new ChannelExchangeError(target.provider, 'login_buffer', 'unreadable login buffer');
     return { loginBuffer, hostAppId };
 }
 
