@@ -14,6 +14,7 @@ import PageTabs from '@/components/PageTabs.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
+import AccountKeepAliveCard from '@/components/settings/AccountKeepAliveCard.vue'
 import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
 import SmtpSettings from '@/components/settings/SmtpSettings.vue'
@@ -2206,6 +2207,7 @@ onBeforeUnmount(() => {
 
         <!-- 系统设置 -->
         <div v-else-if="activeTab === 'system'" class="space-y-4">
+          <AccountKeepAliveCard @notify="(message, type) => type === 'danger' ? toast.error(message) : toast.success(message)" />
           <GameResourceSyncPanel />
           <GiftCodeRedeemPanel />
           <h3 class="text-lg text-ink font-bold">

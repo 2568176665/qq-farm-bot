@@ -14,7 +14,7 @@ test('状态写入与读取', () => {
     resetAccountRuntimeStates();
     assert.equal(getAccountRuntimeState('a1'), null);
     assert.equal(setAccountRuntimeState('a1', 'logging_in', { now: 1000 }), true);
-    assert.deepEqual(getAccountRuntimeState('a1', 2000), { state: 'logging_in', updatedAt: 1000 });
+    assert.deepEqual(getAccountRuntimeState('a1', 2000), { state: 'logging_in', reloginAt: 0, updatedAt: 1000 });
     setAccountRuntimeState('a1', 'running', { now: 3000 });
     assert.equal(getAccountRuntimeState('a1', 3000).state, 'running');
 });
@@ -50,7 +50,15 @@ test('非法入参不抛异常', () => {
     assert.equal(setAccountRuntimeState(null, 'running'), false);
     assert.equal(getAccountRuntimeState(''), null);
     assert.equal(clearAccountRuntimeState('missing'), false);
-    assert.deepEqual([...ACCOUNT_RUNTIME_STATES], ['logging_in', 'running', 'stopping', 'stopped']);
+    assert.deepEqual([...ACCOUNT_RUNTIME_STATES], ['logging_in', 'relogin_waiting', 'running', 'offline', 'stopping', 'stopped']);
+});
+
+test('掉线等待重登带上了重登时刻，其他状态清零', () => {
+    resetAccountRuntimeStates();
+    assert.equal(setAccountRuntimeState('a6', 'relogin_waiting', { reloginAt: 5000, now: 1000 }), true);
+    assert.deepEqual(getAccountRuntimeState('a6', 1000), { state: 'relogin_waiting', reloginAt: 5000, updatedAt: 1000 });
+    setAccountRuntimeState('a6', 'running', { now: 2000 });
+    assert.equal(getAccountRuntimeState('a6', 2000).reloginAt, 0);
 });
 
 test('清理账号状态', () => {

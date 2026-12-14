@@ -21,6 +21,12 @@ interface DataProviderOptions {
     startWorker: (account: any) => boolean | Promise<boolean>;
     stopWorker: (account: any) => void | Promise<void>;
     restartWorker: (account: any) => void | Promise<void>;
+    /**
+     * 撤销账号「掉线后等待重登」的定时器，由 runtime-engine 注入
+     * （`wx-keepalive.cancelPendingRelogin`）。用注入而不是这里 require，
+     * 是为了让 data-provider 不反向依赖保活模块。
+     */
+    cancelPendingRelogin?: (accountId: string) => void;
 }
 
 function createDataProvider(options: DataProviderOptions) {
@@ -42,7 +48,22 @@ function createDataProvider(options: DataProviderOptions) {
         startWorker,
         stopWorker,
         restartWorker,
+        cancelPendingRelogin,
     } = options;
+
+    /**
+     * 用户手动「停止」/「启动」/「重启」都是明确的人工意图，必须让自动重登让位：
+     * 等待期内账号没有子进程，`stopWorker` 停不掉这条定时器，到点会把它重新拉起，
+     * 用户看到的就是「点了停止却自己启动了」。
+     */
+    function cancelPendingReloginSafe(accountId: string): void {
+        if (!accountId || typeof cancelPendingRelogin !== 'function') return;
+        try {
+            cancelPendingRelogin(accountId);
+        } catch {
+            // 撤销失败不能影响停止 / 启动流程本身
+        }
+    }
 
     function getStoredAccountsList(): any[] {
         const data = getAccounts();
@@ -568,6 +589,8 @@ function createDataProvider(options: DataProviderOptions) {
             const accountId = resolveAccountRefId(accountRef);
             const acc = findAccountByAnyRef(accountId || accountRef);
             if (!acc) return false;
+            // 用户点了「启动」：自动重登的等待应当立即作废，改走这次人工启动。
+            cancelPendingReloginSafe(String(acc.id || accountId || ''));
             await startWorker(acc);
             return true;
         },
@@ -576,6 +599,7 @@ function createDataProvider(options: DataProviderOptions) {
             const accountId = resolveAccountRefId(accountRef);
             const acc = findAccountByAnyRef(accountId || accountRef);
             if (!acc) return false;
+            cancelPendingReloginSafe(String(acc.id || accountId || ''));
             if (accountId) await stopWorker(acc);
             return true;
         },
@@ -584,6 +608,7 @@ function createDataProvider(options: DataProviderOptions) {
             const accountId = resolveAccountRefId(accountRef);
             const acc = findAccountByAnyRef(accountId || accountRef);
             if (!acc) return false;
+            cancelPendingReloginSafe(String(acc.id || accountId || ''));
             await restartWorker(acc);
             return true;
         },

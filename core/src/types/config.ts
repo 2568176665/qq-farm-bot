@@ -239,6 +239,9 @@ export interface SystemConfig {
   os: string;
   timeZone: string;
   deviceInfo: DeviceInfo;
+  /** 掉线重登策略：账号掉线后等待一段时间自动续期并重登。 */
+  autoCodeRefresh?: { offlineEnabled: boolean; offlineDelaySeconds: number };
+  autoStartAccounts?: boolean;
 }
 
 export interface GlobalConfig {

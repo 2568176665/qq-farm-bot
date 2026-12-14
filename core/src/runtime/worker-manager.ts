@@ -40,6 +40,8 @@ interface WorkerManagerOptions {
     buildConfigSnapshotForAccount: (accountId: string) => any;
     getOfflineAutoDeleteMs: () => number;
     triggerOfflineReminder: (payload: any) => void;
+    /** 账号掉线（断开 / 被踢下线）时回调，供账号保活安排自动重登。 */
+    onAccountOffline?: (accountId: string, accountName: string, reason: string) => void;
     sendConfiguredPush?: (payload: any) => Promise<void> | void;
     addOrUpdateAccount: (acc: any) => any;
     deleteAccount: (id: string) => void;
@@ -68,8 +70,18 @@ function createWorkerManager(options: WorkerManagerOptions) {
         deleteAccount,
         onStatusSync,
         onWorkerLog,
+        onAccountOffline,
     } = options;
     const managerScheduler = createScheduler('worker_manager');
+
+    function notifyOffline(accountId: string, accountName: string, reason: string): void {
+        if (typeof onAccountOffline !== 'function') return;
+        try {
+            onAccountOffline(accountId, accountName, reason);
+        } catch {
+            // 保活回调失败不能影响账号停止流程
+        }
+    }
     const useThreadRuntime = runtimeMode === 'thread' && !(processRef as any).pkg && typeof WorkerThread === 'function';
 
     const managed = Boolean(processRef.env.FARM_SESSION_SOCKET);
@@ -453,6 +465,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
             });
             addAccountLog('kickout_stop', `账号 ${worker.name} 被踢下线，已自动停止`, accountId, worker.name, { reason, reasonCode, diagnostics });
             stopWorker(accountId);
+            notifyOffline(accountId, worker.name, `kickout:${reason}`);
         } else if (msg.type === 'account_disconnected') {
             if (worker.terminalHandled) return;
             worker.terminalHandled = true;
@@ -491,6 +504,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 { source, disconnectCode: code, reason, phase, connectionId: Number(msg.connectionId) || 0, diagnostics: msg.diagnostics || null },
             );
             stopWorker(accountId);
+            notifyOffline(accountId, worker.name, `disconnect:${source}:${phase}:${code}`);
         } else if (msg.type === 'api_response') {
             const { id, result, error } = msg;
             managerScheduler.clear(`api_timeout_${accountId}_${id}`);

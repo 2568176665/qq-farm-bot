@@ -3,7 +3,7 @@ import { normalizeNotificationTypes } from '../../config/notification-types';
 import { isPushChannelConfigured, readPushChannels, singlePushChannel } from '../../config/push-channels';
 export {};
 
-const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION, DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersionUpdatedAt } = require('../../config/config');
+const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION, DEFAULT_TIME_ZONE, normalizeAutoCodeRefresh, normalizeTimeZone, resolveClientVersionUpdatedAt } = require('../../config/config');
 
 const sharedState = require('./shared-state');
 
@@ -210,6 +210,10 @@ function setSystemConfig(config: Partial<SystemConfig> | undefined): SystemConfi
         os: deviceInfo.os,
         timeZone: normalizeTimeZone(config.timeZone || current?.timeZone || DEFAULT_TIME_ZONE),
         deviceInfo,
+        autoCodeRefresh: normalizeAutoCodeRefresh(config.autoCodeRefresh ?? current?.autoCodeRefresh),
+        autoStartAccounts: config.autoStartAccounts === undefined
+            ? (current?.autoStartAccounts !== false)
+            : config.autoStartAccounts === true,
     };
     saveGlobalConfig({ systemConfig: next });
     return { ...globalConfig.systemConfig };

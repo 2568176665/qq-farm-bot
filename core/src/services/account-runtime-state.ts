@@ -5,23 +5,26 @@ export {};
  * 面板此前只有 `running` 一个布尔值，能表达的只有「运行中 / 已停止」。于是这些
  * 真实状态在界面上全是空白：
  *   - 刚点启动、还在建连接 → 和运行中长得一样；
+ *   - 掉线后等 N 秒自动重登 → 看起来就是「已停止」，用户以为没在自愈；
  *   - 手动停止、子进程还在退 → 没有「停止中」，按钮还能再点一次。
  *
  * 这里维护一份「账号 id → 状态」的内存账本，写入口在账号生命周期的几个真实
- * 时刻（进程拉起 / 首次连上 / 停止 / 进程退出），读出口在
+ * 时刻（worker 启动 / 首次连上 / 断开 / 停止 / 进程退出），读出口在
  * `data-provider.getAccounts()` 的列表投影里。纯内存、无持久化：进程一并退出，
  * 重启后所有账号都该从「已停止」重新走一遍启动流程。
  *
  * 约定：
  *   - 状态只能由「知道确凿事实」的地方写入，不要按定时器猜；
- *   - 覆盖写默认允许，但「进程退出 → 已停止」这类收尾写入必须带 `onlyFrom`，
- *     否则会把异步晚到的状态覆盖掉。
+ *   - 覆盖写默认允许，但像「进程退出 → 已停止」这类收尾写入必须带 `onlyFrom`，
+ *     否则会把异步晚到的「等待重登」覆盖掉（断开流程是先停进程再排重登）。
  */
 
-/** 前端 `web/src/utils/account-runtime.ts` 认识的四个状态，改这里要同步改前端。 */
+/** 前端 `account-runtime.ts` 认识的六个状态，改这里要同步改前端联合类型与测试。 */
 const ACCOUNT_RUNTIME_STATES = [
     'logging_in',
+    'relogin_waiting',
     'running',
+    'offline',
     'stopping',
     'stopped',
 ] as const;
@@ -30,10 +33,14 @@ type AccountRuntimeState = (typeof ACCOUNT_RUNTIME_STATES)[number];
 
 interface AccountRuntimeEntry {
     state: AccountRuntimeState;
+    /** 仅 `relogin_waiting` 有值：预计重登时刻（毫秒时间戳），供面板倒计时。 */
+    reloginAt: number;
     updatedAt: number;
 }
 
 interface SetStateOptions {
+    /** `relogin_waiting` 的预计重登时刻。 */
+    reloginAt?: number;
     /** 只在这些当前状态之下才写入；缺省表示无条件覆盖。 */
     onlyFrom?: readonly AccountRuntimeState[];
     /** 时间基准，测试用。 */
@@ -72,7 +79,8 @@ function setAccountRuntimeState(accountId: unknown, state: AccountRuntimeState, 
         if (!current || !allowed.includes(current.state)) return false;
     }
     const now = Number.isFinite(options.now) ? Number(options.now) : Date.now();
-    entries.set(id, { state, updatedAt: now });
+    const reloginAt = state === 'relogin_waiting' ? Math.max(0, Number(options.reloginAt) || 0) : 0;
+    entries.set(id, { state, reloginAt, updatedAt: now });
     return true;
 }
 
@@ -86,7 +94,7 @@ function getAccountRuntimeState(accountId: unknown, now: number = Date.now()): A
     const entry = entries.get(id);
     if (!entry) return null;
     if (entry.state === 'stopping' && now - entry.updatedAt > STOPPING_STALE_MS) {
-        return { state: 'stopped', updatedAt: entry.updatedAt };
+        return { state: 'stopped', reloginAt: 0, updatedAt: entry.updatedAt };
     }
     return entry;
 }

@@ -4,7 +4,7 @@ import { PUSHOO_CHANNELS } from '../../config/push-channels';
 import { normalizeYishuDailyTime, YISHU_DAILY_DEFAULT_TIME } from '../../config/yishuhuanfu-window';
 export {};
 
-const { DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
+const { DEFAULT_TIME_ZONE, normalizeAutoCodeRefresh, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
 const { getDataFile, ensureDataDir } = require('../../config/runtime-paths');
 const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
@@ -757,6 +757,9 @@ function loadGlobalConfig(): void {
                         deviceId: String(srcDevice.deviceId || 'DESKTOP-PC<WPC>').trim(),
                         userAgent: String(srcDevice.userAgent || '').trim(),
                     },
+                    // 掉线重登 / 启动自动上线：重建白名单必须带上，否则重启后被静默重置回默认值。
+                    autoCodeRefresh: normalizeAutoCodeRefresh(data.systemConfig.autoCodeRefresh),
+                    autoStartAccounts: data.systemConfig.autoStartAccounts !== false,
                 };
                 systemConfigMigrated = savedTopVersion !== deviceClientVersion
                     || savedDeviceVersion !== deviceClientVersion
