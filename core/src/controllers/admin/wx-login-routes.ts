@@ -7,8 +7,11 @@ import type { ScanStatus, WxLoginSession } from '../../services/wx-login/service
 export { };
 
 const { createAuthRequired } = require('./middleware');
+const { createModuleLogger } = require('../../services/logger');
 const store = require('../../models/store');
 const { listChannels, getChannel, isChannelAvailable } = require('../../services/wx-login/channels/registry');
+
+const wxLogger = createModuleLogger('wx-login');
 
 const TARGET_APP_ID = 'wx5306c5978fdb76e4';
 const TASK_TTL_MS = 110_000;
@@ -72,6 +75,7 @@ function mountWxLoginRoutes(app: Application, ctx: AdminContext): void {
             const task = await createTask(typeof requested === 'string' ? requested : undefined);
             res.json({ ok: true, data: { ...publicTask(task), qr_url: `/api/wx-login/tasks/${task.id}/qr` } });
         } catch (error: any) {
+            wxLogger.error('扫码任务创建失败', { error: String(error?.message || error) });
             res.status(502).json({ ok: false, error: error.message });
         }
     });
@@ -82,8 +86,8 @@ function mountWxLoginRoutes(app: Application, ctx: AdminContext): void {
         destroy(task);
         return res.json({ ok: true });
     });
-    app.get('/api/wx-login/tasks/:taskId/status', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = poll(task).finally(() => { task.pending = undefined; }); await task.pending; const data = publicTask(task); if (task.status === 'cancelled' || task.status === 'expired') destroy(task); res.json({ ok: true, data }); } catch (error: any) { task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
-    app.post('/api/wx-login/tasks/:taskId/confirm', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = confirm(task).finally(() => { task.pending = undefined; }); await task.pending; res.json({ ok: true, data: publicTask(task) }); } catch (error: any) { task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
+    app.get('/api/wx-login/tasks/:taskId/status', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = poll(task).finally(() => { task.pending = undefined; }); await task.pending; const data = publicTask(task); if (task.status === 'cancelled' || task.status === 'expired') destroy(task); res.json({ ok: true, data }); } catch (error: any) { wxLogger.error('扫码状态轮询失败', { channel: task.session.channel, error: String(error?.message || error) }); task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
+    app.post('/api/wx-login/tasks/:taskId/confirm', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = confirm(task).finally(() => { task.pending = undefined; }); await task.pending; res.json({ ok: true, data: publicTask(task) }); } catch (error: any) { wxLogger.error('微信授权确认失败', { channel: task.session.channel, status: task.status, error: String(error?.message || error) }); task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
     app.post('/api/wx-login/tasks/:taskId/code', async (req, res) => {
         const task = findTask(req, res);
         if (!task) return;
@@ -149,6 +153,7 @@ function mountWxLoginRoutes(app: Application, ctx: AdminContext): void {
             }
             res.json({ ok: true, data });
         } catch (error: any) {
+            wxLogger.error('微信取码失败', { channel: task.session.channel, status: task.status, error: String(error?.message || error) });
             task.status = 'failed';
             destroy(task);
             res.status(502).json({ ok: false, error: error.message });
