@@ -73,7 +73,7 @@ const feedHint = computed(() => {
     return '当前没有可喂养的动物'
   if (!buckets.value.some(bucket => Number(bucket.seconds) > 0 && (bucket.id === 7004 || !normalCanUsed.value))) {
     return buckets.value.some(bucket => Number(bucket.seconds) > 0)
-      ? '普通罐头本轮已用，有机罐头不足'
+      ? '所选动物均已使用过普通罐头，请改用有机罐头'
       : '罐头桶可用时长不足'
   }
   return undefined

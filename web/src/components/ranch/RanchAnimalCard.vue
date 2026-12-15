@@ -43,6 +43,7 @@ const rounds = computed(() => {
 
 <template>
   <article class="pen" :class="[status ? `pen--${status.kind}` : '', { 'pen--giant': giant }]" :title="animal.name">
+    <img v-if="giant" class="pen__mutation" src="/ranch-assets/mutation-big.png" alt="巨大变异" title="巨大变异">
     <header class="pen__top">
       <span v-if="pen" class="pen__chip">{{ pen }}</span>
       <span v-if="giant" class="pen__giant" :title="weight ? `巨大 · ${weight}` : '巨大'">巨大<template v-if="weight"> {{ weight }}</template></span>
@@ -120,6 +121,20 @@ const rounds = computed(() => {
   --pen-line: #ead57f;
   --pen-ink: #946600;
   --pen-chip: #f9e9a8;
+}
+
+.pen__mutation {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  border: 1px solid #ffffff;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(45, 66, 52, 0.12);
 }
 
 .pen--ripe {
