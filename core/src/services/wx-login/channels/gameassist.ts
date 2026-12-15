@@ -90,11 +90,10 @@ function buildCallbackCredential(source: Map<string, string>, json: any, now: nu
     };
 }
 
-function assertScope(scope: string): void {
-    if (scope && !scope.includes('snsapi_runtime_pcsdk')) {
-        // 少了运行时授权只能拿到普通登录态，换 loginBuffer 会被服务端以 10002 拒绝。
-        throw new ChannelExchangeError('gameassist', 'oauth_callback', 'missing snsapi_runtime_pcsdk scope');
-    }
+function assertScope(scope: string): string {
+    // 小程序运行时授权只在换票网关最终裁决，不能因为它缺失就提前判死：
+    // 回调 Cookie 只带短形式 snsapi_login 时，envelope 里仍可能是完整授权。
+    return scope || 'not reported';
 }
 
 /** 腾讯手游助手：当前默认且可用的扫码渠道，支持自动连回。 */
@@ -131,11 +130,33 @@ export const gameassistChannel: ScanChannel = {
             code,
             state: ctx.state,
         });
-        const response = await httpRequest(`${CALLBACK_URL}?${params.toString()}`, ctx.jar, { timeout });
-        if (response.status < 200 || response.status >= 400) {
-            throw new ChannelExchangeError('gameassist', 'oauth_callback', `HTTP ${response.status}`);
-        }
+        const response = await httpRequest(`${CALLBACK_URL}?${params.toString()}`, ctx.jar, {
+            timeout,
+            headers: {
+                Accept: 'text/html,application/json',
+                Referer: 'https://open.weixin.qq.com/',
+            },
+        });
         const text = response.body.toString('utf8');
+        if (response.status < 200 || response.status >= 400) {
+            // 把网关业务码带进错误里（只取 code/msg，不回显 token），否则只剩 HTTP 403 无从定位。
+            let detail = '';
+            let parsed: any = null;
+            try {
+                parsed = JSON.parse(text);
+            } catch {
+                parsed = null;
+            }
+            if (parsed && (parsed.code !== undefined || parsed.msg)) {
+                detail = ` code=${parsed.code} msg=${parsed.msg}`;
+            } else if (text.trim()) {
+                detail = ` body=${text.trim().slice(0, 120)}`;
+            }
+            const where = response.url && response.url !== `${CALLBACK_URL}?${params.toString()}`
+                ? ` at ${response.url.split('?')[0]}`
+                : '';
+            throw new ChannelExchangeError('gameassist', 'oauth_callback', `HTTP ${response.status}${where}${detail}`);
+        }
         let json: any = null;
         if (text.trim().startsWith('{')) {
             try {
@@ -154,18 +175,33 @@ export const gameassistChannel: ScanChannel = {
         );
         if (!credential.openid) throw new ChannelExchangeError('gameassist', 'oauth_callback', 'callback did not provide openid');
         if (!credential.accessToken) throw new ChannelExchangeError('gameassist', 'oauth_callback', 'callback did not provide access token');
-        assertScope(credential.scope);
-        const { loginBuffer, hostAppId } = await requestLoginBuffer(
-            { openid: credential.openid, accessToken: credential.accessToken, refreshToken: credential.refreshToken },
-            timeout,
-            {
-                provider: 'gameassist',
-                url: SYZS_LOGIN_BUFFER_URL,
-                businessId: SYZS_AUTH_BUSINESS_ID,
-                accessKey: SYZS_AUTH_ACCESS_KEY,
-                userType: 1,
-            },
-        );
+        const grantedScope = assertScope(credential.scope);
+        let loginBuffer = '';
+        let hostAppId = '';
+        try {
+            ({ loginBuffer, hostAppId } = await requestLoginBuffer(
+                { openid: credential.openid, accessToken: credential.accessToken, refreshToken: credential.refreshToken },
+                timeout,
+                {
+                    provider: 'gameassist',
+                    url: SYZS_LOGIN_BUFFER_URL,
+                    businessId: SYZS_AUTH_BUSINESS_ID,
+                    accessKey: SYZS_AUTH_ACCESS_KEY,
+                    userType: 1,
+                },
+            ));
+        } catch (error: any) {
+            if (error instanceof ChannelExchangeError) {
+                error.message = `${error.message}; granted scope: ${grantedScope}`;
+                throw error;
+            }
+            throw new ChannelExchangeError(
+                'gameassist',
+                'login_buffer',
+                `${error?.message || error}; granted scope: ${grantedScope}`,
+                error?.code ?? null,
+            );
+        }
         return {
             provider: 'gameassist',
             openid: credential.openid,

@@ -212,12 +212,29 @@ test('腾讯手游助手：回调 JSON 解析并走 syzslogin_auth 取票据接�
     );
 });
 
-test('腾讯手游助手：回调缺少运行时授权时拒绝', async () => {
+test('腾讯手游助手：回调只带短 scope 时不提前拒，由换票网关裁决并回报实际 scope', async () => {
+    const calls = [];
     await withFetch(
-        async () => response(JSON.stringify({ openId: 'o', accessToken: 'a', scope: 'snsapi_login' })),
+        async (url) => {
+            calls.push(String(url));
+            if (String(url).includes('syzs_oauth'))
+                return response(JSON.stringify({ openId: 'o', accessToken: 'a', scope: 'snsapi_login' }));
+            return response(JSON.stringify({ code: 10002, msg: 'RC_NO_AUTH_ERR' }));
+        },
         async () => assert.rejects(
             () => getChannel('gameassist').exchange('c', { jar: new CookieJar(), state: '1' }),
-            /missing snsapi_runtime_pcsdk scope/,
+            /granted scope: snsapi_login/,
+        ),
+    );
+    assert.ok(calls.some(url => url.includes('/v3/syzs_get_wx_login_buffer_auth')));
+});
+
+test('腾讯手游助手：回调 403 把网关业务码带进错误，不再只剩 HTTP 403', async () => {
+    await withFetch(
+        async () => response(JSON.stringify({ code: -107, msg: 'RC_NO_AUTH_ERR' }), [], 403),
+        async () => assert.rejects(
+            () => getChannel('gameassist').exchange('c', { jar: new CookieJar(), state: '1' }),
+            /HTTP 403 code=-107 msg=RC_NO_AUTH_ERR/,
         ),
     );
 });
