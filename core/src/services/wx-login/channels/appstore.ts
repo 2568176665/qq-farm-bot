@@ -24,34 +24,15 @@ const USER_INFO_URL = `${YYB_HOST}/pc_yyb/pcyyb_get_user_info`;
  *  实测连 yybadaccess 会被网关 404。 */
 const SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
 /**
- * 官方客户端身份与回调页来源，OAuth 网关同时校验这些项。
- * UA 取自桌面客户端实际抓包（CefView 外壳 + YYBAppClient 内核版号），
- * 与服务端记录的 channel / 构建版本保持一致。
+ * 官方客户端的 UA，OAuth 网关校验。取自 525815266/YYB-Go-Enhanced v0.3.22
+ * 与 yiyihuohuo/wx-dump 的参考实现（CefView 外壳 + YYBAppClient 5.10.7600.6722）。
  */
-export const YYB_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) YYBAppClient/5.10.8200.6949 Safari/537.36';
+export const YYB_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0 CefView/1.0 (Windows; en-us) YYBAppClient/5.10.7600.6722 Safari/537.36';
 export const WEIXIN_REFERER = 'https://open.weixin.qq.com/';
-/** 桌面客户端上报的渠道号与构建版本，回调 Cookie 会逐项校验。 */
-const YYB_CHANNEL = '2100100012';
-const WX_SDK_VERSION = '5.10.8200.431';
-const ANDROWS_VERSION = '5.10.8200.6949';
-/** 浏览器导航类请求头，客户端回调会带着它们。 */
-const NAVIGATION_HEADERS: Record<string, string> = {
-    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7',
-    'Accept-Language': 'en-US,en;q=0.9',
-    'Upgrade-Insecure-Requests': '1',
-    'Sec-Fetch-Site': 'same-site',
-    'Sec-Fetch-Mode': 'navigate',
-    'Sec-Fetch-Dest': 'iframe',
-};
 
 /** 36 位小写十六进制设备标识，回调时必须与 guid 一起作为 Cookie 上报。 */
 export function newQimei36(): string {
     return crypto.randomBytes(18).toString('hex');
-}
-
-/** 每次安装一个的客户端 id（UUID v4），同样随回调 Cookie 上报。 */
-export function newYybClientId(): string {
-    return crypto.randomUUID();
 }
 /** 官方网页脚本里的 Ual-Access 签名口令，非用户凭据。 */
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
@@ -76,7 +57,7 @@ export async function registerAppStoreGuid(guid: string, timeoutMs = GUID_REGIST
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            await wsSendOnce(SUBSCRIBE_URL, 0x1, Buffer.from(payload, 'utf8'), timeoutMs);
+            await wsSendOnce(SUBSCRIBE_URL, 0x1, Buffer.from(payload, 'utf8'), timeoutMs, YYB_CLIENT_UA);
             return;
         } catch (error) {
             lastError = error;
@@ -288,33 +269,14 @@ export const appstoreChannel: ScanChannel = {
         const timeout = ctx.timeoutMs ?? 35_000;
         const guid = ctx.state;
         const host = new URL(YYB_HOST).hostname;
-        // 回调必须完整复现桌面客户端的身份 Cookie：gap 就回 -107 RC_NO_AUTH_ERR。
-        // 空值是客户端在确认前的占位，后续重定向的 Set-Cookie 会就地填写。
-        const cookies: Array<[string, string]> = [
-            ['yybClient-id', newYybClientId()],
-            ['guid', guid],
-            ['qimei36', newQimei36()],
-            ['pkgname', ''],
-            ['from_channel', ''],
-            ['appid', APPSTORE_APP_ID],
-            ['login_from', 'platform_login'],
-            ['login_method', 'fast_login'],
-            ['channel', YYB_CHANNEL],
-            ['wx_sdk_version', WX_SDK_VERSION],
-            ['androws_version', ANDROWS_VERSION],
-            ['logintype', ''],
-            ['openid', ''],
-            ['refreshtoken', ''],
-            ['nickname', ''],
-            ['head_img_url', ''],
-            ['scope', ''],
-        ];
-        for (const [name, value] of cookies) ctx.jar.set(host, name, value);
+        // 回调只带 guid + qimei36 两个 Cookie（与参考实现一致）；
+        // 多看门狗式的身份 Cookie 反而会被拒，空占位值也不行。
+        ctx.jar.set(host, 'guid', guid);
+        ctx.jar.set(host, 'qimei36', newQimei36());
         const params = new URLSearchParams({ login_type: 'WX', code, state: guid });
         const callback = await httpRequest(`${CALLBACK_URL}?${params.toString()}`, ctx.jar, {
             timeout,
             headers: {
-                ...NAVIGATION_HEADERS,
                 'User-Agent': YYB_CLIENT_UA,
                 'Referer': WEIXIN_REFERER,
             },

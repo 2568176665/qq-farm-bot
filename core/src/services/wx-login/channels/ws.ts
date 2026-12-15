@@ -60,7 +60,7 @@ export function encodeClientFrame(opcode: number, payload: Buffer): Buffer {
  * 网关对 TEXT 帧 {guid,type:2} 不回包，等待应答只会白等到超时；
  * 注意不能改用 PING 帧——网关照常回 PONG，但不会把 guid 登记进去。
  */
-export function wsSendOnce(rawUrl: string, opcode: number, payload: Buffer, timeoutMs: number): Promise<void> {
+export function wsSendOnce(rawUrl: string, opcode: number, payload: Buffer, timeoutMs: number, userAgent?: string): Promise<void> {
     const target = parseWsUrl(rawUrl);
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -98,6 +98,7 @@ export function wsSendOnce(rawUrl: string, opcode: number, payload: Buffer, time
                 'Connection: Upgrade',
                 `Sec-WebSocket-Key: ${key}`,
                 'Sec-WebSocket-Version: 13',
+                ...(userAgent ? [`User-Agent: ${userAgent}`] : []),
                 '\r\n',
             ].join('\r\n');
             open.write(request);

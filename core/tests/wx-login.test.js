@@ -60,21 +60,17 @@ test('扫码确认走渠道层：应用宝 guid 会话回调取 cookie → 换 l
             '/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth',
             '/pc_yyb/pcyyb_get_user_info',
         ]);
-        // OAuth 网关校验：官方 UA（CefView 外壳 + YYBAppClient）、微信 Referer、
-        // 客户端身份 Cookie（yybClient-id/guid/qimei36/channel/版本）缺一不可。
+        // OAuth 网关校验：官方 UA（CefView 外壳 + YYBAppClient）、微信 Referer，
+        // 回调 Cookie 只带 guid 与 qimei36（与参考实现一致）。
         const callbackHeaders = calls[0].init.headers;
         assert.equal(callbackHeaders.get('User-Agent'), YYB_CLIENT_UA);
-        assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*CefView\/1\.0 .*YYBAppClient\/5\.10\.8200\.6949 Safari\/537\.36$/);
+        assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*CefView\/1\.0 .*YYBAppClient\/5\.10\.7600\.6722 Safari\/537\.36$/);
         assert.equal(callbackHeaders.get('Referer'), 'https://open.weixin.qq.com/');
         assert.equal(callbackHeaders.get('Ual-Access-Guid'), null, '回调不属于 Ual 签名接口，不带该头');
         const cookie = callbackHeaders.get('Cookie');
         assert.match(cookie, new RegExp(`(^|;\\s*)guid=${guid}`));
         assert.match(cookie, /(^|;\s*)qimei36=[0-9a-f]{36}(;|$)/);
-        assert.match(cookie, /(^|;\s*)yybClient-id=[0-9a-f-]{36}(;|$)/);
-        assert.match(cookie, /(^|;\s*)channel=2100100012(;|$)/);
-        assert.match(cookie, /(^|;\s*)wx_sdk_version=5\.10\.8200\.431(;|$)/);
-        assert.match(cookie, /(^|;\s*)appid=wxd44977328b36e647(;|$)/);
-        assert.match(cookie, /(^|;\s*)login_method=fast_login(;|$)/);
+        assert.equal(cookie.split(';').length, 2, '回调只带 guid 与 qimei36 两个 Cookie');
         assert.match(String(calls[0].url), new RegExp(`[?&]state=${guid}$`));
         // guid 随凭据留痕，供账号审计与风控。
         assert.equal(session.providerData?.guid, guid);
