@@ -25,6 +25,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
+import { saveBulkAccountSettings } from '@/utils/bulk-account-settings.mjs'
 import { useAppUpdateStore } from '@/stores/app-update'
 import { getPushChannelLabel, normalizeOfflineConfig, useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
@@ -269,6 +270,7 @@ interface SeedOptionItem {
 const seedOptions = ref<SeedOptionItem[]>([])
 const seedOptionsRevision = ref(0)
 const strategySaving = ref(false)
+const bulkAccountSettingsSaving = ref(false)
 let strategyLoadRevision = 0
 let seedOptionsRequestRevision = 0
 let bagSeedsRequestRevision = 0
@@ -842,6 +844,46 @@ async function saveStrategySettings() {
   finally {
     if (accountId === currentAccountId.value)
       strategySaving.value = false
+  }
+}
+
+/** 将当前账号的策略与自动化设置依次保存到全部账号。 */
+async function saveSettingsToAllAccounts() {
+  if (bulkAccountSettingsSaving.value || accounts.value.length === 0)
+    return
+  bulkAccountSettingsSaving.value = true
+  let succeeded = 0
+  let pending = 0
+  let stopped = 0
+  const failed: string[] = []
+  const notices: string[] = []
+  const baseConfig = {
+    ...JSON.parse(JSON.stringify(localStrategySettings.value)),
+    ...JSON.parse(JSON.stringify(localAutomationSettings.value)),
+  }
+  try {
+    for (const account of accounts.value) {
+      const accountId = String(account.id)
+      const accountName = String(account.name || account.nick || account.id)
+      try {
+        const result = await saveBulkAccountSettings(api, accountId, baseConfig)
+        succeeded++
+        if (result.status === 'unconfirmed')
+          pending++
+        else if (result.status === 'stopped')
+          stopped++
+        if (result.warning)
+          notices.push(`${accountName}：${result.warning}`)
+      }
+      catch (error: any) {
+        failed.push(`${accountName}：${error.message || '处理失败'}`)
+      }
+    }
+    const summary = `批量保存完成：成功 ${succeeded}/${accounts.value.length} 个账号（运行中待确认 ${pending} 个、停止状态下次启动生效 ${stopped} 个）${notices.length ? `；提示：${notices.join('；')}` : ''}${failed.length ? `；失败：${failed.join('；')}` : ''}`
+    showAlert(summary, failed.length ? 'danger' : 'primary')
+  }
+  finally {
+    bulkAccountSettingsSaving.value = false
   }
 }
 
@@ -2159,6 +2201,15 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="flex justify-end gap-2 border-t pt-3">
+              <BaseButton
+                variant="secondary"
+                size="sm"
+                :loading="bulkAccountSettingsSaving"
+                :disabled="strategySaving || accounts.length === 0"
+                @click="saveSettingsToAllAccounts"
+              >
+                一键保存到所有账号
+              </BaseButton>
               <BaseButton
                 variant="primary"
                 size="sm"
