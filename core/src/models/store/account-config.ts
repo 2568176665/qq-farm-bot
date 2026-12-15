@@ -161,6 +161,18 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             } else if (k === 'rare_shop_execute_time' || k === 'rare_shop_stagger_minutes') {
                 // setAccountConfigSnapshot normalizes these values before saving.
                 (next.automation as any)[k] = v;
+            } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
+                // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
+                (next.automation as any)[k] = Array.isArray(v)
+                    ? [...new Set(v.map(uid => String(uid ?? '').trim()).filter(uid => /^[1-9]\d{4,19}$/.test(uid)))]
+                    : [];
+            } else if (k === 'close_friend_auto_gids') {
+                // 选定好友同上：必须是数字 GID 数组，不能被折成布尔。
+                (next.automation as any)[k] = Array.isArray(v)
+                    ? [...new Set(v.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))]
+                    : [];
+            } else if (k === 'close_friend_auto_interval_minutes') {
+                (next.automation as any)[k] = Math.max(5, Math.min(1440, Math.floor(Number(v) || 30)));
             } else {
                 (next.automation as any)[k] = !!v;
             }
