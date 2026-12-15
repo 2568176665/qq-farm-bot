@@ -9,7 +9,8 @@ export { };
 const { createAuthRequired } = require('./middleware');
 const { createModuleLogger } = require('../../services/logger');
 const store = require('../../models/store');
-const { listChannels, getChannel, isChannelAvailable } = require('../../services/wx-login/channels/registry');
+const { listChannels, getChannel, isChannelAvailable, defaultChannel, nextHealthyChannel } = require('../../services/wx-login/channels/registry');
+const { markChannelFailure, markChannelSuccess, isChannelRejection } = require('../../services/wx-login/channel-health');
 
 const wxLogger = createModuleLogger('wx-login');
 
@@ -35,7 +36,7 @@ function publicTask(task: Task) {
 }
 function findTask(req: Request, res: Response): Task | null {
     const task = tasks.get(String(req.params.taskId || ''));
-    if (!task || Date.now() - task.createdAt > TASK_TTL_MS) { if (task) destroy(task); res.status(404).json({ ok: false, error: 'Login task not found or expired' }); return null; }
+    if (!task || Date.now() - task.createdAt > TASK_TTL_MS) { if (task) destroy(task); res.status(404).json({ ok: false, error: '登录任务不存在或已过期，请重新获取二维码' }); return null; }
     return task;
 }
 async function createTask(channelId?: string): Promise<Task> {
@@ -69,15 +70,44 @@ function mountWxLoginRoutes(app: Application, ctx: AdminContext): void {
         }
         // 失效渠道在界面上已置灰，这里再挡一次，避免绕过前端拿到必然失败的二维码。
         if (typeof requested === 'string' && requested && !isChannelAvailable(requested)) {
-            return res.status(400).json({ ok: false, error: '该扫码渠道已停用，请改用腾讯手游助手或雷电模拟器' });
+            return res.status(400).json({ ok: false, error: '该扫码渠道已停用，请更换其它扫码渠道' });
         }
+        const primary = String(requested || defaultChannel());
+        const tried: string[] = [primary];
+        let lastError: any = null;
         try {
-            const task = await createTask(typeof requested === 'string' ? requested : undefined);
-            res.json({ ok: true, data: { ...publicTask(task), qr_url: `/api/wx-login/tasks/${task.id}/qr` } });
+            const task = await createTask(primary);
+            return res.json({ ok: true, data: { ...publicTask(task), qr_url: `/api/wx-login/tasks/${task.id}/qr` } });
         } catch (error: any) {
-            wxLogger.error('扫码任务创建失败', { error: String((error as any)?.detail || error?.message || error) });
-            res.status(502).json({ ok: false, error: error.message });
+            lastError = error;
+            if (isChannelRejection(error)) markChannelFailure(primary, String((error as any)?.detail || error?.message || error));
         }
+        // 当前渠道出码失败时自动换下一个健康渠道，避免用户只看到 502 还得自己猜。
+        for (let attempt = 0; attempt < 4; attempt++) {
+            const next = nextHealthyChannel(tried);
+            if (!next) break;
+            tried.push(next);
+            try {
+                const task = await createTask(next);
+                const nextChannel = getChannel(next);
+                wxLogger.info('扫码渠道已自动切换', { from: primary, to: next, reason: String(lastError?.message || lastError) });
+                return res.json({
+                    ok: true,
+                    data: {
+                        ...publicTask(task),
+                        qr_url: `/api/wx-login/tasks/${task.id}/qr`,
+                        switched_from: primary,
+                        switched_from_label: getChannel(primary).label,
+                        switch_message: `${getChannel(primary).label}暂时不可用，已自动切换到${nextChannel.label}`,
+                    },
+                });
+            } catch (error: any) {
+                lastError = error;
+                if (isChannelRejection(error)) markChannelFailure(next, String((error as any)?.detail || error?.message || error));
+            }
+        }
+        wxLogger.error('扫码任务创建失败', { channel: primary, tried, error: String(lastError?.detail || lastError?.message || lastError) });
+        res.status(502).json({ ok: false, error: String(lastError?.message || '扫码任务创建失败，请稍后重试') });
     });
     app.get('/api/wx-login/tasks/:taskId/qr', (req, res) => { const task = findTask(req, res); if (task) res.type('jpeg').send(task.qr); });
     app.delete('/api/wx-login/tasks/:taskId', (req, res) => {
@@ -86,8 +116,54 @@ function mountWxLoginRoutes(app: Application, ctx: AdminContext): void {
         destroy(task);
         return res.json({ ok: true });
     });
-    app.get('/api/wx-login/tasks/:taskId/status', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = poll(task).finally(() => { task.pending = undefined; }); await task.pending; const data = publicTask(task); if (task.status === 'cancelled' || task.status === 'expired') destroy(task); res.json({ ok: true, data }); } catch (error: any) { wxLogger.error('扫码状态轮询失败', { channel: task.session.channel, error: String((error as any)?.detail || error?.message || error) }); task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
-    app.post('/api/wx-login/tasks/:taskId/confirm', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = confirm(task).finally(() => { task.pending = undefined; }); await task.pending; res.json({ ok: true, data: publicTask(task) }); } catch (error: any) { wxLogger.error('微信授权确认失败', { channel: task.session.channel, status: task.status, error: String((error as any)?.detail || error?.message || error) }); task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
+    app.get('/api/wx-login/tasks/:taskId/status', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = poll(task).finally(() => { task.pending = undefined; }); await task.pending; const data = publicTask(task); if (task.status === 'cancelled' || task.status === 'expired') destroy(task); res.json({ ok: true, data }); } catch (error: any) { wxLogger.error('扫码状态轮询失败', { channel: task.session.channel, error: String((error as any)?.detail || error?.message || error) }); task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: '微信扫码状态查询失败，请刷新二维码重试' }); } });
+    app.post('/api/wx-login/tasks/:taskId/confirm', async (req, res) => {
+        const task = findTask(req, res);
+        if (!task) return;
+        try {
+            if (!task.pending) task.pending = confirm(task).finally(() => { task.pending = undefined; });
+            await task.pending;
+            markChannelSuccess(task.session.channel);
+            res.json({ ok: true, data: publicTask(task) });
+        } catch (error: any) {
+            wxLogger.error('微信授权确认失败', { channel: task.session.channel, status: task.status, error: String((error as any)?.detail || error?.message || error) });
+            const failedChannel = task.session.channel;
+            const rejected = error?.channelRejected === true || isChannelRejection(error);
+            if (rejected) markChannelFailure(failedChannel, String(error?.detail || error?.message || '微信授权被拒绝'));
+            task.status = 'failed';
+            destroy(task);
+            if (rejected) {
+                // 渠道被微信拒绝（403/-107）时自动换下一个健康渠道并下发新二维码，前端直接续上扫码流程。
+                const tried: string[] = [failedChannel];
+                for (let attempt = 0; attempt < 4; attempt++) {
+                    const next = nextHealthyChannel(tried);
+                    if (!next) break;
+                    tried.push(next);
+                    try {
+                        const nextTask = await createTask(next);
+                        const nextChannel = getChannel(next);
+                        wxLogger.info('确认失败后自动切换渠道', { from: failedChannel, to: next });
+                        return res.json({
+                            ok: false,
+                            error: `${error.message}；已自动切换到${nextChannel.label}，请重新扫码`,
+                            data: {
+                                fallback: {
+                                    ...publicTask(nextTask),
+                                    qr_url: `/api/wx-login/tasks/${nextTask.id}/qr`,
+                                    switched_from: failedChannel,
+                                    switched_from_label: getChannel(failedChannel).label,
+                                },
+                            },
+                        });
+                    } catch (fallbackError: any) {
+                        if (isChannelRejection(fallbackError)) markChannelFailure(next, String(fallbackError?.message || fallbackError));
+                        wxLogger.error('自动切换渠道创建二维码失败', { channel: next, error: String(fallbackError?.message || fallbackError) });
+                    }
+                }
+            }
+            res.status(502).json({ ok: false, error: String(error.message || '微信授权确认失败，请重新扫码') });
+        }
+    });
     app.post('/api/wx-login/tasks/:taskId/code', async (req, res) => {
         const task = findTask(req, res);
         if (!task) return;

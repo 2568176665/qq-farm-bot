@@ -28,10 +28,14 @@ export function getApiErrorMessage(error: unknown, fallback = '请求失败'): s
   const candidate = error as any
   const data = candidate?.response?.data
     || (candidate && typeof candidate === 'object' ? candidate : null)
+  const candidateMessage = typeof candidate?.message === 'string' ? candidate.message : ''
+  // axios 自带的 "Request failed with status code 502" 这类英文兜底没有信息量，
+  // 后端没给业务错误时优先用调用方给的中文提示。
+  const genericAxiosMessage = /^Request failed with status code \d+$/i.test(candidateMessage)
   const raw = data?.errorMessage
     || data?.error
     || data?.message
-    || candidate?.message
+    || (genericAxiosMessage ? '' : candidateMessage)
     || (typeof error === 'string' ? error : '')
   return normalizeApiErrorMessage(raw) || fallback
 }

@@ -14,6 +14,7 @@ import {
     requestTokenRefresh,
 } from './channels/credentials';
 import { getNativeWxLoginCode } from './native-protocol';
+import { isChannelRejection } from './channel-health';
 
 const QR_IMAGE_BASE = 'https://open.weixin.qq.com/connect/qrcode/';
 const QR_POLL_URL = 'https://long.open.weixin.qq.com/connect/l/qrconnect';
@@ -164,7 +165,7 @@ export class WxLoginService {
     async createQrSession(channelId?: ChannelId | string): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const channel = getChannel(channelId);
         if (!isChannelAvailable(channel.id)) {
-            throw new Error(`${channel.label}扫码渠道已停用，请改用腾讯手游助手或雷电模拟器`);
+            throw new Error(`${channel.label}扫码渠道已停用，请更换其它扫码渠道`);
         }
         const jar = new CookieJar();
         // 渠道可能需要先做异步激活（应用宝 guid 注册），再生成 OAuth 地址。
@@ -222,6 +223,8 @@ export class WxLoginService {
             // 面板只看友好文案，原始阶段/HTTP 状态码留给日志。
             const mapped: any = new Error(describeChannelError(channel, error));
             mapped.detail = String(error?.message || error);
+            // 渠道入口被微信拒绝（403/-107）时上层要记健康度并自动换渠道，不能只当普通失败。
+            mapped.channelRejected = isChannelRejection(error);
             throw mapped;
         }
         const expires_in = positiveSeconds(credential.expiresIn);

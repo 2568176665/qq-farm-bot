@@ -5,6 +5,7 @@ import { gameassistChannel } from './gameassist';
 import { ldplayerChannel } from './ldplayer';
 import { pcmgrChannel } from './pcmgr';
 import { qbbrowserChannel } from './qbbrowser';
+import { channelHealth } from '../channel-health';
 import type { ChannelId, ScanChannel } from './types';
 
 /**
@@ -43,24 +44,45 @@ export interface ChannelSummary {
     can_refresh: boolean;
     host_app_id: string;
     available: boolean;
+    /** 近期是否被微信授权网关拒绝（冷却期内的渠道会被默认选择与自动回退跳过）。 */
+    healthy: boolean;
+    unhealthy_reason: string;
+    retry_at: number;
 }
 
 function isChannelId(value: unknown): value is ChannelId {
     return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CHANNELS, value);
 }
 
-/** 取渠道实现。显式传入优先，其次环境变量覆盖，最后回落默认渠道。 */
-export function getChannel(channelId?: unknown): ScanChannel {
-    const configured = String(process.env.WX_SCAN_CHANNEL || '').trim().toLowerCase();
-    if (isChannelId(channelId)) return CHANNELS[channelId];
-    if (isChannelId(configured)) return CHANNELS[configured];
-    return CHANNELS[DEFAULT_CHANNEL];
+/** 静态可用（未停用）且未处于渠道拒绝冷却期的渠道。 */
+function selectableHealthy(channelId: string, now = Date.now()): boolean {
+    if (!isChannelId(channelId) || UNAVAILABLE.includes(channelId)) return false;
+    return channelHealth(channelId, now).healthy;
 }
 
-/** 按展示顺序列出渠道，失效渠道标注 available=false 供前端置灰。 */
+/** 自动回退用：按展示顺序取第一个可用且健康的渠道，排除已尝试/已失败的渠道。 */
+export function nextHealthyChannel(exclude: Array<ChannelId | string> = []): ChannelId | undefined {
+    const excluded = new Set(exclude.map(item => String(item)));
+    const now = Date.now();
+    for (const id of CHANNEL_ORDER) {
+        if (excluded.has(id)) continue;
+        if (selectableHealthy(id, now)) return id;
+    }
+    return undefined;
+}
+
+/** 取渠道实现。显式传入优先，其次健康检查后的默认渠道。 */
+export function getChannel(channelId?: unknown): ScanChannel {
+    if (isChannelId(channelId)) return CHANNELS[channelId];
+    return CHANNELS[defaultChannel()];
+}
+
+/** 按展示顺序列出渠道；available=false 为静态停用，healthy=false 为近期被微信拒绝。 */
 export function listChannels(): ChannelSummary[] {
+    const now = Date.now();
     return CHANNEL_ORDER.map((id) => {
         const channel = CHANNELS[id];
+        const health = channelHealth(id, now);
         return {
             id,
             label: channel.label,
@@ -68,6 +90,9 @@ export function listChannels(): ChannelSummary[] {
             can_refresh: channel.canRefresh,
             host_app_id: channel.hostAppId,
             available: !UNAVAILABLE.includes(id),
+            healthy: health.healthy,
+            unhealthy_reason: health.reason,
+            retry_at: health.retryAt,
         };
     });
 }
@@ -78,7 +103,13 @@ export function isChannelAvailable(channelId: unknown): boolean {
 }
 
 export function defaultChannel(): ChannelId {
-    return getChannel().id;
+    const configured = String(process.env.WX_SCAN_CHANNEL || '').trim().toLowerCase();
+    const healthy = nextHealthyChannel();
+    if (isChannelId(configured) && selectableHealthy(configured)) return configured;
+    if (healthy) return healthy;
+    // 全部渠道都在冷却期时仍然给一个静态可用的默认值，用户仍可手动尝试。
+    if (isChannelId(configured) && !UNAVAILABLE.includes(configured)) return configured;
+    return CHANNEL_ORDER.find(id => !UNAVAILABLE.includes(id)) || DEFAULT_CHANNEL;
 }
 
 export { CHANNELS };

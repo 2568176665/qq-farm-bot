@@ -31,6 +31,7 @@ let loginSettingsRequestVersion = 0
 const wxTaskId = ref('')
 const wxStatus = ref('')
 const wxError = ref('')
+const wxNotice = ref('')
 const wxLoading = ref(false)
 const wxQrUrl = ref('')
 const wxChannels = ref<any[]>([])
@@ -253,6 +254,7 @@ function resetWxLogin() {
   wxTaskId.value = ''
   wxStatus.value = ''
   wxError.value = ''
+  wxNotice.value = ''
   wxQrUrl.value = ''
   wxLoading.value = false
   wxPendingCode = ''
@@ -297,13 +299,80 @@ async function getWxCodeAndAdd(taskId: string, flowVersion: number) {
   await addQrAccount('wx', code, nickname)
 }
 
+async function applyWxQrTask(task: any, flowVersion: number) {
+  const taskId = String(task?.task_id || '')
+  if (!taskId)
+    throw new Error('未创建登录任务')
+  if (flowVersion !== wxFlowVersion) {
+    void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true } as any).catch(() => undefined)
+    return false
+  }
+  wxTaskId.value = taskId
+  if (task.channel)
+    wxChannel.value = String(task.channel)
+  const qrResponse = await api.get(task.qr_url, { responseType: 'blob' })
+  if (!isWxFlowActive(taskId, flowVersion))
+    return false
+  if (wxQrObjectUrl) {
+    URL.revokeObjectURL(wxQrObjectUrl)
+    wxQrObjectUrl = ''
+  }
+  wxQrObjectUrl = URL.createObjectURL(qrResponse.data)
+  wxQrUrl.value = wxQrObjectUrl
+  wxStatus.value = '等待微信扫码'
+  void pollWxLogin(taskId, flowVersion)
+  return true
+}
+
+async function switchToFallbackTask(task: any, flowVersion: number, message: string) {
+  stopWxPolling()
+  if (wxQrObjectUrl) {
+    URL.revokeObjectURL(wxQrObjectUrl)
+    wxQrObjectUrl = ''
+  }
+  wxTaskId.value = ''
+  wxQrUrl.value = ''
+  wxStatus.value = ''
+  wxError.value = ''
+  wxNotice.value = message
+  wxPendingCode = ''
+  wxPendingCredential = null
+  wxLoading.value = true
+  try {
+    await applyWxQrTask(task, flowVersion)
+  }
+  catch (error: any) {
+    if (flowVersion === wxFlowVersion)
+      wxError.value = getApiErrorMessage(error, '新渠道二维码获取失败')
+  }
+  finally {
+    if (flowVersion === wxFlowVersion)
+      wxLoading.value = false
+  }
+}
+
 async function confirmWxLogin(taskId: string, flowVersion: number) {
   if (!isWxFlowActive(taskId, flowVersion))
     return
   wxStatus.value = '正在建立登录会话…'
-  await api.post(`/api/wx-login/tasks/${taskId}/confirm`)
-  if (!isWxFlowActive(taskId, flowVersion))
+  const response = await api.post(`/api/wx-login/tasks/${taskId}/confirm`, undefined, { skipErrorToast: true } as any).catch((error: any) => {
+    if (isWxFlowActive(taskId, flowVersion))
+      wxError.value = getApiErrorMessage(error, '微信授权确认失败，请重新获取二维码')
+    return null
+  })
+  if (!response || !isWxFlowActive(taskId, flowVersion))
     return
+  const payload = response.data
+  const fallback = payload?.data?.fallback
+  if (payload?.ok === false) {
+    if (fallback?.task_id) {
+      await switchToFallbackTask(fallback, flowVersion, String(payload.error || '当前渠道不可用，已自动切换，请重新扫码'))
+      return
+    }
+    wxStatus.value = ''
+    wxError.value = String(payload.error || '微信授权确认失败，请重新获取二维码')
+    return
+  }
   await getWxCodeAndAdd(taskId, flowVersion)
 }
 
@@ -394,6 +463,22 @@ async function loadWxChannels() {
   }
 }
 
+function channelOptionDisabled(channel: any) {
+  if (channel.available === false)
+    return true
+  if (channel.healthy === false)
+    return wxChannels.value.some((item: any) => item.available !== false && item.healthy !== false)
+  return false
+}
+
+function channelOptionLabel(channel: any) {
+  if (channel.available === false)
+    return `${channel.label}（停用）`
+  if (channel.healthy === false)
+    return `${channel.label}（暂时不可用）`
+  return channel.label
+}
+
 function changeWxChannel(channel: string) {
   if (!channel || channel === wxChannel.value)
     return
@@ -424,19 +509,16 @@ async function startWxLogin() {
       void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true } as any).catch(() => undefined)
       return
     }
-    wxTaskId.value = taskId
-    const qrResponse = await api.get(task.qr_url, { responseType: 'blob' })
-    if (!isWxFlowActive(taskId, flowVersion))
-      return
-    wxQrObjectUrl = URL.createObjectURL(qrResponse.data)
-    wxQrUrl.value = wxQrObjectUrl
-    wxStatus.value = '等待微信扫码'
-    void pollWxLogin(taskId, flowVersion)
+    if (task?.switch_message)
+      wxNotice.value = String(task.switch_message)
+    else if (task?.switched_from_label && task?.channel_label && task.switched_from !== task.channel)
+      wxNotice.value = `原渠道${task.switched_from_label}暂时不可用，已自动切换到${task.channel_label}`
+    await applyWxQrTask(task, flowVersion)
   }
   catch (error: any) {
     if (flowVersion !== wxFlowVersion)
       return
-    wxError.value = getApiErrorMessage(error, '二维码获取失败')
+    wxError.value = getApiErrorMessage(error, '二维码获取失败，请更换渠道或稍后重试')
   }
   finally {
     if (flowVersion === wxFlowVersion)
@@ -779,9 +861,9 @@ onBeforeUnmount(() => {
                   v-for="channel in wxChannels"
                   :key="channel.id"
                   :value="channel.id"
-                  :disabled="channel.available === false"
+                  :disabled="channelOptionDisabled(channel)"
                 >
-                  {{ channel.label }}{{ channel.available === false ? '（停用）' : '' }}
+                  {{ channelOptionLabel(channel) }}
                 </NRadio>
               </div>
             </NRadioGroup>
@@ -798,6 +880,9 @@ onBeforeUnmount(() => {
             </div>
             <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
               {{ wxStatus }}
+            </p>
+            <p v-if="wxNotice" class="text-xs text-center opacity-75" :style="{ color: 'var(--theme-text)' }">
+              {{ wxNotice }}
             </p>
             <p v-if="wxError" class="text-sm text-danger">
               {{ wxError }}

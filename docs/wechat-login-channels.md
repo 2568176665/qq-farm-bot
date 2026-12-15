@@ -4,7 +4,7 @@
 
 | 渠道 | 当前状态 | 关键协议点 |
 | --- | --- | --- |
-| `appstore`（应用宝） | 默认，待复验 | 扫码前必须先在 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 发一帧 TEXT `{"guid":"<guid>","type":2}` 登记该 guid，OAuth `state`/回调 Cookie `guid` 用同一个 UUID v4（32 位十六进制）；回调只需官方 CefView UA、Referer 与 `guid`/`qimei36` 两个 Cookie（`YYBAppClient/5.10.7600.6722`）|
+| `appstore`（应用宝） | 默认，12-15 复验扫通 | 扫码前必须先在 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 发一帧 TEXT `{"guid":"<guid>","type":2}` 登记该 guid，OAuth `state`/回调 Cookie `guid` 用同一个 UUID v4（32 位十六进制）；回调只需官方 CefView UA、Referer 与 `guid`/`qimei36` 两个 Cookie（`YYBAppClient/5.10.7600.6722`）|
 | `gameassist`（腾讯手游助手） | **不可用**（2026-12-15 起 `syzs_oauth` 403/-107） | OAuth appid `wxef99873dbfab493c`，回调 `/syzslogin/syzs_oauth`，`state` 必须为数字；换票据走 `/v3/syzs_get_wx_login_buffer_auth`（业务号 `syzslogin_auth`、签名口令 `b33c215aeed11ecafdd81f1aaafee732`、`user_type=1`），续期与 `check_login` 用 `/v3/syzs_*` 并以 `syzslogin` 作签名口令；回包 `extInfo/listS/login_buffer` 会 snake/camel 混用 |
 | `pcmgr`（电脑管家） | 可用，支持原生续期 | OAuth appid `wx5cd60c5d4817a188`、回调 `https://security.guanjia.qq.com/login`、`state` 固定 `233`；每次出码另生成 32 位 `clientGuid`；`POST https://jprx.m.qq.com/data/3078/forward` 用 code 换 `accountId/loginkey/renewalTime`；loginBuffer 与续期走 `http://conna.gj.qq.com/` 原生协议（cmd 395 引导 RSA+AES-GCM、20138 取票据、20042 续期）；`wxLoginData` 存 `accountId/clientGuid/renewInterval` |
 | `qbbrowser`（QQ 浏览器） | 可用，支持微信续期 | OAuth appid `wx0dbc1ae97f156c38`、回调 `https://go.browser.qq.com/wx-login.html`、`state` 随机 32 位十六进制；code 走 PBProxy `trpc.mtt.wx_auth.wx_auth/WXAuth`（protobuf）换 openid/accessToken/refreshToken，再向 `kde.qq.com/.../GetWxLoginBuffer` 换 loginBuffer；续期走同服务 `RefreshToken` |
@@ -30,6 +30,14 @@
 - 12-15 上午 `gameassist` 也回 `403 / -107` 后，把参考实现里的 **电脑管家（`pcmgr`）** 与 **QQ 浏览器（`qbbrowser`）** 两个渠道接进渠道层（协议来自 `yiyihuohuo/wx-dump` `channel/pcmgr.rs`、`channel/qbbrowser.rs` 与 `YYB-Go-Enhanced v0.3.22` 的 `internal/pcmgr`、`internal/qbbrowser`），并支持各自的续期接口。
 - 扫码弹窗（`AccountModal.vue`）新增渠道单选，点选即用该渠道重新出码；渠道清单与默认渠道仍由后端 `/api/wx-login/channels` 下发。
 - 会话新增 `channelData` 承载 `buildOAuth` 阶段生成的渠道私有数据（电脑管家的 `clientGuid`），`confirm` 时原样交给 `exchange`；账号新增 `wxLoginData`（JSON）承载渠道专属续期数据。
+
+## 扫码稳定性措施
+
+- **渠道健康度与冷却**：`channel-health.ts` 把「授权回调被微信拒绝（403/-107/-109）」记为渠道级失效，冷却 30 分钟并落盘 `data/wx-channel-health.json`；冷却期内默认渠道会跳过它，`/api/wx-login/channels` 下发 `healthy`/`unhealthy_reason`/`retry_at`，弹窗把该渠道标成「暂时不可用」并默认选健康渠道。成功扫码一次立即解除冷却。
+- **出码自动回退**：`POST /api/wx-login/tasks` 在当前渠道创建二维码失败时，自动尝试下一个健康渠道并把实际渠道与提示（`switched_from`/`switch_message`）返回给前端，不再只回一个 502。
+- **确认失败自动换码**：扫码确认被渠道拒绝时，后端把旧任务销毁、立刻用下一个健康渠道建新任务，返回 `{ ok:false, error, data:{ fallback } }`；前端自动换上「新渠道二维码」并提示原因，用户只需再扫一次，不用重新打开弹窗或手工切渠道。
+- **错误文案可读**：`getApiErrorMessage` 不再把 axios 的英文 `Request failed with status code 502` 直接抛给用户；后端失败统一带中文原因，扫码状态查询失败也转成可操作提示。
+- 自动回退只处理渠道级拒绝；网络超时、参数错误等按原逻辑提示，避免把一次性 code 浪费在无意义的自动重放上。
 
 ## 已知坑
 
