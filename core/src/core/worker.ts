@@ -552,6 +552,7 @@ function startBusinessLoops(): void {
     startRareShopTimer();
     startSolarCalendarTimer();
     startTravelTimer(workerScheduler, () => loginReady);
+    startCloseFriendTimer();
 }
 
 let solarCalendarAutomation: any = null;
@@ -591,6 +592,37 @@ function startSolarCalendarTimer(): void {
     });
     workerScheduler.setIntervalTask('solar_calendar_interval', SOLAR_CALENDAR_CHECK_INTERVAL_MS, () => {
         runExclusiveAutomationTask('solar_calendar', runSolarCalendarTick).catch(() => null);
+    });
+}
+
+// 好友互动自动化首跑延后 2.5 分钟：登录后先让农场主循环跑完一轮，
+// 再进好友农场放道具，避免一上来就多个场景切换互相打断。
+const CLOSE_FRIEND_FIRST_RUN_DELAY_MS = 150 * 1000;
+
+function stopCloseFriendTimer(): void {
+    workerScheduler.clear('close_friend_interval');
+    workerScheduler.clear('close_friend_first_run');
+    workerScheduler.clear('close_friend_after_save');
+}
+
+function runCloseFriendTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const automation = getAutomation();
+    const { checkCloseFriendTick, isCloseFriendAutomationEnabled } = require('../services/close-friend-auto');
+    if (!isCloseFriendAutomationEnabled(automation)) return Promise.resolve();
+    return checkCloseFriendTick(automation).then(() => undefined);
+}
+
+function startCloseFriendTimer(): void {
+    const { closeFriendAutoIntervalMs, isCloseFriendAutomationEnabled } = require('../services/close-friend-auto');
+    stopCloseFriendTimer();
+    if (!loginReady || !isCloseFriendAutomationEnabled(getAutomation())) return;
+    const intervalMs = closeFriendAutoIntervalMs(getAutomation());
+    workerScheduler.setTimeoutTask('close_friend_first_run', CLOSE_FRIEND_FIRST_RUN_DELAY_MS, () => {
+        runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('close_friend_interval', intervalMs, () => {
+        runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
     });
 }
 
@@ -692,6 +724,16 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startRareShopTimer();
             startSolarCalendarTimer();
             startTravelTimer(workerScheduler, () => loginReady);
+            startCloseFriendTimer();
+            if (require('../services/close-friend-auto').closeFriendAutoConfigChanged(prevAuto, nextAuto)) {
+                // 刚保存配置就给一次立即执行的机会，避免开了开关还要等满一个间隔。
+                workerScheduler.setTimeoutTask('close_friend_after_save', 800, () => {
+                    if (!loginReady) return;
+                    const { isCloseFriendAutomationEnabled } = require('../services/close-friend-auto');
+                    if (!isCloseFriendAutomationEnabled(getAutomation())) return;
+                    runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+                });
+            }
         }
     }
 

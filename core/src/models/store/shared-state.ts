@@ -69,6 +69,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_help_protect_dog_ignore_exp_limit: true,
         friend_item_auto_place: false,
         close_friend_auto_reward: false,
+        // 好友互动自动化（密友玩法）：主开关默认关；即便开启，也只对显式勾选的好友放道具。
+        close_friend_auto_enabled: false,
+        close_friend_auto_interval_minutes: 30,
+        close_friend_auto_place_item: true,
+        close_friend_auto_claim_reward: true,
+        close_friend_auto_gids: [],
         // 宠物旅行自动化：常驻玩法，功能开关默认全开；
         // 买食物默认只花金币，点券 / 钻石要用户显式打开（1001/1002/1004）。
         travel_auto_enabled: true,
@@ -346,6 +352,14 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = [...(srcAutomation[key] ?? automation[key])];
             continue;
         }
+        if (key === 'close_friend_auto_gids') {
+            automation.close_friend_auto_gids = normalizeKnownFriendGids(srcAutomation.close_friend_auto_gids, []);
+            continue;
+        }
+        if (key === 'close_friend_auto_interval_minutes') {
+            automation.close_friend_auto_interval_minutes = Math.max(5, Math.min(1440, Math.floor(Number(srcAutomation.close_friend_auto_interval_minutes) || automation.close_friend_auto_interval_minutes)));
+            continue;
+        }
         if (srcAutomation[key] !== undefined) (automation as any)[key] = (srcAutomation as any)[key];
     }
 
@@ -443,6 +457,11 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                 (cfg.automation as any)[k] = Array.isArray(v)
                     ? [...new Set(v.map(uid => String(uid).trim()).filter(uid => /^[1-9]\d{4,19}$/.test(uid)))]
                     : [];
+            } else if (k === 'close_friend_auto_interval_minutes') {
+                cfg.automation.close_friend_auto_interval_minutes = Math.max(5, Math.min(1440, Math.floor(Number(v) || 30)));
+            } else if (k === 'close_friend_auto_gids') {
+                // 选定好友也是数组且只认合法 GID，不能落到末尾的 `!!v`。
+                cfg.automation.close_friend_auto_gids = normalizeKnownFriendGids(v, []);
             } else {
                 (cfg.automation as any)[k] = !!v;
             }

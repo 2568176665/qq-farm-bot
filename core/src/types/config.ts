@@ -35,6 +35,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   /** 自动给白名单好友投放农场级道具（小兔子 / 发疯大葱 / 烟花桶）；默认关闭。 */
   friend_item_auto_place: boolean;
   close_friend_auto_reward: boolean;
+  /** 好友互动自动化（密友玩法）：主开关默认关；开启也只对显式勾选的好友放道具。 */
+  close_friend_auto_enabled: boolean;
+  close_friend_auto_interval_minutes: number;
+  close_friend_auto_place_item: boolean;
+  close_friend_auto_claim_reward: boolean;
+  close_friend_auto_gids: number[];
   /** 宠物旅行自动化：领奖 / 出游 / 买食物 / 看护换岗，默认全开 */
   travel_auto_enabled: boolean;
   travel_auto_claim_letter: boolean;

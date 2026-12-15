@@ -103,6 +103,13 @@ const travelFriendOptions = computed(() => (Array.isArray(friendStore.friends) ?
   }))
   .filter(option => /^[1-9]\d{4,19}$/.test(option.value)))
 
+watch(() => [props.accountId, props.connected, settings.value.automation.close_friend_auto_enabled], () => {
+  const accountId = props.accountId
+  if (!accountId || !props.connected || !settings.value.automation.close_friend_auto_enabled)
+    return
+  void friendStore.fetchFriends(accountId)
+}, { immediate: true })
+
 watch(() => [props.accountId, props.connected, settings.value.automation.travel_auto_enabled], () => {
   const accountId = props.accountId
   if (!accountId || !props.connected || !settings.value.automation.travel_auto_enabled)
@@ -530,6 +537,41 @@ const ranchFeedStages = [
               <p class="text-xs text-ink-3">
                 只投给选中的好友（黑名单优先）。不指定道具时自动选择背包中的可用农场道具；每轮每位好友投放一种。道具从自己背包扣除，达到上限时跳过。
               </p>
+            </div>
+
+            <div class="mt-3 space-y-3 border-t border-info-border pt-3">
+              <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" class="automation-setting-item" label="好友互动自动化（密友玩法）" />
+              <template v-if="settings.automation.close_friend_auto_enabled">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" class="automation-setting-item" label="对选定好友放互动道具" />
+                  <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" class="automation-setting-item" label="领取互动 / 等级提升奖励" />
+                </div>
+                <BaseInput
+                  v-model.number="settings.automation.close_friend_auto_interval_minutes"
+                  label="执行间隔（分钟）"
+                  type="number"
+                  min="5"
+                  max="1440"
+                  class="w-40"
+                />
+                <div v-if="settings.automation.close_friend_auto_place_item" class="space-y-2">
+                  <NSelect
+                    v-model:value="settings.automation.close_friend_auto_gids"
+                    multiple
+                    filterable
+                    clearable
+                    :options="friendItemOptions"
+                    :loading="friendStore.loading"
+                    placeholder="选择要放道具的好友（只有选中的才会放，普通好友即可）"
+                  />
+                  <p v-if="friendStore.friendsError" class="text-xs text-danger">
+                    {{ friendStore.friendsError }}
+                  </p>
+                  <p class="text-xs text-ink-3">
+                    每轮每位好友每种道具最多一个，单轮最多 8 个；放置前会查该好友的每周亲密度额度，额度为 0 或已达同时在场上限就跳过。
+                  </p>
+                </div>
+              </template>
             </div>
           </div>
 

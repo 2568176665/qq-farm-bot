@@ -65,6 +65,12 @@ export interface AutomationConfig {
   /** 自动给白名单好友投放农场级道具；默认关闭。 */
   friend_item_auto_place?: boolean
   close_friend_auto_reward?: boolean
+  /** 好友互动自动化（密友玩法）：主开关 + 子开关 + 间隔 + 选定好友 GID */
+  close_friend_auto_enabled?: boolean
+  close_friend_auto_interval_minutes?: number
+  close_friend_auto_place_item?: boolean
+  close_friend_auto_claim_reward?: boolean
+  close_friend_auto_gids?: number[]
   /** 宠物旅行自动化：领奖 / 出游 / 买食物 / 看护换岗 */
   travel_auto_enabled?: boolean
   travel_auto_claim_letter?: boolean
