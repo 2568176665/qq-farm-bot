@@ -125,6 +125,8 @@ export interface AccountConfig {
   preferredSeedId: number;
   intervals: IntervalConfig;
   friendQuietHours: QuietHoursConfig;
+  /** 偷菜独立静默时段：命中只停偷菜，帮忙/捣乱照旧。 */
+  friendStealQuietHours: QuietHoursConfig;
   knownFriendGids: number[];
   knownFriendGidSyncCooldownSec: number;
   friendsListCacheTtlSec: number;

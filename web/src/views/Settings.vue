@@ -320,6 +320,7 @@ const localStrategySettings = ref({
   plantDelaySeconds: 0,
   intervals: { farmMin: 2, farmMax: 5, friendMin: 10, friendMax: 15 },
   friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
+  friendStealQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
 })
 
 const plantingStrategyOptions = [
@@ -796,6 +797,13 @@ function syncLocalStrategySettings() {
         end: '07:00',
         continueFarm: true,
         ...(settings.value.friendQuietHours || {}),
+      },
+      friendStealQuietHours: {
+        enabled: false,
+        start: '23:00',
+        end: '07:00',
+        continueFarm: true,
+        ...(settings.value.friendStealQuietHours || {}),
       },
     }))
     savedStrategySnapshot.value = JSON.stringify(localStrategySettings.value)
@@ -2188,6 +2196,35 @@ onBeforeUnmount(() => {
                 label="静默时继续农场巡查"
                 :disabled="!localStrategySettings.friendQuietHours.enabled"
               />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-4 border-t pt-3">
+              <BaseSwitch
+                v-model="localStrategySettings.friendStealQuietHours.enabled"
+                label="偷菜独立静默时段"
+              />
+              <div class="flex items-center gap-2">
+                <NTimePicker
+                  v-model:formatted-value="localStrategySettings.friendStealQuietHours.start"
+                  class="w-28"
+                  format="HH:mm"
+                  value-format="HH:mm"
+                  :clearable="false"
+                  :disabled="!localStrategySettings.friendStealQuietHours.enabled"
+                  size="small"
+                />
+                <span class="text-xs text-ink-3">-</span>
+                <NTimePicker
+                  v-model:formatted-value="localStrategySettings.friendStealQuietHours.end"
+                  class="w-28"
+                  format="HH:mm"
+                  value-format="HH:mm"
+                  :clearable="false"
+                  :disabled="!localStrategySettings.friendStealQuietHours.enabled"
+                  size="small"
+                />
+              </div>
+              <span class="text-xs text-ink-3">只停偷菜，帮忙与捣乱照旧；与上面的静默时段独立。</span>
             </div>
 
             <div class="border-t pt-3 space-y-3">

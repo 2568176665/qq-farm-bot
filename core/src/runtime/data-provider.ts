@@ -457,6 +457,7 @@ function createDataProvider(options: DataProviderOptions) {
                 'automation',
                 'intervals',
                 'friendQuietHours',
+                'friendStealQuietHours',
                 'stealDelaySeconds',
                 'stealBlacklist',
                 'stealMatureDelayMinutes',

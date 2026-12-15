@@ -7,6 +7,7 @@ const { getPlantName, getPlantById } = require('../../config/gameConfig');
 const {
     isAutomationOn,
     getFriendQuietHours,
+    getFriendStealQuietHours,
     getFriendBlacklist,
     getStealBlacklist,
     getPlantBlacklist,
@@ -218,6 +219,22 @@ export function parseTimeToMinutes(timeStr: string): number | null {
 
 export function inFriendQuietHours(now?: Date): boolean {
     const cfg: any = getFriendQuietHours();
+    if (!cfg || !cfg.enabled) return false;
+
+    const start: number | null = parseTimeToMinutes(cfg.start);
+    const end: number | null = parseTimeToMinutes(cfg.end);
+    if (start === null || end === null) return false;
+
+    const cur: number = now instanceof Date
+        ? getSystemClockMinutes(now.getTime())
+        : getSystemClockMinutes();
+    if (start === end) return true; // 起止相同视为全天静默
+    if (start < end) return cur >= start && cur < end;
+    return cur >= start || cur < end; // 跨天时段
+}
+
+export function inFriendStealQuietHours(now?: Date): boolean {
+    const cfg: any = getFriendStealQuietHours();
     if (!cfg || !cfg.enabled) return false;
 
     const start: number | null = parseTimeToMinutes(cfg.start);
@@ -826,7 +843,7 @@ export async function visitFriend(
     const allowBad: boolean = options.allowBad !== false;
     const ignoreExpLimit: boolean = !!options.ignoreExpLimit;
 
-    const stealEnabled: boolean = allowSteal && !!isAutomationOn('friend_steal');
+    const stealEnabled: boolean = allowSteal && !!isAutomationOn('friend_steal') && !inFriendStealQuietHours();
     const badEnabled: boolean = allowBad && !!isAutomationOn('friend_bad');
     const stopWhenExpLimit: boolean = !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
     if (!stopWhenExpLimit) schedulerRef().setCanGetHelpExp(true);
@@ -908,7 +925,7 @@ export async function visitFriend(
         // 名单新鲜度复核（复核点二）：进农场之后还 await 过一次帮忙，worker 可能已同步新配置，
     // 而 stealEnabled 是进农场前捕获的局部量、不会跟着变。命中即不偷，帮忙与捣乱照旧。
     // 只查一次：批量失败后的逐地重试在同一个分支里，入口一次即覆盖整段。读配置异常按命中处理。
-    let stealAllowedNow: boolean = stealEnabled;
+    let stealAllowedNow: boolean = stealEnabled && !inFriendStealQuietHours();
     if (stealAllowedNow) {
         try {
             if (getStealBlacklist(accountId).includes(gid)) stealAllowedNow = false;

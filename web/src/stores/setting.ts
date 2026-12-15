@@ -336,6 +336,8 @@ export interface SettingsState {
   bagSeedFallbackStrategy: string
   intervals: IntervalsConfig
   friendQuietHours: FriendQuietHoursConfig
+  /** 偷菜独立静默时段：命中只停偷菜，帮忙/捣乱照旧。 */
+  friendStealQuietHours: FriendQuietHoursConfig
   automation: AutomationConfig
   ui: UIConfig
   offlineReminder: OfflineConfig
@@ -369,6 +371,7 @@ type SaveableSettingsKey
     | 'bagSeedFallbackStrategy'
     | 'intervals'
     | 'friendQuietHours'
+    | 'friendStealQuietHours'
     | 'automation'
     | 'stealDelaySeconds'
     | 'stealMatureDelayMinutes'
@@ -400,6 +403,7 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'bagSeedFallbackStrategy',
   'intervals',
   'friendQuietHours',
+  'friendStealQuietHours',
   'automation',
   'stealDelaySeconds',
   'stealMatureDelayMinutes',
@@ -431,6 +435,7 @@ function createDefaultSettings(): SettingsState {
     bagSeedFallbackStrategy: 'level',
     intervals: {},
     friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
+    friendStealQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
     automation: {},
     ui: {},
     offlineReminder: normalizeOfflineConfig(),
@@ -494,6 +499,10 @@ export const useSettingStore = defineStore('setting', () => {
       friendQuietHours: {
         ...defaults.friendQuietHours,
         ...(cloneValue(data.friendQuietHours) || {}),
+      },
+      friendStealQuietHours: {
+        ...defaults.friendStealQuietHours,
+        ...(cloneValue(data.friendStealQuietHours) || {}),
       },
       automation: cloneValue(data.automation || defaults.automation),
       ui: cloneValue(data.ui || defaults.ui),

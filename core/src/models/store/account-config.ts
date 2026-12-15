@@ -98,6 +98,7 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         preferredSeedId: cfg.preferredSeedId,
         intervals: { ...cfg.intervals },
         friendQuietHours: { ...cfg.friendQuietHours },
+        friendStealQuietHours: { ...cfg.friendStealQuietHours },
         knownFriendGids: [...(cfg.knownFriendGids || [])],
         knownFriendGidSyncCooldownSec: cfg.knownFriendGidSyncCooldownSec,
         friendsListCacheTtlSec: cfg.friendsListCacheTtlSec,
@@ -191,6 +192,18 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             continueFarm: cfg.friendQuietHours.continueFarm !== undefined
                 ? !!cfg.friendQuietHours.continueFarm
                 : (old.continueFarm !== undefined ? !!old.continueFarm : true),
+        };
+    }
+
+    if (cfg.friendStealQuietHours && typeof cfg.friendStealQuietHours === 'object') {
+        const oldSteal = next.friendStealQuietHours || {};
+        next.friendStealQuietHours = {
+            enabled: cfg.friendStealQuietHours.enabled !== undefined ? !!cfg.friendStealQuietHours.enabled : !!oldSteal.enabled,
+            start: normalizeTimeString(cfg.friendStealQuietHours.start, oldSteal.start || '23:00'),
+            end: normalizeTimeString(cfg.friendStealQuietHours.end, oldSteal.end || '07:00'),
+            continueFarm: cfg.friendStealQuietHours.continueFarm !== undefined
+                ? !!cfg.friendStealQuietHours.continueFarm
+                : (oldSteal.continueFarm !== undefined ? !!oldSteal.continueFarm : true),
         };
     }
 
@@ -371,6 +384,10 @@ function getIntervals(accountId?: unknown): IntervalConfig {
 
 function getFriendQuietHours(accountId?: unknown): QuietHoursConfig {
     return { ...getAccountConfigSnapshot(accountId).friendQuietHours };
+}
+
+function getFriendStealQuietHours(accountId?: unknown): QuietHoursConfig {
+    return { ...getAccountConfigSnapshot(accountId).friendStealQuietHours };
 }
 
 function getKnownFriendGids(accountId?: unknown): number[] {
@@ -591,6 +608,7 @@ module.exports = {
     getBagSeedFallbackStrategy,
     getIntervals,
     getFriendQuietHours,
+    getFriendStealQuietHours,
     getKnownFriendGids,
     setKnownFriendGids,
     getKnownFriendGidSyncCooldownSec,

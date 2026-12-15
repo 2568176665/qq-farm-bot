@@ -145,6 +145,12 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         end: '07:30',
         continueFarm: true,
     },
+    friendStealQuietHours: {
+        enabled: false,
+        start: '23:00',
+        end: '07:00',
+        continueFarm: true,
+    },
     knownFriendGids: [],
     knownFriendGidSyncCooldownSec: DEFAULT_KNOWN_FRIEND_GID_SYNC_COOLDOWN_SEC,
     friendsListCacheTtlSec: DEFAULT_FRIENDS_LIST_CACHE_TTL_SEC,
@@ -381,6 +387,7 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         automation,
         intervals: { ...(base.intervals || DEFAULT_ACCOUNT_CONFIG.intervals) },
         friendQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendQuietHours, ...(base.friendQuietHours || {}) },
+        friendStealQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendStealQuietHours, ...(base.friendStealQuietHours || {}) },
         knownFriendGids,
         knownFriendGidSyncCooldownSec,
         friendsListCacheTtlSec,
@@ -495,6 +502,18 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
             continueFarm: src.friendQuietHours.continueFarm !== undefined
                 ? !!src.friendQuietHours.continueFarm
                 : (old.continueFarm !== undefined ? !!old.continueFarm : true),
+        };
+    }
+
+    if (src.friendStealQuietHours && typeof src.friendStealQuietHours === 'object') {
+        const oldSteal: Partial<QuietHoursConfig> = cfg.friendStealQuietHours || {};
+        cfg.friendStealQuietHours = {
+            enabled: src.friendStealQuietHours.enabled !== undefined ? !!src.friendStealQuietHours.enabled : !!oldSteal.enabled,
+            start: normalizeTimeString(src.friendStealQuietHours.start, oldSteal.start || '23:00'),
+            end: normalizeTimeString(src.friendStealQuietHours.end, oldSteal.end || '07:00'),
+            continueFarm: src.friendStealQuietHours.continueFarm !== undefined
+                ? !!src.friendStealQuietHours.continueFarm
+                : (oldSteal.continueFarm !== undefined ? !!oldSteal.continueFarm : true),
         };
     }
 
@@ -630,6 +649,7 @@ accountFallbackConfig = {
     automation: { ...DEFAULT_ACCOUNT_CONFIG.automation, fertilizer_land_types: [...DEFAULT_FERTILIZER_LAND_TYPES] },
     intervals: { ...DEFAULT_ACCOUNT_CONFIG.intervals },
     friendQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendQuietHours },
+    friendStealQuietHours: { ...DEFAULT_ACCOUNT_CONFIG.friendStealQuietHours },
     knownFriendGids: [],
     knownFriendGidSyncCooldownSec: DEFAULT_KNOWN_FRIEND_GID_SYNC_COOLDOWN_SEC,
     friendsListCacheTtlSec: DEFAULT_FRIENDS_LIST_CACHE_TTL_SEC,

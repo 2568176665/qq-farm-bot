@@ -16,6 +16,7 @@ const rootKeys = [
   'bagSeedLandTypes',
   'bagSeedFallbackStrategy',
   'friendQuietHours',
+  'friendStealQuietHours',
   'emailClaimHour',
   'autoAcceptFriendMinLevel',
   'autoAcceptRequireOwnLevel',
