@@ -52,17 +52,21 @@ function withFetch(impl, task) {
     return Promise.resolve(task()).finally(() => { globalThis.fetch = original; });
 }
 
-test('渠道注册表：应用宝(默认) → 手游助手 → 雷电', () => {
-    assert.deepEqual(listChannels().map(item => item.id), ['appstore', 'gameassist', 'ldplayer']);
+test('渠道注册表：应用宝(默认) → 手游助手 → 电脑管家 → QQ 浏览器 → 雷电', () => {
+    assert.deepEqual(listChannels().map(item => item.id), ['appstore', 'gameassist', 'pcmgr', 'qbbrowser', 'ldplayer']);
     assert.equal(defaultChannel(), 'appstore');
     assert.equal(getChannel().id, 'appstore');
     assert.equal(getChannel('ldplayer').canRefresh, false);
     assert.equal(getChannel('gameassist').canRefresh, true);
     assert.equal(getChannel('appstore').canRefresh, true);
+    assert.equal(getChannel('pcmgr').canRefresh, true);
+    assert.equal(getChannel('qbbrowser').canRefresh, true);
     assert.deepEqual(
         Object.fromEntries(listChannels().map(item => [item.id, item.available])),
-        { gameassist: true, ldplayer: true, appstore: true },
+        { gameassist: true, ldplayer: true, appstore: true, pcmgr: true, qbbrowser: true },
     );
+    assert.equal(isChannelAvailable('pcmgr'), true);
+    assert.equal(isChannelAvailable('qbbrowser'), true);
     assert.equal(isChannelAvailable('gameassist'), true);
     assert.equal(isChannelAvailable('ldplayer'), true);
     assert.equal(isChannelAvailable('appstore'), true);
@@ -72,6 +76,8 @@ test('渠道注册表：应用宝(默认) → 手游助手 → 雷电', () => {
     assert.equal(CHANNELS.gameassist.label, '腾讯手游助手');
     assert.equal(CHANNELS.ldplayer.label, '雷电模拟器');
     assert.equal(CHANNELS.appstore.label, '应用宝');
+    assert.equal(CHANNELS.pcmgr.label, '电脑管家');
+    assert.equal(CHANNELS.qbbrowser.label, 'QQ 浏览器');
 });
 
 test('渠道列表带齐前端下拉所需的展示字段', () => {
@@ -96,6 +102,22 @@ test('各渠道 OAuth 参数符合渠道要求', () => {
     assert.equal(ldplayer.searchParams.get('appid'), 'wx56135c126042c9e7');
     assert.match(ldplayer.searchParams.get('redirect_uri'), /ldmnq\.com/);
     assert.match(ldplayer.searchParams.get('scope'), /snsapi_runtime_pcsdk/);
+
+    const pcmgr = getChannel('pcmgr').buildOAuth();
+    const pcmgrUrl = new URL(pcmgr.url);
+    assert.equal(pcmgrUrl.searchParams.get('appid'), 'wx5cd60c5d4817a188');
+    assert.equal(pcmgr.state, '233', '电脑管家 state 固定 233');
+    assert.equal(pcmgrUrl.searchParams.get('redirect_uri'), 'https://security.guanjia.qq.com/login');
+    assert.match(pcmgrUrl.searchParams.get('scope'), /snsapi_runtime_pcsdk/);
+    assert.match(pcmgr.data.clientGuid, /^[0-9a-f]{32}$/, '每次扫码生成独立 clientGuid');
+
+    const qb = getChannel('qbbrowser').buildOAuth();
+    const qbUrl = new URL(qb.url);
+    assert.equal(qbUrl.searchParams.get('appid'), 'wx0dbc1ae97f156c38');
+    assert.equal(qbUrl.searchParams.get('redirect_uri'), 'https://go.browser.qq.com/wx-login.html');
+    assert.match(qb.state, /^[0-9a-f]{32}$/);
+    assert.match(qbUrl.searchParams.get('scope'), /snsapi_runtime_pcsdk/);
+    assert.equal(qbUrl.searchParams.get('fast_login'), null, '电脑管家/QQ 浏览器都不带 fast_login');
 });
 
 test('应用宝：默认先注册 guid 再进 OAuth 地址，WX_APPSTORE_GUID_REGISTER=0 才跳过', async () => {
@@ -378,4 +400,368 @@ test('service：历史账号（无 provider）按应用宝端点续期，手游�
             assert.equal(headers.get('Ual-Access-Signature'), signature);
         },
     );
+});
+
+// ---- QQ 浏览器 / 电脑管家 -------------------------------------------------
+
+function varintBytes(value) {
+    let n = BigInt(value);
+    const out = [];
+    do {
+        let byte = Number(n & 0x7fn);
+        n >>= 7n;
+        if (n > 0n) byte |= 0x80;
+        out.push(byte);
+    } while (n > 0n);
+    return Buffer.from(out);
+}
+function fieldInt(field, value) {
+    return Buffer.concat([varintBytes((field << 3) | 0), varintBytes(value)]);
+}
+function fieldBuf(field, value) {
+    const body = Buffer.isBuffer(value) ? value : Buffer.from(String(value), 'utf8');
+    return Buffer.concat([varintBytes((field << 3) | 2), varintBytes(body.length), body]);
+}
+function pbProxyReply(method, body) {
+    const packet = Buffer.concat([
+        fieldInt(1, 100),
+        fieldBuf(2, 'trpc.mtt.wx_auth.wx_auth'),
+        fieldBuf(3, method),
+        fieldBuf(4, body),
+        fieldInt(5, 0),
+        fieldInt(7, 0),
+    ]);
+    const framed = Buffer.alloc(4 + packet.length);
+    framed.writeUInt32BE(framed.length, 0);
+    packet.copy(framed, 4);
+    return framed;
+}
+function qbAuthBody({ code = 0, openid = 'openid-qb', refresh = 'refresh-qb', access = 'access-qb', expire = 2592000, unionid = 'union-qb' } = {}) {
+    const header = Buffer.concat([fieldInt(1, code), fieldBuf(2, code === 0 ? '' : 'token invalid')]);
+    return Buffer.concat([
+        fieldBuf(1, header),
+        fieldBuf(2, openid),
+        fieldBuf(3, refresh),
+        fieldBuf(4, access),
+        fieldInt(5, expire),
+        fieldBuf(7, unionid),
+    ]);
+}
+
+test('QQ 浏览器：PBProxy WXAuth 换 token，再取 loginBuffer', async () => {
+    const calls = [];
+    await withFetch(
+        async (url, init = {}) => {
+            calls.push({ url: String(url), init });
+            if (String(url).includes('pbprxpc.qq.com')) {
+                const raw = Buffer.from(init.body);
+                assert.equal(raw.readUInt32BE(0), raw.length, 'PBProxy 帧带 4 字节大端长度');
+                return response(pbProxyReply('WXAuth', qbAuthBody()));
+            }
+            return response(JSON.stringify({ login_buffer: makeLoginBuffer('wx0dbc1ae97f156c38') }));
+        },
+        async () => {
+            const credential = await getChannel('qbbrowser').exchange('qb-code', { jar: new CookieJar(), state: 's' });
+            assert.equal(credential.provider, 'qbbrowser');
+            assert.equal(credential.openid, 'openid-qb');
+            assert.equal(credential.accessToken, 'access-qb');
+            assert.equal(credential.refreshToken, 'refresh-qb');
+            assert.equal(credential.unionid, 'union-qb');
+            assert.equal(credential.expiresIn, 2592000);
+            assert.equal(credential.hostAppId, 'wx0dbc1ae97f156c38');
+            assert.equal(calls.length, 2);
+            assert.equal(calls[0].init.headers.get('pb'), '1');
+            assert.equal(calls[0].init.headers.get('is_auth'), '1');
+            assert.match(calls[1].url, /GetWxLoginBuffer/);
+            assert.deepEqual(JSON.parse(String(calls[1].init.body)), { access_token: 'access-qb', appid: 'wx0dbc1ae97f156c38' });
+        },
+    );
+});
+
+test('QQ 浏览器：授权码被拒时带回业务码；刷新走 RefreshToken 并换新票据', async () => {
+    await withFetch(
+        async () => response(pbProxyReply('WXAuth', qbAuthBody({ code: 40030, openid: '', refresh: '', access: '' }))),
+        async () => assert.rejects(
+            () => getChannel('qbbrowser').exchange('bad', { jar: new CookieJar(), state: 's' }),
+            (error) => error.code === 40030 && /WXAuth rejected/.test(error.message),
+        ),
+    );
+
+    const buffer = makeLoginBuffer('wx0dbc1ae97f156c38');
+    const calls = [];
+    const base = {
+        provider: 'qbbrowser', openid: 'openid-qb', unionid: 'union-qb', nickname: '',
+        loginBuffer: makeLoginBuffer('wx0dbc1ae97f156c38', 'old'), accessToken: 'access-qb',
+        refreshToken: 'refresh-qb', loginType: 'WX', expiresIn: 100, expiresAt: 0, observedAt: 0,
+        hostAppId: 'wx0dbc1ae97f156c38',
+    };
+    await withFetch(
+        async (url, init = {}) => {
+            calls.push({ url: String(url), init });
+            if (String(url).includes('pbprxpc.qq.com'))
+                return response(pbProxyReply('RefreshToken', qbAuthBody({ openid: 'openid-qb', refresh: 'refresh-qb2', access: 'access-qb2', expire: 3600 })));
+            return response(JSON.stringify({ login_buffer: buffer }));
+        },
+        async () => {
+            const tokenOnly = await getChannel('qbbrowser').refresh(base, { jar: new CookieJar(), state: '', tokenOnly: true });
+            assert.equal(tokenOnly.accessToken, 'access-qb2');
+            assert.equal(tokenOnly.refreshToken, 'refresh-qb2');
+            assert.equal(tokenOnly.loginBuffer, base.loginBuffer, '只滚令牌时保留原票据');
+            assert.equal(calls.length, 1);
+            const full = await getChannel('qbbrowser').refresh(base, { jar: new CookieJar(), state: '' });
+            assert.equal(full.loginBuffer, buffer);
+            assert.equal(full.accessToken, 'access-qb2');
+            assert.equal(full.expiresIn, 3600);
+            assert.equal(calls.length, 3);
+            // RefreshToken 请求体里带 refresh token 与 openid。
+            const requestRaw = Buffer.from(calls[1].init.body);
+            assert.ok(requestRaw.includes(Buffer.from('refresh-qb')));
+            assert.ok(requestRaw.includes(Buffer.from('openid-qb')));
+        },
+    );
+});
+
+test('service：QQ 浏览器保活只滚令牌，不取 loginBuffer', async () => {
+    const calls = [];
+    await withFetch(
+        async (url, init = {}) => {
+            calls.push(String(url));
+            return response(pbProxyReply('RefreshToken', qbAuthBody({ openid: 'openid-qb', refresh: 'refresh-qb2', access: 'access-qb2', expire: 3600 })));
+        },
+        async () => {
+            const tokens = await new WxLoginService().refreshOAuthToken({
+                provider: 'qbbrowser',
+                openid: 'openid-qb',
+                refreshtoken: 'refresh-qb',
+                accesstoken: 'access-qb',
+            });
+            assert.equal(tokens.accesstoken, 'access-qb2');
+            assert.equal(tokens.refreshtoken, 'refresh-qb2');
+            assert.equal(tokens.openid, 'openid-qb');
+            assert.equal(calls.length, 1, '保活不请求 GetWxLoginBuffer');
+        },
+    );
+});
+
+test('电脑管家：扫码会话带独立 clientGuid；换码被拒与凭证缺失可区分', async () => {
+    const spec = getChannel('pcmgr').buildOAuth();
+    assert.equal(spec.state, '233');
+    assert.match(spec.data.clientGuid, /^[0-9a-f]{32}$/);
+
+    await withFetch(
+        async () => response(JSON.stringify({ ret: 0, data: { resp: { retCode: 7 } } })),
+        async () => assert.rejects(
+            () => getChannel('pcmgr').exchange('pcmgr-code', { jar: new CookieJar(), state: '233', data: spec.data }),
+            (error) => error.code === 7 && /rejected/.test(error.message),
+        ),
+    );
+    await withFetch(
+        async () => response(JSON.stringify({ ret: 0, data: { resp: { retCode: 0, accountId: 10086, loginkey: 'key', wxscope: 'snsapi_login' } } })),
+        async () => assert.rejects(
+            () => getChannel('pcmgr').exchange('pcmgr-code', { jar: new CookieJar(), state: '233', data: spec.data }),
+            /mini-program scope/,
+        ),
+    );
+    await assert.rejects(
+        () => getChannel('pcmgr').exchange('c', { jar: new CookieJar(), state: '233', data: { clientGuid: 'bad' } }),
+        /invalid client guid/,
+    );
+    await assert.rejects(
+        () => getChannel('pcmgr').refresh({ provider: 'pcmgr', openid: 'o', refreshToken: '', providerData: {} }, { jar: new CookieJar(), state: '' }),
+        /incomplete credentials/,
+    );
+});
+
+test('电脑管家：原生握手 → 取票据 → 续期协议往返', async () => {
+    const nativeCrypto = require('node:crypto');
+    const originalEncrypt = nativeCrypto.publicEncrypt;
+    nativeCrypto.publicEncrypt = (_key, data) => data;
+
+    const buffer = makeLoginBuffer('wx5cd60c5d4817a188');
+    const sessionId = Buffer.from('12345678');
+    let sessionKey = null;
+    let sessionIv = null;
+
+    const nonceOf = (iv, seq, isResponse) => {
+        const nonce = Buffer.from(iv);
+        const offset = isResponse ? 4 : 0;
+        nonce.writeUInt32LE((nonce.readUInt32LE(offset) + (seq >>> 0)) >>> 0, offset);
+        return nonce;
+    };
+    const seal = (key, iv, seq, isResponse, plain) => {
+        const cipher = nativeCrypto.createCipheriv('aes-128-gcm', key, nonceOf(iv, seq, isResponse));
+        return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+    };
+    const open = (key, iv, seq, isResponse, sealed) => {
+        const decipher = nativeCrypto.createDecipheriv('aes-128-gcm', key, nonceOf(iv, seq, isResponse));
+        decipher.setAuthTag(sealed.subarray(sealed.length - 16));
+        return Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()]);
+    };
+    const buildPacket = (cmd, seq, key, iv, businessData, bootstrap) => {
+        const inner = Buffer.alloc(64);
+        inner.writeUInt16BE(11, 0);
+        inner.writeUInt16BE(cmd, 2);
+        inner.writeUInt32BE(seq >>> 0, 4);
+        inner.writeUInt32BE(bootstrap ? 64 : 64 + businessData.length, 8);
+        const sealed = seal(key, iv, seq, true, Buffer.concat([inner, businessData]));
+        const ciphertext = sealed.subarray(0, sealed.length - 16);
+        const tag = sealed.subarray(sealed.length - 16);
+        const outer = Buffer.alloc(56);
+        outer.writeUInt16BE(11, 0);
+        outer.writeUInt16BE(cmd, 2);
+        outer.writeUInt16BE(56, 4);
+        outer.writeUInt16BE(0x5200, 6);
+        outer.writeUInt32BE(56 + ciphertext.length, 8);
+        outer.writeUInt32BE(seq >>> 0, 12);
+        outer.writeUInt16BE(1, 40);
+        sessionId.copy(outer, 16);
+        tag.copy(outer, 24);
+        return Buffer.concat([outer, ciphertext]);
+    };
+    const kvBody = (entries) => {
+        const head = Buffer.alloc(4);
+        head.writeUInt32BE(entries.length, 0);
+        const parts = [head];
+        for (const [name, kind, value] of entries) {
+            const nameBuf = Buffer.from(name);
+            const entryHead = Buffer.alloc(2 + nameBuf.length + 2);
+            entryHead.writeUInt16BE(nameBuf.length, 0);
+            nameBuf.copy(entryHead, 2);
+            entryHead[2 + nameBuf.length] = kind;
+            parts.push(entryHead);
+            if (kind === 5) parts.push(value);
+            else {
+                const len = Buffer.alloc(4);
+                len.writeUInt32BE(value.length, 0);
+                parts.push(len, value);
+            }
+        }
+        return Buffer.concat(parts);
+    };
+    // 取出引导请求里的会话密钥、iv 与 clientGuid（公钥加密被替换成原样返回）。
+    const parseAuth = (body) => {
+        let at = 4;
+        let seq = 0;
+        const kv = {};
+        while (at < body.length) {
+            const tag = body[at];
+            if (body[at + 1] === 14 && body[at + 2] === 1) {
+                const len = body.readUInt32BE(at + 3);
+                kv[tag] = body.subarray(at + 7, at + 7 + len);
+                at += 7 + len;
+            }
+            else if (tag === 3) {
+                seq = body.readUInt32LE(at + 3);
+                at += 7;
+            }
+            else if (tag === 4) {
+                at += 11;
+            }
+            else throw new Error(`bad auth blob at ${at}`);
+        }
+        return { key: kv[1], iv: kv[2], guid: kv[5], seq };
+    };
+
+    const nativeCalls = [];
+    let renewKey = 'login-key-2';
+    try {
+        await withFetch(
+            async (url, init = {}) => {
+                const target = String(url);
+                if (target.includes('jprx.m.qq.com')) {
+                    return response(JSON.stringify({
+                        ret: 0,
+                        data: {
+                            resp: {
+                                retCode: 0,
+                                accountId: '10086',
+                                loginkey: 'login-key-1',
+                                renewalTime: '86400',
+                                wxscope: 'snsapi_login,snsapi_runtime_pcsdk',
+                                thirdPartyAccInfo: {
+                                    bindAccount: 'oid-pcmgr',
+                                    unionId: 'uid-pcmgr',
+                                    nickName: '管家昵称',
+                                    headUrl: 'https://avatar',
+                                },
+                            },
+                        },
+                    }));
+                }
+                const raw = Buffer.from(init.body);
+                const cmd = raw.readUInt16BE(2);
+                const seq = raw.readUInt32BE(12);
+                nativeCalls.push(cmd);
+                if (cmd === 395) {
+                    const auth = parseAuth(raw.subarray(56));
+                    sessionKey = auth.key;
+                    sessionIv = auth.iv;
+                    const bootstrapBody = kvBody([
+                        ['ret', 5, Buffer.alloc(4)],
+                        ['session_key', 14, sessionKey],
+                        ['session_aes_iv', 14, sessionIv],
+                        ['session_id', 14, sessionId],
+                    ]);
+                    return response(buildPacket(395, seq, sessionKey, sessionIv, bootstrapBody, true));
+                }
+                // 业务请求用协商好的会话密钥解出命令体。
+                const plain = open(sessionKey, sessionIv, seq, false, Buffer.concat([raw.subarray(56), raw.subarray(24, 40)]));
+                const body = plain.subarray(64);
+                let answer;
+                if (cmd === 20138) {
+                    answer = Buffer.concat([fieldInt(1, 0), fieldBuf(3, buffer)]);
+                }
+                else if (cmd === 20042) {
+                    answer = Buffer.concat([
+                        fieldInt(1, 0),
+                        fieldInt(2, 2),
+                        fieldInt(3, 10086),
+                        fieldBuf(4, renewKey),
+                        fieldInt(5, 86400),
+                    ]);
+                }
+                else throw new Error(`unexpected cmd ${cmd}`);
+                const responseMessage = Buffer.concat([
+                    fieldInt(1, seq),
+                    fieldInt(2, 0),
+                    fieldInt(3, 0),
+                    fieldBuf(4, answer),
+                ]);
+                const envelope = Buffer.concat([
+                    fieldInt(1, seq),
+                    fieldInt(2, cmd),
+                    fieldBuf(3, responseMessage),
+                ]);
+                return response(buildPacket(cmd, seq, sessionKey, sessionIv, envelope, false));
+            },
+            async () => {
+                const spec = getChannel('pcmgr').buildOAuth();
+                const credential = await getChannel('pcmgr').exchange('pcmgr-code', {
+                    jar: new CookieJar(),
+                    state: spec.state,
+                    data: spec.data,
+                });
+                assert.deepEqual(nativeCalls, [395, 20138]);
+                assert.equal(credential.provider, 'pcmgr');
+                assert.equal(credential.openid, 'oid-pcmgr');
+                assert.equal(credential.unionid, 'uid-pcmgr');
+                assert.equal(credential.nickname, '管家昵称');
+                assert.equal(credential.refreshToken, 'login-key-1');
+                assert.equal(credential.loginBuffer, buffer);
+                assert.equal(credential.expiresIn, 60, '小于 15 天的续期间隔按官方策略尽快复查');
+                assert.equal(credential.hostAppId, 'wx5cd60c5d4817a188');
+                assert.equal(credential.providerData.accountId, 10086);
+                assert.equal(credential.providerData.clientGuid, spec.data.clientGuid);
+
+                const rotated = await getChannel('pcmgr').refresh(credential, { jar: new CookieJar(), state: '' });
+                assert.deepEqual(nativeCalls, [395, 20138, 395, 20042, 395, 20138], '每次业务命令前都重新引导会话');
+                assert.equal(rotated.refreshToken, 'login-key-2');
+                assert.equal(rotated.loginBuffer, buffer);
+                assert.equal(rotated.providerData.renewInterval, 86400);
+            },
+        );
+    }
+    finally {
+        nativeCrypto.publicEncrypt = originalEncrypt;
+    }
 });

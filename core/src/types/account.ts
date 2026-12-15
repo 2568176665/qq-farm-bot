@@ -24,6 +24,8 @@ export interface Account {
   wxLoginProvider?: string;
   /** 扫码会话注册的 32 位 guid（应用宝渠道随凭据留痕；旧账号无此字段）。 */
   wxLoginGuid?: string;
+  /** 渠道专属持久化数据（JSON）：电脑管家的 accountId/clientGuid/续期间隔等。 */
+  wxLoginData?: string;
   expires_in?: number;
   expires_at?: number;
   wxCredentialRefreshedAt?: number;

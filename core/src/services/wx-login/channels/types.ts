@@ -9,9 +9,9 @@ import type { CookieJar } from './http';
  * 然后在 registry.ts 的 CHANNELS / CHANNEL_ORDER 各加一行即可，
  * service / 路由 / 前端都不需要改动。
  */
-export type ChannelId = 'gameassist' | 'ldplayer' | 'appstore';
+export type ChannelId = 'gameassist' | 'ldplayer' | 'appstore' | 'pcmgr' | 'qbbrowser';
 
-export const CHANNEL_IDS: ChannelId[] = ['gameassist', 'ldplayer', 'appstore'];
+export const CHANNEL_IDS: ChannelId[] = ['gameassist', 'ldplayer', 'appstore', 'pcmgr', 'qbbrowser'];
 
 /** 渠道兑换出的可持久化凭据。loginBuffer 之后统一交给原生协议层换游戏 Code。 */
 export interface ChannelCredential {
@@ -37,11 +37,15 @@ export interface ExchangeContext {
     /** OAuth state，手游助手强制要求数字形态。 */
     state: string;
     timeoutMs?: number;
+    /** buildOAuth 阶段生成的渠道私有数据（如电脑管家的 clientGuid），会话期间原样带回。 */
+    data?: Record<string, string>;
 }
 
 export interface RefreshContext extends ExchangeContext {
     /** 凭据轮换后、换 buffer 前必须先落库，避免并发覆盖新 token。 */
     onRotated?: (credential: ChannelCredential) => Promise<void> | void;
+    /** 只滚动令牌、不取 loginBuffer（后台保活路径），qbbrowser/pcmgr 用来跳过取票据。 */
+    tokenOnly?: boolean;
 }
 
 export interface OAuthSpec {
@@ -49,6 +53,8 @@ export interface OAuthSpec {
     state: string;
     /** 拉扫码页时使用的 UA；网关会校验会话是否由官方客户端身份创建。 */
     userAgent?: string;
+    /** 渠道私有数据（如电脑管家的 clientGuid），随会话保存并在 exchange 时传回。 */
+    data?: Record<string, string>;
 }
 
 /** 渠道兑换失败：stage 用于分层诊断，code 只保留数字业务码。 */

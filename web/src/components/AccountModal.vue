@@ -33,6 +33,10 @@ const wxStatus = ref('')
 const wxError = ref('')
 const wxLoading = ref(false)
 const wxQrUrl = ref('')
+const wxChannels = ref<any[]>([])
+const wxChannel = ref('')
+const wxChannelsRequested = ref(false)
+const activeWxChannelDescription = computed(() => wxChannels.value.find(channel => channel.id === wxChannel.value)?.description || '')
 let wxPollTimer: ReturnType<typeof setTimeout> | undefined
 let wxQrObjectUrl = ''
 let wxFlowVersion = 0
@@ -280,6 +284,7 @@ async function getWxCodeAndAdd(taskId: string, flowVersion: number) {
         loginBuffer: credential.loginBuffer,
         wxLoginProvider: credential.wxLoginProvider,
         wxLoginGuid: credential.wxLoginGuid,
+        wxLoginData: credential.wxLoginData,
         hostAppId: credential.hostAppId,
         expires_in: credential.expires_in,
         expires_at: credential.expires_at,
@@ -373,16 +378,44 @@ async function pollWxLogin(taskId: string, flowVersion: number) {
   }
 }
 
+async function loadWxChannels() {
+  if (wxChannelsRequested.value)
+    return
+  wxChannelsRequested.value = true
+  try {
+    const response = await api.get('/api/wx-login/channels', { skipErrorToast: true } as any)
+    const payload = response.data?.data || {}
+    wxChannels.value = Array.isArray(payload.channels) ? payload.channels : []
+    if (!wxChannel.value)
+      wxChannel.value = String(payload.default_channel || wxChannels.value.find((channel: any) => channel.available !== false)?.id || '')
+  }
+  catch {
+    wxChannelsRequested.value = false
+  }
+}
+
+function changeWxChannel(channel: string) {
+  if (!channel || channel === wxChannel.value)
+    return
+  wxChannel.value = channel
+  if (activeLoginTab.value === 'wx_qr')
+    void startWxLogin()
+}
+
 async function startWxLogin() {
   if (!wechatQrLoginEnabled.value) {
     activeLoginTab.value = 'code'
     return
   }
+  await loadWxChannels()
   resetWxLogin()
   const flowVersion = wxFlowVersion
   wxLoading.value = true
   try {
-    const response = await api.post('/api/wx-login/tasks', { app_id: 'wx5306c5978fdb76e4' })
+    const response = await api.post('/api/wx-login/tasks', {
+      app_id: 'wx5306c5978fdb76e4',
+      ...(wxChannel.value ? { channel: wxChannel.value } : {}),
+    })
     const task = response.data?.data
     const taskId = String(task?.task_id || '')
     if (!taskId)
@@ -736,6 +769,26 @@ onBeforeUnmount(() => {
             placeholder="留空时使用微信昵称"
             class="farm-input"
           />
+          <div v-if="wxChannels.length" class="space-y-2">
+            <div class="text-sm" :style="{ color: 'var(--theme-text)' }">
+              登录渠道
+            </div>
+            <NRadioGroup :value="wxChannel" :disabled="wxLoading" name="wx-login-channel" @update:value="changeWxChannel">
+              <div class="flex flex-wrap gap-x-4 gap-y-2">
+                <NRadio
+                  v-for="channel in wxChannels"
+                  :key="channel.id"
+                  :value="channel.id"
+                  :disabled="channel.available === false"
+                >
+                  {{ channel.label }}{{ channel.available === false ? '（停用）' : '' }}
+                </NRadio>
+              </div>
+            </NRadioGroup>
+            <p v-if="activeWxChannelDescription" class="text-xs opacity-60">
+              {{ activeWxChannelDescription }}
+            </p>
+          </div>
           <div class="min-h-64 flex flex-col items-center justify-center gap-3">
             <div v-if="wxQrUrl" class="bg-surface1 p-2">
               <img :src="wxQrUrl" alt="微信登录二维码" class="h-52 w-52">

@@ -30,6 +30,8 @@ export interface WxCredential {
     expires_in: number;
     expires_at: number;
     refreshedAt: number;
+    /** 渠道专属持久化数据（如电脑管家的 accountId/clientGuid/续期间隔）。 */
+    providerData?: Record<string, any>;
 }
 
 /**
@@ -54,6 +56,8 @@ export interface WxLoginSession {
     loginType?: string;
     hostAppId?: string;
     providerData?: Record<string, any>;
+    /** buildOAuth 生成的渠道私有数据（电脑管家的 clientGuid），confirm 时传给 exchange。 */
+    channelData?: Record<string, string>;
 }
 
 const STAGE_LABELS: Record<string, string> = {
@@ -108,7 +112,7 @@ function positiveSeconds(value: unknown, fallback = DEFAULT_ACCESS_TOKEN_TTL_SEC
  */
 function resolveProvider(input: any): ChannelId {
     const explicit = String(input?.provider || input?.wxLoginProvider || '').trim().toLowerCase();
-    if (explicit === 'gameassist' || explicit === 'ldplayer' || explicit === 'appstore') return explicit;
+    if (explicit === 'gameassist' || explicit === 'ldplayer' || explicit === 'appstore' || explicit === 'pcmgr' || explicit === 'qbbrowser') return explicit;
     return 'appstore';
 }
 
@@ -119,6 +123,29 @@ interface OAuthTokenSet {
     expires_in: number;
     expires_at: number;
     refreshedAt: number;
+    providerData?: Record<string, any>;
+}
+
+/** 用账号里存下的字段还原渠道凭据，供 pcmgr/qbbrowser 的 refresh 使用。 */
+function buildStoredCredential(provider: ChannelId, input: any): ChannelCredential {
+    const providerData = input?.providerData && typeof input.providerData === 'object' ? input.providerData : {};
+    const expiresIn = Number(input?.expiresIn) || 0;
+    const expiresAt = Number(input?.expiresAt) || 0;
+    return {
+        provider,
+        openid: String(input?.openid || '').trim(),
+        unionid: String(input?.unionid || ''),
+        nickname: String(input?.nickname || ''),
+        loginBuffer: String(input?.loginBuffer || ''),
+        accessToken: String(input?.accesstoken || '').trim(),
+        refreshToken: String(input?.refreshtoken || '').trim(),
+        loginType: 'WX',
+        expiresIn,
+        expiresAt,
+        observedAt: Date.now(),
+        hostAppId: '',
+        providerData,
+    };
 }
 
 function toOAuthTokenSet(openid: string, accessToken: string, refreshToken: string, expiresIn: unknown, refreshedAt: number): OAuthTokenSet {
@@ -153,7 +180,7 @@ export class WxLoginService {
         if (qr.status < 200 || qr.status >= 300) {
             throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
         }
-        return { session: { channel: channel.id, state: spec.state, jar, uuid }, qr: qr.body };
+        return { session: { channel: channel.id, state: spec.state, jar, uuid, channelData: spec.data }, qr: qr.body };
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
@@ -190,7 +217,7 @@ export class WxLoginService {
         const channel = getChannel(session.channel);
         let credential: ChannelCredential;
         try {
-            credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state });
+            credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state, data: session.channelData });
         } catch (error: any) {
             // 面板只看友好文案，原始阶段/HTTP 状态码留给日志。
             const mapped: any = new Error(describeChannelError(channel, error));
@@ -246,6 +273,7 @@ export class WxLoginService {
         accesstoken?: string;
         provider?: string;
         wxLoginProvider?: string;
+        providerData?: Record<string, any>;
     }): Promise<OAuthTokenSet> {
         const openid = String(input?.openid || '').trim();
         const refreshtoken = String(input?.refreshtoken || '').trim();
@@ -257,6 +285,26 @@ export class WxLoginService {
             throw new Error(`${channel.label}渠道是一次性票据，不支持自动连回，请重新扫码登录`);
         }
         const refreshedAt = Date.now();
+
+        if (provider === 'pcmgr' || provider === 'qbbrowser') {
+            // 电脑管家与 QQ 浏览器各有自己的 RPC 续期接口，直接交给渠道实现；
+            // 保活路径只要令牌，不在这里取 loginBuffer。
+            const rotated = await channel.refresh!(buildStoredCredential(provider, input), {
+                jar: new CookieJar(),
+                state: '',
+                timeoutMs: 35_000,
+                tokenOnly: true,
+            });
+            return {
+                openid: rotated.openid,
+                refreshtoken: rotated.refreshToken,
+                accesstoken: rotated.accessToken,
+                expires_in: positiveSeconds(rotated.expiresIn),
+                expires_at: Number(rotated.expiresAt) || Date.now() + positiveSeconds(rotated.expiresIn) * 1000,
+                refreshedAt,
+                providerData: rotated.providerData,
+            };
+        }
 
         if (provider === 'gameassist') {
             let tokens = await requestTokenRefresh(
@@ -330,11 +378,30 @@ export class WxLoginService {
         accesstoken?: string;
         provider?: string;
         wxLoginProvider?: string;
+        providerData?: Record<string, any>;
     }): Promise<WxCredential> {
         const provider = resolveProvider(input);
         const channel = getChannel(provider);
         if (!channel.canRefresh) {
             throw new Error(`${channel.label}渠道是一次性票据，不支持自动连回，请重新扫码登录`);
+        }
+        if (provider === 'pcmgr' || provider === 'qbbrowser') {
+            const refreshedAt = Date.now();
+            const rotated = await channel.refresh!(buildStoredCredential(provider, input), {
+                jar: new CookieJar(),
+                state: '',
+                timeoutMs: 35_000,
+            });
+            return {
+                openid: rotated.openid,
+                refreshtoken: rotated.refreshToken,
+                accesstoken: rotated.accessToken,
+                loginBuffer: rotated.loginBuffer,
+                expires_in: positiveSeconds(rotated.expiresIn),
+                expires_at: Number(rotated.expiresAt) || refreshedAt + positiveSeconds(rotated.expiresIn) * 1000,
+                refreshedAt,
+                providerData: rotated.providerData,
+            };
         }
         const oauth = await this.refreshOAuthToken({ ...input, provider });
         const expiry = { expires_in: oauth.expires_in, expires_at: oauth.expires_at };
@@ -385,6 +452,7 @@ export class WxLoginService {
         session.expires_at = undefined;
         session.hostAppId = undefined;
         session.providerData = undefined;
+        session.channelData = undefined;
     }
 }
 

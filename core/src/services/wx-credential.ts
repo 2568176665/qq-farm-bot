@@ -42,6 +42,19 @@ export interface CredentialRefreshResult {
     codeIssued?: boolean;
 }
 
+function parseLoginData(account: any): Record<string, any> {
+    try {
+        const parsed = JSON.parse(String(account?.wxLoginData || ''));
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+function serializeLoginData(data: unknown): string {
+    return data && typeof data === 'object' && Object.keys(data as any).length ? JSON.stringify(data) : '';
+}
+
 function hasWxCredential(account: any): boolean {
     return !!account
         && String(account.platform || '') === 'wx'
@@ -147,12 +160,14 @@ async function doRenewOAuthToken(accountId: unknown): Promise<CredentialRefreshR
             refreshtoken: account.refreshtoken,
             accesstoken: account.accesstoken,
             provider: account.wxLoginProvider,
+            providerData: parseLoginData(account),
         });
         // 只滚 token：loginBuffer 保持原样，等真需要 Code 时再按需换。
         store.addOrUpdateAccount({
             id: String(account.id),
             refreshtoken: oauth.refreshtoken,
             accesstoken: oauth.accesstoken,
+            ...(oauth.providerData ? { wxLoginData: serializeLoginData(oauth.providerData) } : {}),
             expires_in: oauth.expires_in,
             expires_at: oauth.expires_at,
             wxCredentialRefreshedAt: oauth.refreshedAt,
@@ -216,6 +231,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             refreshtoken: account.refreshtoken,
             accesstoken: account.accesstoken,
             provider: account.wxLoginProvider,
+            providerData: parseLoginData(account),
         });
         refreshed = credential;
         const code = await issueCodeFromLoginBuffer(credential.loginBuffer, account.id);
@@ -227,6 +243,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             refreshtoken: credential.refreshtoken,
             accesstoken: credential.accesstoken,
             loginBuffer: credential.loginBuffer,
+            ...(credential.providerData ? { wxLoginData: serializeLoginData(credential.providerData) } : {}),
             expires_in: credential.expires_in,
             expires_at: credential.expires_at,
             wxCredentialRefreshedAt: credential.refreshedAt,
@@ -248,6 +265,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
                 expires_in: refreshed.expires_in,
                 expires_at: refreshed.expires_at,
                 refreshedAt: refreshed.refreshedAt,
+                providerData: refreshed.providerData,
             }
             : null);
         const message = String((error && error.message) || '微信授权续期失败');
@@ -259,6 +277,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
                     ...(rotated.loginBuffer ? { loginBuffer: rotated.loginBuffer } : {}),
                     refreshtoken: rotated.refreshtoken,
                     accesstoken: rotated.accesstoken,
+                    ...(rotated.providerData ? { wxLoginData: serializeLoginData(rotated.providerData) } : {}),
                     expires_in: rotated.expires_in,
                     expires_at: rotated.expires_at,
                     wxCredentialRefreshedAt: rotated.refreshedAt,
