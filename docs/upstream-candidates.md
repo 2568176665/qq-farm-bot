@@ -137,3 +137,35 @@ git diff --stat HEAD li/main -- core/src/services core/src/config
 # 单文件移植，避免整树覆盖
 git checkout li/main -- core/src/services/solar-calendar-auto.ts
 ```
+
+## 2026-12-15 全量对齐
+
+本轮把 `li` / `m404` 的远端重新配成正式 remote（此前只有本地 ref，`git fetch --all` 并不会更新它们）：
+
+```bash
+git remote add li   https://github.com/muyuewang/qq-farm-bot-li.git
+git remote add m404 https://github.com/muyuewang/qq-farm-bot-404.git
+```
+
+| 来源 | 合入内容 | 落地提交 |
+| --- | --- | --- |
+| `li/main` `d3cd676b..524e46f3` | 地图城详情文创藏品与城市 logo 等比显示、同游邀请窗口期提前读名单并加长限流退避、旅行自动化请求降噪、`travel-auto` 单测 | `5a782c4d` |
+| `m404` PR #86 | 空 `mutation` 子消息归一化为 null、`limited_can_used` 布尔化、罐头文案、巨大动物官方图标 | `50997ef8` |
+| `m404` PR #84 | 账号设置「一键保存到所有账号」（逐账号读写 + 回读核对） | `f9dd6d7f` |
+| `m404` PR #81 | `MutantAnimationOverlay` 变异动画层、官方晶辉/比熊组件、`effect_images` 与共鸣图标 | `411135f6` |
+| `m404` `2e2f3ede` | 好友互动自动化（密友玩法）：领奖去重 + 选定好友放道具 + 定时器 + 设置面板 | `374beb24` |
+| `hb268039591` `7b5ef044` | 偷菜独立静默时段 `friendStealQuietHours`（计划层 + 进农场后 + 逐块重试都复查） | `0ec02438` |
+| `9527-bit` `96281046` | axios 错误不再冒泡成全局「应用错误」重复弹窗 | `5489faba` |
+
+### 已确认本仓库早已具备（无需再移植）
+
+好友不偷名单与成熟后延迟、节令答题手工提交、神秘商人单飞 + 短 TTL、Bark 推送成功码、网关静默断写自愈（`stall-probe` / `tcp-queue` / `traffic-meter`）、G ithub 报错透传（`normalizeApiErrorMessage`）、合种主地从属地 ID 解析。
+
+### 暂不合并
+
+- `Phantom-MacArthur/qq-farm-bot-sl` `f4d0ce18`：一个提交里混了旅行重构 + wx-login 渠道改造，内容与 `li` 后续迭代重叠，拆不干净
+- `602832789/qq-farm-bot`：设置页重写、QQ 推送面板、版本监控属于另一套产品分支，结构对不上
+- `Foch0x97/qq-farm-bot`：已迁仓到 Farm-Helper，本仓无代码更新
+- `9527-bit` / `l39end`：`m404` 镜像；`Anrylin` / `w1949`：仅发布物与说明文档
+
+> 本地克隆是 partial clone（`blob:none`），早期删掉的 promisor remote 让部分历史 blob 缺失，`git fsck` 会报 broken link：只影响本地 remote-tracking 历史，不影响当前分支与推送。
