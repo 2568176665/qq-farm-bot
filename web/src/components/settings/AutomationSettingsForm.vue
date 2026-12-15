@@ -648,6 +648,12 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_claim_card" class="automation-setting-item" label="自动收取好友赠送的明信片" />
             </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_book_progress" class="automation-setting-item" label="自动领取图鉴进度奖励" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_activate_collection" class="automation-setting-item" label="自动激活收集到的文创藏品" />
+            </div>
           </div>
 
           <div v-if="settings.automation.travel_auto_enabled" class="mt-3 space-y-3 border-t border-info-border pt-3">
