@@ -169,6 +169,9 @@ async function executeOperate() {
   try {
     await farmStore.operate(currentAccountId.value, confirmConfig.value.opType)
   }
+  catch {
+    // 错误提示已由请求拦截器统一展示，避免冒泡触发重复的全局应用错误弹窗。
+  }
   finally {
     operating.value = false
   }

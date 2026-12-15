@@ -18,6 +18,9 @@ app.use(router)
 const toast = useToastStore()
 
 app.config.errorHandler = (err: any, _instance, info) => {
+  // axios 错误已由请求拦截器统一提示，不要再冒泡成「应用错误」重复弹窗。
+  if (err && typeof err === 'object' && 'isAxiosError' in err)
+    return
   console.error('全局 Vue 错误:', err, info)
   const message = getApiErrorMessage(err, String(err))
   if (message.includes('ResizeObserver loop'))
