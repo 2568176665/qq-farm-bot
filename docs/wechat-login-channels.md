@@ -4,8 +4,8 @@
 
 | 渠道 | 当前状态 | 关键协议点 |
 | --- | --- | --- |
-| `gameassist`（腾讯手游助手） | 可用，当前默认 | OAuth appid `wxef99873dbfab493c`，回调 `/syzslogin/syzs_oauth`，`state` 必须为数字；换票据走 `/v3/syzs_get_wx_login_buffer_auth`（业务号 `syzslogin_auth`、签名口令 `b33c215aeed11ecafdd81f1aaafee732`、`user_type=1`），续期与 `check_login` 用 `/v3/syzs_*` 并以 `syzslogin` 作签名口令；回包 `extInfo/listS/login_buffer` 会 snake/camel 混用 |
-| `appstore`（应用宝） | **不可用** | `pcyyb_oauth` 对任何 code 都回 `HTTP 403 + -107 RC_NO_AUTH_ERR`，与请求形态无关（详见下方排查记录）；`pcyyb_get_wx_login_buffer_auth` 本身仍正常 |
+| `gameassist`（腾讯手游助手） | **不可用**（2026-12-15 起） | OAuth appid `wxef99873dbfab493c`，回调 `/syzslogin/syzs_oauth`，`state` 必须为数字；换票据走 `/v3/syzs_get_wx_login_buffer_auth`（业务号 `syzslogin_auth`、签名口令 `b33c215aeed11ecafdd81f1aaafee732`、`user_type=1`），续期与 `check_login` 用 `/v3/syzs_*` 并以 `syzslogin` 作签名口令；回包 `extInfo/listS/login_buffer` 会 snake/camel 混用 |
+| `appstore`（应用宝） | 可用，当前默认 | 扫码前必须先在 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 发一帧 TEXT `{"guid":"<guid>","type":2}` 登记该 guid，OAuth `state`/回调 Cookie `guid` 用同一个 UUID v4（32 位十六进制）；回调另需官方 CefView UA、Referer 与整套身份 Cookie |
 | `ldplayer`（雷电模拟器） | 可用但一次性 | 票据直接由雷电服务端签发，无 openid/token，也没有续期能力，掉线必须重扫 |
 
 ## 2026-12-14 排查记录
@@ -16,8 +16,15 @@
 - 补齐真实客户端抓包（`yiyihuohuo/wx-dump` 的 `pcyyb_oauth`）里的全部身份项——`yybClient-id`、`appid`、`login_from`、`login_method`、`channel=2100100012`、`wx_sdk_version`、`androws_version`、CefView UA、`Sec-Fetch-*` 导航头——依旧 `403 / -107`。
 - 结论：应用宝 OAuth 授权入口对该 appid 已关闭（`li` 在 12-11 的提交里也记录过同样现象），继续调参没有意义；扫码成功率来自渠道切换。
 
+## 2026-12-15 复发与根因
+
+- 12-15 上午 `gameassist` 的 `syzs_oauth` 返回 `HTTP 403 code=-107 msg=RC_NO_AUTH_ERR`（同一个真实 code 12-14 17:26 还能换票），与应用宝同一套 `RC_NO_AUTH_ERR`，说明腾讯把这条入口也关了。
+- 参考实现（`525815266/YYB-Go-Enhanced` v0.3.22 / `yiyihuohuo/wx-dump` `d005cad2`）12-14 晚给出应用宝的修复：在出码前用 WebSocket **TEXT 帧**把 guid 登记到 subscribe 网关，并复用同一个设备 `guid`/`qimei36`。
+- 本仓库此前把 guid 注册默认关掉，且注册用的是 **PING 控制帧**并等待 PONG——网关确实回 PONG，但不会登记 guid，所以当时「带注册也 403」。改成 TEXT 帧、发出即断开、guid 用 UUID v4 后，注册才算真正生效。
+
 ## 已知坑
 
 - 换 loginBuffer 的回包形状跟着业务号走，`pc_yyb_auth` 是纯 snake，`syzs` 会混用，解析必须四种组合都试，否则表现为「网关 code=0 但取不到 buffer」。
 - `pcyyb_oauth` 不属于 `Ual-Access-*` 签名接口，回调不要带 `Ual-Access-Guid`；该头只用于 userinfo 等签名请求。
+- subscribe 网关的 guid 注册必须发 TEXT（opcode 0x1）帧并立即断开，网关不回包；发 PING 会收到 PONG 但 guid 未登记。`WX_APPSTORE_GUID_REGISTER=0` 可跳过注册仅用于排查 WSS 链路。
 - 扫码拿到的续期凭据（`refreshtoken`/`loginBuffer`/`wxLoginProvider`）必须落库，否则保活与自动续期都用不上，Code 一过期就得重扫：重新登录走 `/api/wx-login/tasks/:id/code` 时带 `account_id`，新账号则随 `/api/accounts` 一并提交。

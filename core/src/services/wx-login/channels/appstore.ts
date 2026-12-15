@@ -11,7 +11,7 @@ import {
 } from './credentials';
 import type { ChannelCredential, ChannelId, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
 import { ChannelExchangeError, loginBufferHostAppId } from './types';
-import { wsPing } from './ws';
+import { wsSendOnce } from './ws';
 
 /** 应用宝宿主与小游戏运行时身份。 */
 export const APPSTORE_APP_ID = 'wxd44977328b36e647';
@@ -58,24 +58,37 @@ const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
 const DEFAULT_EXPIRES_IN_SECONDS = 7200;
 const GUID_REGISTER_TIMEOUT_MS = 12_000;
 
-/** 32 位小写十六进制 guid，与桌面客户端形态一致。 */
+/** 32 位小写十六进制 guid（UUID v4 去横线），与桌面客户端形态一致。 */
 export function newAppStoreGuid(): string {
-    return crypto.randomBytes(16).toString('hex');
+    const bytes = crypto.randomBytes(16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    return bytes.toString('hex');
 }
 
 /**
- * 通过 subscribe 网关注册 guid：TLS WebSocket 发 PING 控制帧
- * （负载 {"guid":"<guid>","type":2}），收到 PONG 才算激活。
- * 未注册的 guid 在 OAuth 回调会被网关直接拒绝（403 / -107）。
+ * 通过 subscribe 网关注册 guid：TLS WebSocket 发 TEXT 帧 {"guid":"<guid>","type":2} 即断开，
+ * 网关不回包。未注册的 guid 在 OAuth 回调会被网关直接拒绝（403 / -107）。
+ * 注意 PING 控制帧虽然能收到 PONG，但网关不会登记 guid，必须用 TEXT 帧。
  */
 export async function registerAppStoreGuid(guid: string, timeoutMs = GUID_REGISTER_TIMEOUT_MS): Promise<void> {
     const payload = JSON.stringify({ guid, type: 2 });
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            await wsSendOnce(SUBSCRIBE_URL, 0x1, Buffer.from(payload, 'utf8'), timeoutMs);
+            return;
+        } catch (error) {
+            lastError = error;
+            if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+    }
     try {
-        await wsPing(SUBSCRIBE_URL, payload, timeoutMs);
+        throw lastError;
     } catch (error: any) {
-        // 归一成可归类文案；service 层会把「未收到 PONG」转成可操作的中文提示。
+        // 归一成可归类文案；service 层会把超时转成可操作的中文提示。
         const reason = /timed out|timeout/i.test(String(error?.message || error))
-            ? 'WeChat client GUID registration did not receive pong'
+            ? 'WeChat client GUID registration timed out'
             : `WeChat client GUID registration failed: ${String(error?.message || error).slice(0, 120)}`;
         throw new ChannelExchangeError('appstore', 'guid_register', reason);
     }
@@ -256,9 +269,9 @@ export const appstoreChannel: ScanChannel = {
 
     async buildOAuth(): Promise<OAuthSpec> {
         const guid = newAppStoreGuid();
-        // 默认不做 subscribe 注册：2026-12-14 实测带注册的会话在 pcyyb_oauth 一律 403，
-        // 而不注册的旧实现（a24106cc）与 yybgo 都能过。需要排查 WSS 链路时用环境变量打开。
-        if (process.env.WX_APPSTORE_GUID_REGISTER === '1') await guidRegistrar.current(guid);
+        // 2026-12-14 晚腾讯要求 guid 必须先在 subscribe 网关注册，否则 Pcyyb 回调一律 -107。
+        // WX_APPSTORE_GUID_REGISTER=0 可跳过注册，便于排查 WSS 链路本身的问题。
+        if (process.env.WX_APPSTORE_GUID_REGISTER !== '0') await guidRegistrar.current(guid);
         const params = new URLSearchParams({
             appid: APPSTORE_APP_ID,
             redirect_uri: `${CALLBACK_URL}?login_type=WX`,

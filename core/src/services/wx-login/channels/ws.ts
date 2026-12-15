@@ -5,8 +5,8 @@ import net from 'node:net';
 import tls from 'node:tls';
 
 /**
- * 极简 WebSocket 客户端：只为「发起一帧并等到应答」服务（应用宝 guid 注册）。
- * 不做多帧分片、关闭握手与消息队列，读完目标帧或超时立即断开。
+ * 极简 WebSocket 客户端：只为「握手后发一帧」服务（应用宝 guid 注册）。
+ * 不做多帧分片、关闭握手与消息队列，发出即断开。
  */
 
 export interface WsUrl {
@@ -55,27 +55,26 @@ export function encodeClientFrame(opcode: number, payload: Buffer): Buffer {
     return Buffer.concat([Buffer.from(header), Buffer.from(mask), masked]);
 }
 
-/** 单次握手 + 发一帧 + 等待指定 opcode 的应答帧，读完即断开。 */
-export function wsRoundTrip(
-    rawUrl: string,
-    opcode: number,
-    payload: Buffer,
-    expectOpcode: number,
-    timeoutMs: number,
-): Promise<{ opcode: number; payload: Buffer }> {
+/**
+ * 单次握手 + 发一帧后立即断开：应用宝 guid 注册就是这种「只发不收」的心跳。
+ * 网关对 TEXT 帧 {guid,type:2} 不回包，等待应答只会白等到超时；
+ * 注意不能改用 PING 帧——网关照常回 PONG，但不会把 guid 登记进去。
+ */
+export function wsSendOnce(rawUrl: string, opcode: number, payload: Buffer, timeoutMs: number): Promise<void> {
     const target = parseWsUrl(rawUrl);
     return new Promise((resolve, reject) => {
         let settled = false;
         let socket: net.Socket;
-        const finish = (error: Error | null, reply?: { opcode: number; payload: Buffer }) => {
+        const finish = (error?: Error, graceful = false) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            socket?.destroy();
+            if (graceful) socket?.end();
+            else socket?.destroy();
             if (error) reject(error);
-            else resolve(reply!);
+            else resolve();
         };
-        const timer = setTimeout(() => finish(new Error('WebSocket round trip timed out')), timeoutMs);
+        const timer = setTimeout(() => finish(new Error('WebSocket send timed out')), timeoutMs);
 
         const open = target.tls
             ? tls.connect({ host: target.host, port: target.port, servername: target.host })
@@ -86,8 +85,7 @@ export function wsRoundTrip(
         open.on('connect', () => {
             if (!target.tls) handshake();
         });
-        const tlsSocket = open as unknown as tls.TLSSocket;
-        tlsSocket.on('secureConnect', () => handshake());
+        (open as unknown as tls.TLSSocket).on('secureConnect', () => handshake());
 
         let handshakeDone = false;
         let buffer = Buffer.alloc(0);
@@ -107,53 +105,16 @@ export function wsRoundTrip(
 
         open.on('data', (chunk: Buffer) => {
             buffer = Buffer.concat([buffer, chunk]);
-            if (!handshakeDone) {
-                const end = buffer.indexOf('\r\n\r\n');
-                if (end < 0) return;
-                const head = buffer.subarray(0, end).toString('utf8');
-                if (!/^HTTP\/1\.1 101\b/m.test(head)) {
-                    finish(new Error(`WebSocket handshake rejected: ${head.split('\r\n')[0]}`));
-                    return;
-                }
-                handshakeDone = true;
-                buffer = buffer.subarray(end + 4);
-                open.write(encodeClientFrame(opcode, payload));
-            }
-            if (buffer.length < 2) return;
-            const opcode0 = buffer[0] & 0x0f;
-            if (opcode0 === 0x8) {
-                finish(new Error('WebSocket closed by server before reply'));
+            if (handshakeDone) return;
+            const end = buffer.indexOf('\r\n\r\n');
+            if (end < 0) return;
+            const head = buffer.subarray(0, end).toString('utf8');
+            if (!/^HTTP\/1\.1 101\b/m.test(head)) {
+                finish(new Error(`WebSocket handshake rejected: ${head.split('\r\n')[0]}`));
                 return;
             }
-            const len0 = buffer[1] & 0x7f;
-            let offset = 2;
-            let length = len0;
-            if (len0 === 126) {
-                if (buffer.length < 4) return;
-                length = buffer.readUInt16BE(2);
-                offset = 4;
-            } else if (len0 === 127) {
-                if (buffer.length < 10) return;
-                const high = buffer.readUInt32BE(2);
-                const low = buffer.readUInt32BE(6);
-                if (high > 0) {
-                    finish(new Error('WebSocket frame too large'));
-                    return;
-                }
-                length = low;
-                offset = 10;
-            }
-            if (buffer.length < offset + length) return;
-            const replyPayload = buffer.subarray(offset, offset + length);
-            finish(null, { opcode: opcode0, payload: Buffer.from(replyPayload) });
-            if (opcode0 !== expectOpcode) {
-                // 由调用方判断应答是否可用；这里不做额外重试。
-            }
+            handshakeDone = true;
+            open.write(encodeClientFrame(opcode, payload), (error) => finish(error || undefined, !error));
         });
     });
-}
-
-/** 发 PING（opcode 0x09）并等待 PONG（opcode 0x0a）。 */
-export function wsPing(url: string, payload: string, timeoutMs: number): Promise<Buffer> {
-    return wsRoundTrip(url, 0x9, Buffer.from(payload, 'utf8'), 0xa, timeoutMs).then((reply) => reply.payload);
 }

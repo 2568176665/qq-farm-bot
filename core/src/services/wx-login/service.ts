@@ -67,7 +67,7 @@ const STAGE_LABELS: Record<string, string> = {
 
 /** 已知的渠道失败形态，转成面板可直接操作的中文提示（不回显服务端原文与凭据）。 */
 const KNOWN_ERRORS: Array<[RegExp, string]> = [
-    [/receive pong/i, 'guid 激活未收到网关应答，请检查网络后重试'],
+    [/GUID registration timed out/i, 'guid 激活超时，请检查网络后重试'],
     [/state is invalid/i, '扫码会话状态校验失败，请重新打开二维码再扫'],
 ];
 
