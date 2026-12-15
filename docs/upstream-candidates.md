@@ -159,7 +159,7 @@ git remote add m404 https://github.com/muyuewang/qq-farm-bot-404.git
 
 ### 已确认本仓库早已具备（无需再移植）
 
-好友不偷名单与成熟后延迟、节令答题手工提交、神秘商人单飞 + 短 TTL、Bark 推送成功码、网关静默断写自愈（`stall-probe` / `tcp-queue` / `traffic-meter`）、G ithub 报错透传（`normalizeApiErrorMessage`）、合种主地从属地 ID 解析。
+好友不偷名单与成熟后延迟、节令答题手工提交、神秘商人单飞 + 短 TTL、Bark 推送成功码、网关静默断写自愈（`stall-probe` / `tcp-queue` / `traffic-meter`）、GitHub 报错透传（`normalizeApiErrorMessage`）、合种主地从属地 ID 解析。
 
 ### 暂不合并
 
