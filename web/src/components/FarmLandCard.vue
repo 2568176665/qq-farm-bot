@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import MutantAnimationOverlay from '@/components/MutantAnimationOverlay.vue'
 
 /**
  * 一块地的卡片。结构固定为：编号与土地类型 / 作物 / 名称 / 时间或主状态 / 进度 / 状态图标，
@@ -115,7 +116,7 @@ const traits = computed(() => {
   const list: Array<{ key: string, kind: string, icon?: string, image?: string, title: string }> = []
   const resonance = Math.max(0, Number(land.value.purpleCrystalResonanceExpBonus) || 0) / 100
   if (resonance > 0)
-    list.push({ key: 'resonance', kind: 'resonance', icon: 'i-carbon-flash-filled', title: `紫晶共鸣：变异作物经验 +${resonance}%` })
+    list.push({ key: 'resonance', kind: 'resonance', image: '/game-config/resource-icons/resonance-purple.png', icon: 'i-carbon-flash-filled', title: `紫晶共鸣：变异作物经验 +${resonance}%` })
   const effects = Array.isArray(land.value.mutantEffects) && land.value.mutantEffects.length
     ? land.value.mutantEffects
     : (Array.isArray(land.value.mutantConfigIds) ? land.value.mutantConfigIds.map((id: any) => ({ id, name: `变异 #${id}` })) : [])
@@ -234,7 +235,9 @@ const ariaLabel = computed(() => {
     <div class="plot__crop">
       <span v-if="isLocked" class="plot__placeholder i-carbon-locked" />
       <span v-else-if="isEmpty" class="plot__placeholder i-carbon-sprout" />
-      <img v-else-if="land.seedImage" :src="safeImage(land.seedImage)" alt="" loading="lazy" referrerpolicy="no-referrer">
+      <MutantAnimationOverlay v-else-if="land.seedImage" :effects="land.mutantEffects || []" class="h-full w-full">
+        <img :src="safeImage(land.seedImage)" alt="" loading="lazy" referrerpolicy="no-referrer">
+      </MutantAnimationOverlay>
       <span v-else class="plot__placeholder i-carbon-sprout" />
     </div>
 

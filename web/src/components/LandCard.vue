@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
+import MutantAnimationOverlay from '@/components/MutantAnimationOverlay.vue'
 
 const props = withDefaults(defineProps<{
   land: any
@@ -333,13 +334,14 @@ function markMutantIconFailed(effect: any) {
       class="plant-container mb-1 mt-5 h-12 w-12 flex items-center justify-center"
       :class="{ 'animate-plant-grow': land.matureInSec > 0 }"
     >
-      <img
-        v-if="land.seedImage"
-        :src="getSafeImageUrl(land.seedImage)"
-        class="max-h-full max-w-full object-contain drop-shadow-sm"
-        loading="lazy"
-        referrerpolicy="no-referrer"
-      >
+      <MutantAnimationOverlay v-if="land.seedImage" :effects="land.mutantEffects || []" class="h-full w-full">
+        <img
+          :src="getSafeImageUrl(land.seedImage)"
+          class="max-h-full max-w-full object-contain drop-shadow-sm"
+          loading="lazy"
+          referrerpolicy="no-referrer"
+        >
+      </MutantAnimationOverlay>
       <span v-else class="i-carbon-sprout text-2xl opacity-30" />
     </div>
 
