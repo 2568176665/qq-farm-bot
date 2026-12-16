@@ -1,25 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// 设备身份会落盘；测试用临时文件，不读写真实的 core/data。
+process.env.WX_DEVICE_IDENTITY_FILE = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'wx-identity-')), 'device-identity.json');
 
 const { getChannel, listChannels, defaultChannel, CHANNELS, isChannelAvailable } = require('../dist/services/wx-login/channels/registry');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
 const { loginBufferHostAppId } = require('../dist/services/wx-login/channels/types');
-const { guidRegistrar, newAppStoreGuid, newQimei36, YYB_CLIENT_UA, WEIXIN_REFERER } = require('../dist/services/wx-login/channels/appstore');
+const { newAppStoreGuid, newQimei36, YYB_CLIENT_UA, YYB_QR_REFERER, WEIXIN_REFERER } = require('../dist/services/wx-login/channels/appstore');
+const { SYZS_CLIENT_UA } = require('../dist/services/wx-login/channels/gameassist');
+const {
+    getAppstoreDeviceCookies,
+    getDeviceGuid,
+    getDeviceIdentity,
+    getGameassistDeviceCookies,
+    resetDeviceIdentityCache,
+} = require('../dist/services/wx-login/channels/device-identity');
 const { encodeClientFrame, parseWsUrl, wsSendOnce } = require('../dist/services/wx-login/channels/ws');
 const net = require('node:net');
 const { ChannelExchangeError } = require('../dist/services/wx-login/channels/types');
 const { WxLoginService, describeChannelError } = require('../dist/services/wx-login/service');
-
-/** 替换 guid 注册入口为桩，测试不连真实 WebSocket 网关。 */
-function stubGuidRegistrar(task) {
-    const original = guidRegistrar.current;
-    const registered = [];
-    guidRegistrar.current = async (guid) => { registered.push(guid); };
-    return Promise.resolve(task()).finally(() => {
-        guidRegistrar.current = original;
-    }).then((value) => ({ value, registered }));
-}
 
 /** 构造 loginBuffer：base64(protobuf)，field 3 是宿主 AppID。 */
 function pbBytes(field, value) {
@@ -95,8 +100,13 @@ test('各渠道 OAuth 参数符合渠道要求', () => {
     const url = new URL(gameassist.url);
     assert.equal(url.searchParams.get('appid'), 'wxef99873dbfab493c');
     assert.match(url.searchParams.get('scope'), /snsapi_runtime_pcsdk/);
-    assert.match(gameassist.state, /^\d+$/, '手游助手 state 必须是数字');
+    assert.match(gameassist.state, /^\d+\.\d{14}$/, '手游助手 state 必须是官方数字浮点串');
     assert.match(url.searchParams.get('redirect_uri'), /syzslogin\/syzs_oauth/);
+    assert.equal(gameassist.headers['User-Agent'], SYZS_CLIENT_UA);
+    assert.equal(gameassist.headers['Referer'], 'https://pc.syzs.qq.com/');
+    assert.equal(gameassist.cookies.guid, getDeviceGuid(), '二维码/轮询/回调需带设备 guid Cookie');
+    assert.equal(gameassist.cookies.appid, 'wxef99873dbfab493c');
+    assert.deepEqual(gameassist.cookies, getGameassistDeviceCookies());
 
     const ldplayer = new URL(getChannel('ldplayer').buildOAuth().url);
     assert.equal(ldplayer.searchParams.get('appid'), 'wx56135c126042c9e7');
@@ -120,26 +130,23 @@ test('各渠道 OAuth 参数符合渠道要求', () => {
     assert.equal(qbUrl.searchParams.get('fast_login'), null, '电脑管家/QQ 浏览器都不带 fast_login');
 });
 
-test('应用宝：默认先注册 guid 再进 OAuth 地址，WX_APPSTORE_GUID_REGISTER=0 才跳过', async () => {
-    const { value: spec, registered } = await stubGuidRegistrar(async () => getChannel('appstore').buildOAuth());
-    assert.equal(registered.length, 1);
-    assert.match(registered[0], /^[0-9a-f]{32}$/);
+test('应用宝：OAuth state 为设备 guid，并带整套设备 Cookie', async () => {
+    const spec = await getChannel('appstore').buildOAuth();
     const url = new URL(spec.url);
+    assert.match(url.hostname, /open\.weixin\.qq\.com$/);
     assert.equal(url.searchParams.get('appid'), 'wxd44977328b36e647');
     assert.match(url.searchParams.get('redirect_uri'), /pcyyb_oauth/);
-    assert.equal(url.searchParams.get('state'), registered[0], 'OAuth state 等于注册的 guid');
-    assert.equal(spec.state, registered[0]);
-
-    process.env.WX_APPSTORE_GUID_REGISTER = '0';
-    try {
-        const { value: plain, registered: skipped } = await stubGuidRegistrar(async () => getChannel('appstore').buildOAuth());
-        assert.equal(skipped.length, 0, '置 0 时不碰 WSS');
-        assert.match(plain.state, /^[0-9a-f]{32}$/);
-        assert.equal(new URL(plain.url).searchParams.get('state'), plain.state);
-    }
-    finally {
-        delete process.env.WX_APPSTORE_GUID_REGISTER;
-    }
+    assert.equal(url.searchParams.get('state'), getDeviceGuid(), '应用宝扫码 state 必须等于设备 guid');
+    assert.equal(spec.state, getDeviceGuid());
+    assert.equal(url.searchParams.get('fast_login'), '1');
+    assert.equal(url.searchParams.get('self_redirect'), 'true');
+    assert.match(url.searchParams.get('href'), /^data:text\/css;base64,/, '二维码页需带官方内嵌样式');
+    assert.equal(spec.headers['User-Agent'], YYB_CLIENT_UA);
+    assert.equal(spec.headers['Referer'], YYB_QR_REFERER);
+    assert.deepEqual(spec.cookies, getAppstoreDeviceCookies(), '需携带客户端 qq.com 设备身份 Cookie');
+    assert.equal(spec.cookies.guid, spec.state, 'Cookie guid 必须与 state 一致');
+    assert.match(spec.cookies.qimei36, /^[0-9a-f]{36}$/, 'qimei36 为本机随机生成的指纹字段');
+    assert.equal(spec.cookies.appid, 'wxd44977328b36e647');
 });
 
 test('Cookie 罐按域隔离，父域 cookie 可被子域读取', () => {
@@ -154,6 +161,11 @@ test('Cookie 罐按域隔离，父域 cookie 可被子域读取', () => {
     assert.equal(jar.get('example.com', 'openid'), undefined);
     assert.equal(jar.get('yybadaccess.3g.qq.com', 'scoped'), 'value');
     assert.equal(jar.get('other.qq.com', 'scoped'), undefined);
+    // clone 供回调多形态探测使用：每次尝试独立，不污染会话 Cookie 罐。
+    const copy = jar.clone();
+    copy.set('qq.com', 'openid', 'changed', 'qq.com');
+    assert.equal(copy.get('yybadaccess.3g.qq.com', 'openid'), 'changed');
+    assert.equal(jar.get('yybadaccess.3g.qq.com', 'openid'), 'oid');
 });
 
 test('loginBuffer 宿主 AppID 解析可用于渠道间防串用', () => {
@@ -210,7 +222,7 @@ test('腾讯手游助手：回调 JSON 解析并走 syzslogin_auth 取票据接�
                     scope: 'snsapi_login,snsapi_runtime_pcsdk',
                     login_type: 'wx',
                     expireTime: Math.floor(Date.now() / 1000) + 3600,
-                }));
+                }), [], 302);
             }
             return response(JSON.stringify({ code: 0, ext_info: { list_s: { login_buffer: { value: [buffer] } } } }));
         },
@@ -221,6 +233,7 @@ test('腾讯手游助手：回调 JSON 解析并走 syzslogin_auth 取票据接�
             assert.equal(credential.hostAppId, 'wxd44977328b36e647');
             assert.equal(credential.provider, 'gameassist');
             assert.ok(credential.expiresIn > 3000 && credential.expiresIn <= 3600);
+            assert.equal(calls.length, 2, '302 回调不能被跟随到落地页');
             // 手游助手换票走独立的 v3 端点与 syzslogin_auth 业务，user_type=1。
             const bufferCall = calls[1];
             assert.match(bufferCall.url, /\/v3\/syzs_get_wx_login_buffer_auth/);
@@ -233,6 +246,9 @@ test('腾讯手游助手：回调 JSON 解析并走 syzslogin_auth 取票据接�
             assert.equal(headers.get('Ual-Access-Signature'), signature);
             // 回调里的小写 wx 要归一化为网关要求的大写 WX。
             assert.equal(credential.loginType, 'WX');
+            const callbackHeaders = calls[0].init.headers;
+            assert.equal(callbackHeaders.get('User-Agent'), SYZS_CLIENT_UA);
+            assert.equal(callbackHeaders.get('Referer'), 'https://open.weixin.qq.com/');
         },
     );
 });
@@ -264,7 +280,7 @@ test('腾讯手游助手：回调 403 把网关业务码带进错误，不再只
     );
 });
 
-test('service：应用宝可创建扫码会话（guid 注册桩），雷电不能走自动连回', async () => {
+test('service：应用宝扫码会话注入设备 Cookie（state=设备 guid），雷电不能走自动连回', async () => {
     const service = new WxLoginService();
     const originalFetch = global.fetch;
     const calls = [];
@@ -277,14 +293,18 @@ test('service：应用宝可创建扫码会话（guid 注册桩），雷电不�
         return response(Buffer.from([0x89, 0x50]), [], 200);
     };
     try {
-        const { value, registered } = await stubGuidRegistrar(() => service.createQrSession('appstore'));
+        const value = await service.createQrSession('appstore');
         const session = value.session;
         assert.equal(session.channel, 'appstore');
-        assert.equal(session.state, registered[0], '会话 state 即注册的 guid');
-        assert.equal(registered[0].length, 32);
-        // 扫码页按官方客户端 UA 拉取，否则回调侧会认为会话身份不一致。
+        assert.equal(session.state, getDeviceGuid(), '应用宝扫码会话 state 必须是设备 guid');
+        // 扫码页携带整套设备 Cookie 与官方 UA，否则回调侧会认为会话身份不一致。
         const pageCall = calls.find((call) => call.url.includes('/connect/qrconnect'));
+        const cookieHeader = pageCall.init.headers.get('Cookie') || '';
+        assert.match(cookieHeader, new RegExp(`guid=${getDeviceGuid()}`), '二维码页需带设备 guid Cookie');
+        assert.match(cookieHeader, /qimei36=/, '二维码页需带 qimei 设备指纹 Cookie');
+        assert.match(cookieHeader, /appid=wxd44977328b36e647/);
         assert.equal(pageCall.init.headers.get('User-Agent'), YYB_CLIENT_UA);
+        assert.equal(session.jar.get('yybadaccess.3g.qq.com', 'guid'), getDeviceGuid());
     }
     finally {
         global.fetch = originalFetch;
@@ -298,6 +318,10 @@ test('guid 注册与 state 校验失败转成可操作的中文提示', () => {
     const channel = getChannel('appstore');
     const timedOut = new ChannelExchangeError('appstore', 'guid_register', 'WeChat client GUID registration timed out');
     assert.match(describeChannelError(channel, timedOut), /guid 激活超时/);
+    const noPong = new ChannelExchangeError('appstore', 'guid_register', 'WeChat client GUID registration did not receive pong');
+    assert.match(describeChannelError(channel, noPong), /guid 激活未收到网关应答/);
+    const rejected = new ChannelExchangeError('appstore', 'oauth_callback', 'HTTP 403 code=-107', -107);
+    assert.match(describeChannelError(channel, rejected), /微信授权被拒绝（-107）.*wx-import-identity\.cjs/);
     const badState = new ChannelExchangeError('appstore', 'oauth_callback', 'WeChat authorization state is invalid');
     assert.match(describeChannelError(channel, badState), /状态校验失败，请重新打开二维码/);
 });
@@ -367,7 +391,7 @@ test('应用宝 guid 与常量形态', () => {
     assert.match(newQimei36(), /^[0-9a-f]{36}$/);
     assert.notEqual(newQimei36(), newQimei36(), '每次扫码用新 qimei36');
     // 网关校验完整官方 UA：CefView 外壳 + YYBAppClient 客户端标识。
-    assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*CefView\/1\.0 .*YYBAppClient\/5\.10\.7600\.6722 Safari\/537\.36$/);
+    assert.match(YYB_CLIENT_UA, /^Mozilla\/5\.0 .*CefView\/1\.0 .*YYBAppClient\/5\.10\.8100\.6910 Safari\/537\.36$/);
     assert.equal(WEIXIN_REFERER, 'https://open.weixin.qq.com/');
 });
 
@@ -764,4 +788,32 @@ test('电脑管家：原生握手 → 取票据 → 续期协议往返', async (
     finally {
         nativeCrypto.publicEncrypt = originalEncrypt;
     }
+});
+
+test('设备身份：首次生成并持久化，重启复用，重新安装换新指纹', () => {
+    const file = process.env.WX_DEVICE_IDENTITY_FILE;
+    resetDeviceIdentityCache();
+    fs.rmSync(file, { force: true });
+    const first = getDeviceIdentity();
+    assert.match(first.guid, /^[0-9a-f]{32}$/);
+    assert.match(first.qimei36, /^[0-9a-f]{36}$/);
+    assert.match(first.appstoreClientId, /^[0-9a-f-]{36}$/);
+    assert.equal(first.guid, getDeviceGuid());
+    assert.equal(fs.existsSync(file), true, '设备身份需落盘到本机数据文件');
+
+    // 模拟重启：清空内存缓存后从文件读回同一份身份。
+    resetDeviceIdentityCache();
+    assert.deepEqual(getDeviceIdentity(), first);
+
+    // 删除文件模拟全新安装：生成不一样的设备指纹，仓库里没有任何固定值。
+    fs.rmSync(file, { force: true });
+    resetDeviceIdentityCache();
+    const second = getDeviceIdentity();
+    assert.notEqual(second.guid, first.guid, '不同安装实例应生成不同 guid');
+    assert.notEqual(second.qimei36, first.qimei36);
+
+    // 文件损坏时重新生成，不把残缺身份发到网关。
+    fs.writeFileSync(file, '{bad json');
+    resetDeviceIdentityCache();
+    assert.match(getDeviceIdentity().guid, /^[0-9a-f]{32}$/);
 });
