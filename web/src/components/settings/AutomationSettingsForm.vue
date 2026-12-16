@@ -311,6 +311,12 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.fertilizer_gift" class="automation-setting-item" label="自动填充化肥" />
             </div>
             <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.pet_food_auto_feed" class="automation-setting-item" label="自动投喂狗粮" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.pet_food_auto_buy" class="automation-setting-item" label="狗粮不足时自动购买" />
+            </div>
+            <div class="automation-setting-item">
               <HourInput
                 v-model="settings.emailClaimHour"
                 class="w-full"
@@ -319,6 +325,9 @@ const ranchFeedStages = [
               />
             </div>
           </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            狗粮不足 2 天时自动使用一份狗粮（1 天优先于 3 天、5 天）；开启自动购买后，背包没有狗粮时会自动购买 33 点券狗粮礼包。登录后检查一次，之后每天早上 08:00 检查。
+          </p>
         </section>
 
         <section class="farm-card rounded-2xl p-4">

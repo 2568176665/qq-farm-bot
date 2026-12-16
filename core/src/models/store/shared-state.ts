@@ -67,6 +67,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         friend_help: true,
         friend_bad: true,
         friend_help_protect_dog_ignore_exp_limit: true,
+        pet_food_auto_buy: false,
+        pet_food_auto_feed: false,
         friend_item_auto_place: false,
         close_friend_auto_reward: false,
         // 好友互动自动化（密友玩法）：主开关默认关；即便开启，也只对显式勾选的好友放道具。
