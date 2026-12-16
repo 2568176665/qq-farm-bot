@@ -186,6 +186,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
     bagSeedPriority: [],
     bagSeedMultiLandReservationEnabled: false,
     bagSeedLandTypes: {},
+    bagSeedDefaultLandTypes: [],
     bagSeedFallbackStrategy: 'level',
     autoAcceptFriendMinLevel: 0,
     autoAcceptRequireOwnLevel: false,
@@ -283,6 +284,12 @@ function normalizeBagSeedLandTypes(input: unknown): Record<string, FertilizerLan
         normalized[String(seedId)] = types;
     }
     return normalized;
+}
+
+/** 默认土地类型：空数组或勾满全部类型都等价于不限制。 */
+function normalizeBagSeedDefaultLandTypes(input: unknown): FertilizerLandType[] {
+    const types = normalizeFertilizerLandTypes(input, []);
+    return types.length === ALL_FERTILIZER_LAND_TYPES.length ? [] : types;
 }
 
 function normalizeBagSeedFallbackStrategy(input: unknown, fallback: BagSeedFallbackStrategy = 'level'): BagSeedFallbackStrategy {
@@ -421,6 +428,7 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             ? !!base.bagSeedMultiLandReservationEnabled
             : DEFAULT_ACCOUNT_CONFIG.bagSeedMultiLandReservationEnabled,
         bagSeedLandTypes: normalizeBagSeedLandTypes(base.bagSeedLandTypes),
+        bagSeedDefaultLandTypes: normalizeBagSeedDefaultLandTypes(base.bagSeedDefaultLandTypes),
         bagSeedFallbackStrategy: normalizeBagSeedFallbackStrategy(base.bagSeedFallbackStrategy),
         autoAcceptFriendMinLevel: normalizeAutoAcceptFriendMinLevel(base.autoAcceptFriendMinLevel, DEFAULT_ACCOUNT_CONFIG.autoAcceptFriendMinLevel),
         autoAcceptRequireOwnLevel: !!base.autoAcceptRequireOwnLevel,
@@ -617,6 +625,10 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
 
     if (src.bagSeedLandTypes !== undefined && src.bagSeedLandTypes !== null) {
         cfg.bagSeedLandTypes = normalizeBagSeedLandTypes(src.bagSeedLandTypes);
+    }
+
+    if (src.bagSeedDefaultLandTypes !== undefined && src.bagSeedDefaultLandTypes !== null) {
+        cfg.bagSeedDefaultLandTypes = normalizeBagSeedDefaultLandTypes(src.bagSeedDefaultLandTypes);
     }
 
     if (src.bagSeedFallbackStrategy !== undefined && src.bagSeedFallbackStrategy !== null) {
@@ -820,6 +832,7 @@ module.exports = {
     normalizeEmailClaimHour,
     normalizeBagSeedPriority,
     normalizeBagSeedLandTypes,
+    normalizeBagSeedDefaultLandTypes,
     normalizeBagSeedFallbackStrategy,
     normalizeFertilizerMode,
     normalizeFertilizerLandTypes,

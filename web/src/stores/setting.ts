@@ -337,6 +337,7 @@ export interface SettingsState {
   bagSeedPriority: number[]
   bagSeedMultiLandReservationEnabled: boolean
   bagSeedLandTypes: Record<string, string[]>
+  bagSeedDefaultLandTypes: string[]
   bagSeedFallbackStrategy: string
   intervals: IntervalsConfig
   friendQuietHours: FriendQuietHoursConfig
@@ -372,6 +373,7 @@ type SaveableSettingsKey
     | 'bagSeedPriority'
     | 'bagSeedMultiLandReservationEnabled'
     | 'bagSeedLandTypes'
+    | 'bagSeedDefaultLandTypes'
     | 'bagSeedFallbackStrategy'
     | 'intervals'
     | 'friendQuietHours'
@@ -404,6 +406,7 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'bagSeedPriority',
   'bagSeedMultiLandReservationEnabled',
   'bagSeedLandTypes',
+  'bagSeedDefaultLandTypes',
   'bagSeedFallbackStrategy',
   'intervals',
   'friendQuietHours',
@@ -436,6 +439,7 @@ function createDefaultSettings(): SettingsState {
     bagSeedPriority: [],
     bagSeedMultiLandReservationEnabled: false,
     bagSeedLandTypes: {},
+    bagSeedDefaultLandTypes: [],
     bagSeedFallbackStrategy: 'level',
     intervals: {},
     friendQuietHours: { enabled: false, start: '23:00', end: '07:00', continueFarm: true },
@@ -498,6 +502,7 @@ export const useSettingStore = defineStore('setting', () => {
       bagSeedPriority: cloneValue(data.bagSeedPriority ?? defaults.bagSeedPriority),
       bagSeedMultiLandReservationEnabled: data.bagSeedMultiLandReservationEnabled ?? defaults.bagSeedMultiLandReservationEnabled,
       bagSeedLandTypes: cloneValue(data.bagSeedLandTypes ?? defaults.bagSeedLandTypes),
+      bagSeedDefaultLandTypes: cloneValue(data.bagSeedDefaultLandTypes ?? defaults.bagSeedDefaultLandTypes),
       bagSeedFallbackStrategy: data.bagSeedFallbackStrategy ?? defaults.bagSeedFallbackStrategy,
       intervals: cloneValue(data.intervals || defaults.intervals),
       friendQuietHours: {

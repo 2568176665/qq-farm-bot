@@ -14,6 +14,7 @@ const rootKeys = [
   'bagSeedPriority',
   'bagSeedMultiLandReservationEnabled',
   'bagSeedLandTypes',
+  'bagSeedDefaultLandTypes',
   'bagSeedFallbackStrategy',
   'friendQuietHours',
   'friendStealQuietHours',

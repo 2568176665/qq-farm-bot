@@ -476,6 +476,7 @@ function createDataProvider(options: DataProviderOptions) {
                 'bagSeedPriority',
                 'bagSeedMultiLandReservationEnabled',
                 'bagSeedLandTypes',
+                'bagSeedDefaultLandTypes',
                 'bagSeedFallbackStrategy',
                 'autoAcceptFriendMinLevel',
                 'autoAcceptRequireOwnLevel',
