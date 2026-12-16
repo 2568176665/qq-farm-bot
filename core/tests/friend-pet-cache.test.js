@@ -17,6 +17,7 @@ const {
     isFullSyncDoneToday,
     markFullSyncDone,
     getFriendPetCacheStats,
+    resetFullSyncDone,
     flushFriendPetCacheNow,
     resetFriendPetCacheMemory,
 } = require('../dist/services/friend/pet-cache');
@@ -111,6 +112,17 @@ test('每日同步只选当天未确认、非黑名单、非失效的好友', ()
 
     const pending = collectPendingFriends(friends, 6005, new Set([6003]), new Set([6004]));
     assert.deepEqual(pending, [{ gid: 6001, name: '待确认' }]);
+});
+
+test('手动同步只复位“今日已完成”，不清除当天已确认结论', () => {
+    recordFriendDog(8101, 90001);
+    markFullSyncDone();
+    assert.equal(isFullSyncDoneToday(), true);
+
+    resetFullSyncDone();
+    assert.equal(isFullSyncDoneToday(), false);
+    assert.equal(getFriendDogState(8101), 'other');
+    assert.equal(isFriendDogKnownToday(8101), true);
 });
 
 test('每日同步的突发量被压在服务端限制之下', () => {

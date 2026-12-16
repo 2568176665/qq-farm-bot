@@ -85,6 +85,8 @@ let pacingDateKey: string = '';
 // 轮次链是否还在跑，停表之后不再自我续期
 let syncTimerActive: boolean = false;
 let syncGeneration = 0;
+// 手动触发的每日同步链：复用每日定时逻辑，但忽略今日停止与安静时段。
+let manualChainActive = false;
 let stoppedDateKey = '';
 let stopStateLoaded = false;
 
@@ -102,7 +104,12 @@ export function isFriendPetSyncStoppedToday(): boolean {
 }
 
 export function getFriendPetSyncStatus(): any {
-    return { running: syncRunning, stoppedToday: isFriendPetSyncStoppedToday(), date: getSystemDateKey() };
+    return {
+        running: syncRunning || manualChainActive,
+        manualChain: manualChainActive,
+        stoppedToday: isFriendPetSyncStoppedToday(),
+        date: getSystemDateKey(),
+    };
 }
 
 export function stopFriendPetSyncForToday(): any {
@@ -124,7 +131,7 @@ function scheduleStopResumeCheck(): void {
 }
 
 export interface FriendPetSyncResult {
-    outcome: 'skipped' | 'fresh' | 'synced' | 'deferred' | 'error';
+    outcome: 'skipped' | 'fresh' | 'synced' | 'deferred' | 'error' | 'started';
     reason?: string;
     checked?: number;
     failed?: number;
@@ -260,20 +267,37 @@ export function collectPendingFriends(friends: any[], myGid: number, blacklist: 
  * 整轮固定跑在 background 班次里：不管是定时器还是面板手动触发，都不许抢业务流量的槽位。
  */
 export function runFriendPetSync(): Promise<FriendPetSyncResult> {
-    return runWithRequestClass('background', runFriendPetSyncRound);
+    return runWithRequestClass('background', () => runFriendPetSyncRound(manualChainActive));
 }
 
-async function runFriendPetSyncRound(): Promise<FriendPetSyncResult> {
+/**
+ * 手动完整同步：只复位“今日已完成”标记，不清除当天已确认结论，
+ * 然后立即重新启动每日同步任务链；忽略当天的停止自动同步与安静时段。
+ */
+export function runManualFriendPetSync(): Promise<FriendPetSyncResult> {
+    if (syncRunning) return Promise.resolve({ outcome: 'skipped', reason: 'running' });
+    const { resetFullSyncDone } = require('./pet-cache');
+    resetFullSyncDone();
+    startFriendPetSyncTimer({ force: true, immediate: true });
+    manualChainActive = true;
+    log('好友', '手动重新执行好友宠物同步：已重新启动每日同步轮次', {
+        module: 'friend', event: '好友宠物同步', result: 'start',
+    });
+    return Promise.resolve({ outcome: 'started', reason: 'manual_pass_started' });
+}
+
+async function runFriendPetSyncRound(manual: boolean = false): Promise<FriendPetSyncResult> {
     if (syncRunning) return { outcome: 'skipped', reason: 'running' };
-    if (isFriendPetSyncStoppedToday()) return { outcome: 'skipped', reason: 'stopped_today' };
+    // 今天被手动停止时只拦截自动轮次；手动同步不受影响。
+    if (!manual && isFriendPetSyncStoppedToday()) return { outcome: 'skipped', reason: 'stopped_today' };
     const generation = syncGeneration;
 
-    const gate: { enabled: boolean; reason: string } = isSyncEnabled();
+    const gate: { enabled: boolean; reason: string } = manual ? { enabled: true, reason: '' } : isSyncEnabled();
     if (!gate.enabled) return { outcome: 'skipped', reason: gate.reason };
     if (Date.now() < syncBlockedUntil) return { outcome: 'skipped', reason: 'gateway_cooldown' };
     if (isFullSyncDoneToday()) return { outcome: 'fresh', reason: 'done_today' };
     // 安静时段不进好友农场，与 checkFriends 保持一致；窗口结束后下一次定时检查会接上
-    if (visitStrategyRef().inFriendQuietHours()) return { outcome: 'skipped', reason: 'quiet_hours' };
+    if (!manual && visitStrategyRef().inFriendQuietHours()) return { outcome: 'skipped', reason: 'quiet_hours' };
 
     const state: any = getUserState();
     const myGid: number = toNum(state && state.gid);
@@ -336,7 +360,7 @@ async function runFriendPetSyncRound(): Promise<FriendPetSyncResult> {
 
             for (const friend of batch) {
                 if (generation !== syncGeneration) return { outcome: 'skipped', reason: 'session_changed' };
-                if (!isSyncEnabled().enabled) {
+                if (!manual && !isSyncEnabled().enabled) {
                     deferred = pending.length - checked - failed;
                     deferReason = 'switch_off';
                     yielded = true;
@@ -360,7 +384,7 @@ async function runFriendPetSyncRound(): Promise<FriendPetSyncResult> {
                 }
                 // 只对 Enter/Leave 这一对操作持锁，等待和批次间隔留给农场巡查。
                 const outcome: ProbeOutcome | 'friend_task_busy' | 'switch_off' | 'skipped' = await runExclusiveAutomationTask('friend_pet_visit', async () => {
-                    if (generation !== syncGeneration || !isSyncEnabled().enabled || !getUserState().gid) return 'switch_off';
+                    if (generation !== syncGeneration || (!manual && !isSyncEnabled().enabled) || !getUserState().gid) return 'switch_off';
                     if (schedulerRef().isFriendCheckRunning()) return 'friend_task_busy';
                     if (!isGatewayHealthyForBusiness(getGatewayLoad())) return 'yield';
                     if (!canScanFriend(friend.gid)) return 'skipped';
@@ -442,6 +466,21 @@ function scheduleNextSyncRound(delayMs: number): void {
         try {
             const result: FriendPetSyncResult = await runFriendPetSync();
             if (generation !== syncGeneration) return;
+            // 手动触发的完整同步跑完后，后续轮次恢复普通自动规则。
+            if (manualChainActive && (result.outcome === 'synced' || result.outcome === 'fresh' || result.outcome === 'error')) {
+                if (result.outcome === 'fresh') {
+                    log('好友', '手动同步结束：当前没有需要重新确认的好友', {
+                        module: 'friend', event: '好友宠物同步', result: 'ok', reason: result.reason,
+                    });
+                }
+                manualChainActive = false;
+                // 用户今天已停止自动同步时不要继续排自动轮次，交回跨日恢复检查。
+                if (isFriendPetSyncStoppedToday()) {
+                    stopFriendPetSyncTimer();
+                    scheduleStopResumeCheck();
+                    return;
+                }
+            }
             const pacing: SyncPacing = planNextSyncPacing(result, { quota: roundQuota, rampLocked: quotaRampLocked });
             roundQuota = pacing.quota;
             quotaRampLocked = pacing.rampLocked;
@@ -453,19 +492,21 @@ function scheduleNextSyncRound(delayMs: number): void {
     });
 }
 
-export function startFriendPetSyncTimer(): void {
+export function startFriendPetSyncTimer(options: { force?: boolean; immediate?: boolean } = {}): void {
     stopFriendPetSyncTimer();
-    if (isFriendPetSyncStoppedToday()) {
+    // 手动完整同步带 force：忽略停止标记但不清除它，自动同步仍保持今日停止。
+    if (!options.force && isFriendPetSyncStoppedToday()) {
         scheduleStopResumeCheck();
         return;
     }
     syncTimerActive = true;
-    scheduleNextSyncRound(SYNC_STARTUP_DELAY_MS);
+    scheduleNextSyncRound(options.immediate ? 1000 : SYNC_STARTUP_DELAY_MS);
 }
 
 export function stopFriendPetSyncTimer(): void {
     syncGeneration++;
     syncTimerActive = false;
+    manualChainActive = false;
     petSyncScheduler.clearAll();
     // 掉线重连后重新开始，不把上一条连接的冷却和退避带过来
     syncBlockedUntil = 0;
@@ -475,7 +516,7 @@ export function stopFriendPetSyncTimer(): void {
 }
 
 export function isFriendPetSyncRunning(): boolean {
-    return syncRunning;
+    return syncRunning || manualChainActive;
 }
 
 export const FRIEND_PET_SYNC_TUNING = {

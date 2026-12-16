@@ -79,6 +79,7 @@ const friendDataLoadScope = computed(() => (
 ))
 const petSyncStopped = ref(false)
 const petSyncStopping = ref(false)
+const petSyncStarting = ref(false)
 let petSyncStatusVersion = 0
 
 async function loadPetSyncStatus(accountId: string) {
@@ -91,10 +92,49 @@ async function loadPetSyncStatus(accountId: string) {
   catch { /* 下次打开时重试 */ }
 }
 
+async function syncFriendPetsNow() {
+  const accountId = String(currentAccountId.value || '')
+  if (!accountId || petSyncStarting.value || !currentAccountRunning.value) return
+  petSyncStarting.value = true
+  try {
+    const response = await api.post('/api/friends/pet-sync', {}, { headers: { 'x-account-id': accountId } })
+    if (accountId !== currentAccountId.value) return
+    if (!response.data?.ok)
+      throw new Error(getApiErrorMessage(response.data, '好友宠物同步失败'))
+    const result = response.data.data || {}
+    if (result.outcome === 'started' || result.reason === 'manual_pass_started') {
+      toast.success('已开始完整同步好友宠物，运行日志会显示进度；需要中止可点「停止同步」')
+      return
+    }
+    const checked = Number(result.checked) || 0
+    const deferred = Number(result.deferred) || 0
+    if (checked === 0 && deferred === 0) {
+      const reasonText: Record<string, string> = {
+        running: '已有宠物同步正在进行，请稍后再试',
+        gateway_cooldown: '网关冷却中，请稍后再试',
+        gateway_contention: '连接被其它任务占用，请稍后再试',
+        gateway_busy: '网关繁忙，请稍后再试',
+        friend_task_busy: '好友巡查占用中，请稍后再试',
+        not_logged_in: '账号未登录',
+        all_known: '当前没有需要重新确认的好友',
+        done_today: '今日同步已完成，无需重复执行',
+        stopped_today: '今天已停止自动同步',
+      }
+      toast.info(reasonText[String(result.reason || '')] || '宠物同步完成：没有需要确认的好友')
+      return
+    }
+    toast.info(`宠物同步本轮结束：确认 ${checked} 位，待补 ${deferred} 位`)
+  }
+  catch (e: any) {
+    toast.error(getApiErrorMessage(e, '好友宠物同步失败'))
+  }
+  finally { petSyncStarting.value = false }
+}
+
 function stopPetSync() {
   const accountId = String(currentAccountId.value || '')
   if (!accountId || petSyncStopping.value) return
-  confirmAction('停止今天的好友宠物同步？次日自动恢复。', async () => {
+  confirmAction('停止今天的自动好友宠物同步？手动同步仍可用，次日自动恢复。', async () => {
     if (accountId !== currentAccountId.value) return
     petSyncStopping.value = true
     ++petSyncStatusVersion
@@ -102,7 +142,7 @@ function stopPetSync() {
       const response = await api.post('/api/friends/pet-sync/stop', {}, { headers: { 'x-account-id': accountId } })
       if (!response.data?.ok) throw new Error(getApiErrorMessage(response.data, '停止同步失败'))
       if (accountId === currentAccountId.value) petSyncStopped.value = true
-      toast.success('已停止今日同步，当前访问完成后退出')
+      toast.success('已停止今日自动同步；手动同步仍可用')
     }
     finally { petSyncStopping.value = false }
   })
@@ -1000,8 +1040,20 @@ async function handleBatchAddKnownFriendGids() {
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
       <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
+        <NButton
+          secondary
+          :loading="petSyncStarting"
+          :disabled="!currentAccountId || !currentAccountRunning"
+          title="手动同步好友宠物（不受今日停止自动同步影响）"
+          @click="syncFriendPetsNow"
+        >
+          <template #icon>
+            <span class="i-carbon-pet-image" />
+          </template>
+          同步宠物
+        </NButton>
         <NButton secondary :loading="petSyncStopping" :disabled="!currentAccountRunning || petSyncStopped" @click="stopPetSync">
-          {{ petSyncStopped ? '今日已停止同步' : '停止今日宠物同步' }}
+          {{ petSyncStopped ? '今日已停止自动同步' : '停止今日宠物同步' }}
         </NButton>
         <BaseInput
           v-model="searchKeyword"

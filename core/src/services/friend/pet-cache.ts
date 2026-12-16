@@ -183,6 +183,11 @@ export function markFullSyncDone(): void {
     flushCache();
 }
 
+export function resetFullSyncDone(): void {
+    lastFullSyncDate = '';
+    flushCache();
+}
+
 export function getFriendPetCacheStats(): { date: string; known: number; protect: number; fullSyncDone: boolean } {
     dropStaleEntries();
     const store: Map<number, FriendDogEntry> = loadCache();
