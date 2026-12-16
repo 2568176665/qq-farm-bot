@@ -17,6 +17,7 @@ function createService(goods, replyCount) {
         } },
         './model': model,
         './daily-share': { getState: () => ({ dateKey: 'today' }) },
+        '../../config/gameConfig': { getItemById: () => undefined },
         '../operation-ledger': { recordLedger: () => {} },
         './operation-state': { forCurrentAccount: () => ({ withLock: fn => fn(), spend: (_input, fn) => fn() }) },
     })[name] };
@@ -32,12 +33,12 @@ function gift(bought = 0, limit = 3) {
 test('每日限额大于一时按实际计数确认并继续领取', async () => {
     const first = createService([gift(0)], 1);
     assert.equal((await first.service.claim()).claimed, false);
-    assert.equal(first.calls[1].input.goods_id, '2013');
+    assert.equal(first.calls.find(call => call.method === 'buyCan').input.goods_id, '2013');
     const last = createService([gift(2)], 3);
     assert.equal((await last.service.claim()).claimed, true);
     const finished = createService([gift(3)], 3);
     assert.equal((await finished.service.claim()).skipped, true);
-    assert.equal(finished.calls.length, 1);
+    assert.equal(finished.calls.some(call => call.method === 'buyCan'), false);
 });
 
 test('回包计数未准确增加时拒绝确认', async () => {
@@ -50,5 +51,5 @@ test('回包计数未准确增加时拒绝确认', async () => {
 test('多个匹配的免费罐头商品时不自动领取', async () => {
     const { service, calls } = createService([gift(), { ...gift(), goods_id: '2014' }], 1);
     assert.equal((await service.claim()).skipped, true);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.some(call => call.method === 'buyCan'), false);
 });
