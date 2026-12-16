@@ -9,12 +9,16 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { useFarmStore } from '@/stores/farm'
+import { useFriendStore } from '@/stores/friend'
 import { useStatusStore } from '@/stores/status'
+import { useToastStore } from '@/stores/toast'
 
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
 const bagStore = useBagStore()
 const farmStore = useFarmStore()
+const friendStore = useFriendStore()
+const toast = useToastStore()
 const {
   status,
   diamondBalance,
@@ -96,6 +100,32 @@ let localNextFarmRemainSec = 0
 let localNextFriendRemainSec = 0
 let farmQuiet = false
 let friendQuiet = false
+const manualFriendAction = ref<'help' | 'steal' | ''>('')
+
+async function runManualFriend(kind: 'help' | 'steal') {
+  const accountId = currentAccountId.value
+  if (!accountId || manualFriendAction.value) return
+  manualFriendAction.value = kind
+  try {
+    const result = await friendStore.runManualCheck(accountId, kind)
+    if (!result)
+      return
+    if (result.started)
+      toast.success(`已开始好友${kind === 'help' ? '帮忙' : '偷菜'}，进度见运行日志`)
+    else if (result.reason === 'running')
+      toast.info('好友巡查正在进行中，请稍候')
+    else if (result.reason === 'friend_off')
+      toast.warning('好友自动化未开启')
+    else
+      toast.info('当前没有可执行的好友任务')
+  }
+  catch (error: any) {
+    toast.error(error?.message || '手动好友任务启动失败')
+  }
+  finally {
+    manualFriendAction.value = ''
+  }
+}
 
 function updateCountdowns() {
   // Update uptime
@@ -504,6 +534,26 @@ useIntervalFn(updateCountdowns, 1000)
               <div class="text-lg tabular-nums font-bold">
                 {{ nextFriendCheck }}
               </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <NButton
+                size="small"
+                secondary
+                :loading="manualFriendAction === 'help'"
+                :disabled="!isOnline || !!manualFriendAction"
+                @click="runManualFriend('help')"
+              >
+                立即帮忙
+              </NButton>
+              <NButton
+                size="small"
+                secondary
+                :loading="manualFriendAction === 'steal'"
+                :disabled="!isOnline || !!manualFriendAction"
+                @click="runManualFriend('steal')"
+              >
+                立即偷菜
+              </NButton>
             </div>
           </div>
         </div>

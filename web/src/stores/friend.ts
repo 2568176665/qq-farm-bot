@@ -790,6 +790,16 @@ export const useFriendStore = defineStore('friend', () => {
     return { ok: !!result, removedCount: result?.removedCount || 0 }
   }
 
+  async function runManualCheck(accountId: string, kind: 'help' | 'steal') {
+    const response = await api.post('/api/friends/manual-check', { kind }, {
+      headers: { 'x-account-id': accountId },
+      skipErrorToast: true,
+    } as any)
+    if (!response.data?.ok)
+      throw new Error(response.data?.error || '手动好友任务启动失败')
+    return response.data.data
+  }
+
   return {
     friends,
     loading,
@@ -835,5 +845,6 @@ export const useFriendStore = defineStore('friend', () => {
     removeKnownFriendGid,
     batchAddKnownFriendGids,
     removeUnsyncedKnownFriendGids,
+    runManualCheck,
   }
 })

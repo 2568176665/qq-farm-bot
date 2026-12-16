@@ -825,6 +825,7 @@ export interface VisitFriendOptions {
     allowHelp?: boolean;
     allowBad?: boolean;
     ignoreExpLimit?: boolean;
+    ignoreQuietHours?: boolean;
 }
 
 /**
@@ -842,8 +843,10 @@ export async function visitFriend(
     const allowSteal: boolean = options.allowSteal !== false;
     const allowBad: boolean = options.allowBad !== false;
     const ignoreExpLimit: boolean = !!options.ignoreExpLimit;
+    const ignoreQuietHours: boolean = options.ignoreQuietHours === true;
 
     const stealEnabled: boolean = allowSteal && !!isAutomationOn('friend_steal') && !inFriendStealQuietHours();
+    const effectiveStealEnabled: boolean = stealEnabled || (ignoreQuietHours && allowSteal && !!isAutomationOn('friend_steal'));
     const badEnabled: boolean = allowBad && !!isAutomationOn('friend_bad');
     const stopWhenExpLimit: boolean = !!isAutomationOn('friend_help_exp_limit') && !ignoreExpLimit;
     if (!stopWhenExpLimit) schedulerRef().setCanGetHelpExp(true);
@@ -858,7 +861,7 @@ export async function visitFriend(
         && !!isAutomationOn('friend_help')
         && !helpBlockedByExpLimit;
 
-    if (!stealEnabled && !badEnabled && !helpEnabled) {
+    if (!effectiveStealEnabled && !badEnabled && !helpEnabled) {
         // 这一轮对这位好友无事可做：一个请求都不发
         return {
             acted: false,
@@ -926,6 +929,8 @@ export async function visitFriend(
     // 而 stealEnabled 是进农场前捕获的局部量、不会跟着变。命中即不偷，帮忙与捣乱照旧。
     // 只查一次：批量失败后的逐地重试在同一个分支里，入口一次即覆盖整段。读配置异常按命中处理。
     let stealAllowedNow: boolean = stealEnabled && !inFriendStealQuietHours();
+    if (ignoreQuietHours && allowSteal && !!isAutomationOn('friend_steal'))
+        stealAllowedNow = true;
     if (stealAllowedNow) {
         try {
             if (getStealBlacklist(accountId).includes(gid)) stealAllowedNow = false;
@@ -1047,4 +1052,3 @@ export async function deleteFriend(friendGid: any): Promise<{ ok: true; gid: num
     });
     return { ok: true, gid };
 }
-

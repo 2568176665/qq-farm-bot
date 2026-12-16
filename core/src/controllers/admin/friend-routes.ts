@@ -27,6 +27,16 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         catch (e: any) { handleApiError(res, e); }
     });
 
+    app.post('/api/friends/manual-check', async (req: Request, res: Response) => {
+        const id = getAccId(ctx, req);
+        if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+        try {
+            res.json({ ok: true, data: await ctx.provider.runManualFriendCheck(id, String(req.body?.kind || '')) });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     app.post('/api/friends/pet-sync/stop', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });

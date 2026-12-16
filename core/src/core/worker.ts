@@ -172,38 +172,59 @@ function onRanchFacilitiesChanged(facilities: any[]): void {
     if (ranchAutomation.noteRanchFacilities(facilities)) scheduleUnifiedNextTick();
 }
 
-function runRanchRoutine(detached = false): Promise<void> {
-    if (!loginReady || Date.now() < ranchNextRunAt()) return Promise.resolve();
+function runRanchRoutine(detached = false, options: { force?: boolean; preserveSchedule?: boolean } = {}): Promise<void> {
+    if (!loginReady || (!options.force && Date.now() < ranchNextRunAt())) return Promise.resolve();
     const generation = runtimeGeneration;
     ranchRoutineQueued = true;
     return runExclusiveAutomationTask('ranch_routine', async () => {
         if (!loginReady || generation !== runtimeGeneration) return;
         // 排队期间农场可能已到期，拿到锁后重新判断，避免空切一次牧场。
-        if (farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendRunAt)) {
+        if (!options.force && (farmTaskRunning || friendTaskRunning || Date.now() >= Math.min(nextFarmRunAt, nextFriendRunAt))) {
             ranchAutomation.deferPatrol(30_000);
             return;
         }
         const deferMs = nextBusinessTickDeferMs('ranch');
-        if (deferMs > 0) {
+        if (!options.force && deferMs > 0) {
             ranchDeferredUntil = Date.now() + deferMs;
             ranchAutomation.deferPatrol(deferMs);
             return;
         }
-        if (!isGatewayIdleForLowPriority(getGatewayLoad())) {
+        if (!options.force && !isGatewayIdleForLowPriority(getGatewayLoad())) {
             ranchDeferredUntil = Date.now() + 1000;
             ranchAutomation.deferPatrol(1000);
             return;
         }
+        if (options.force && !isGatewayHealthyForBusiness(getGatewayLoad())) {
+            ranchDeferredUntil = Date.now() + deferMs;
+            ranchAutomation.deferPatrol(Math.max(1000, deferMs));
+            logWarn('牧场', '网关不健康，跳过本次手动巡查', {
+                module: 'ranch', event: 'ranch_automation', result: 'skipped', reason: 'gateway_unhealthy',
+            });
+            return;
+        }
         const state = ranchAutomation.getRoutineState();
-        if (state.doneToday || Date.now() < state.nextCheckAt) return;
+        if (!options.force && (state.doneToday || Date.now() < state.nextCheckAt)) return;
         await runWithRequestClass('friend', () => ranchAutomation.run({
-            farmDeadline: () => Math.min(nextFarmRunAt, friendTaskRunning ? Date.now() : nextFriendRunAt),
+            farmDeadline: options.force ? () => Infinity : () => Math.min(nextFarmRunAt, friendTaskRunning ? Date.now() : nextFriendRunAt),
             canContinue: () => loginReady && generation === runtimeGeneration && isGatewayHealthyForBusiness(getGatewayLoad()),
+            force: !!options.force,
+            preserveSchedule: !!options.preserveSchedule,
         }));
     }, { detached }).finally(() => {
         ranchRoutineQueued = false;
         scheduleUnifiedNextTick();
     });
+}
+function runManualRanchPatrol(): any {
+    if (!loginReady) throw new Error('账号未连接');
+    if (ranchRoutineQueued) return { started: false, reason: 'running' };
+    // 面板手动巡查：复用同一套牧场巡查逻辑，强制执行一次，并恢复原定时器时间。
+    void runRanchRoutine(true, { force: true, preserveSchedule: true }).catch((error: any) => {
+        logWarn('牧场', `手动牧场巡查失败：${error?.message || error}`, {
+            module: 'ranch', event: 'ranch_automation', result: 'error',
+        });
+    });
+    return { started: true };
 }
 const workerScheduler = createScheduler('worker');
 
@@ -1169,6 +1190,33 @@ async function handleApiCall(msg: any): Promise<void> {
             const dispatchPanelMethod = async () => {
                 if (!loginReady || shutdownStarted) throw new Error('账号未连接');
                 switch (method) {
+                case 'runManualRanchPatrol':
+                    result = runManualRanchPatrol();
+                    break;
+                case 'runManualFriendCheck': {
+                    if (!getAutomation()?.friend) {
+                        result = { started: false, reason: 'friend_off' };
+                        break;
+                    }
+                    const kind = String(args[0] || '');
+                    if (kind !== 'help' && kind !== 'steal') throw new Error('无效的好友操作');
+                    if (require('../services/friend').isFriendCheckRunning()) {
+                        result = { started: false, reason: 'running' };
+                        break;
+                    }
+                    // 面板手动触发：直接复用定时任务的好友帮忙/偷菜逻辑，只跑这一轮。
+                    void runWithRequestClass('friend', () => checkFriends(
+                        kind === 'help'
+                            ? { onlyHelp: true, ignoreQuietHours: true }
+                            : { onlySteal: true, ignoreQuietHours: true },
+                    )).catch((error: any) => {
+                        logWarn('好友', `手动${kind === 'help' ? '帮忙' : '偷菜'}失败: ${error?.message || error}`, {
+                            module: 'friend', event: '手动好友任务', result: 'error',
+                        });
+                    });
+                    result = { started: true, kind };
+                    break;
+                }
                 case 'getRanchState':
                     // 打包版的 fork 使用 JSON IPC，会把缺省的好友 GID 编码成 null。
                     result = await require('../services/ranch').getRanchState(args[0], args[1], args[2] ?? undefined);

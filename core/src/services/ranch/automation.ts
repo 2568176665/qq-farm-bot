@@ -167,8 +167,17 @@ function selectAnimal(goods: any[], settings: RanchAutomationConfig, kind: numbe
     return candidates.sort((a, b) => level(b) - level(a) || b.animal.id - a.animal.id)[0];
 }
 
-async function run(options: { farmDeadline?: () => number; canContinue?: () => boolean } = {}): Promise<void> {
-    if (getRoutineState().doneToday) return;
+async function run(options: { farmDeadline?: () => number; canContinue?: () => boolean; force?: boolean; preserveSchedule?: boolean } = {}): Promise<void> {
+    const savedNextCheckAt = nextCheckAt;
+    try {
+        return await runInner(options);
+    } finally {
+        if (options.preserveSchedule) nextCheckAt = savedNextCheckAt;
+    }
+}
+
+async function runInner(options: { farmDeadline?: () => number; canContinue?: () => boolean; force?: boolean; preserveSchedule?: boolean } = {}): Promise<void> {
+    if (!options.force && getRoutineState().doneToday) return;
     const today = daily.getDateKey();
     if (dailyPhaseDateKey !== today) {
         dailyPhaseDateKey = today;

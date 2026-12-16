@@ -417,6 +417,8 @@ interface CheckFriendsOptions {
     onlySteal?: boolean;
     onlyBad?: boolean;
     ignoreExpLimit?: boolean;
+    /** 面板手动触发时忽略夜间静默，仅这一次执行，不改变定时任务的静默规则。 */
+    ignoreQuietHours?: boolean;
 }
 
 // 好友巡查与面板的好友天气扫描共用“进入好友农场”这一游戏状态，
@@ -439,24 +441,28 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
     const onlySteal: boolean = options.onlySteal || false;
     const onlyBad: boolean = options.onlyBad || false;
     const ignoreExpLimit: boolean = options.ignoreExpLimit || false;
+    const ignoreQuietHours: boolean = options.ignoreQuietHours === true;
 
     const effectiveHelpEnabled: boolean = onlyHelp ? true : (onlySteal || onlyBad ? false : helpEnabled);
     const effectiveStealEnabled: boolean = (onlySteal ? true : (onlyHelp || onlyBad ? false : stealEnabled)) && !inFriendStealQuietHours();
+    const manualStealEnabled: boolean = onlySteal && ignoreQuietHours && isAutomationOn('friend_steal');
+    const roundStealEnabled: boolean = effectiveStealEnabled || manualStealEnabled;
     const effectiveBadEnabled: boolean = onlyBad ? true : (onlyHelp || onlySteal ? false : badEnabled);
 
     // 自动投放道具也算一种好友操作：偷菜/帮忙/捣乱全关时仍需进循环，否则投放分支永远不可达。
     const itemPlaceEnabled: boolean = isAutomationOn('friend_item_auto_place');
     const rewardEnabled: boolean = isAutomationOn('close_friend_auto_reward');
-    const hasAnyFriendOp: boolean = effectiveHelpEnabled || effectiveStealEnabled || effectiveBadEnabled || itemPlaceEnabled || rewardEnabled;
+    const hasAnyFriendOp: boolean = effectiveHelpEnabled || roundStealEnabled || effectiveBadEnabled || itemPlaceEnabled || rewardEnabled;
     if (isCheckingFriends || !state.gid || !hasAnyFriendOp) return false;
-    if (inFriendQuietHours()) return false;
+    if (!ignoreQuietHours && inFriendQuietHours()) return false;
 
     isCheckingFriends = true;
     checkDailyReset();
     const generation = friendLoopGeneration;
     const roundDate = getSystemDateKey();
     const canContinue = (): boolean => generation === friendLoopGeneration
-        && !!getUserState().gid && isAutomationOn('friend') && !inFriendQuietHours()
+        && !!getUserState().gid && isAutomationOn('friend')
+        && (ignoreQuietHours || !inFriendQuietHours())
         && getSystemDateKey() === roundDate && isGatewayHealthyForBusiness(getGatewayLoad());
 
     // 名单新鲜度复核用的当前判定；读配置异常按命中处理，异常时不偷。
@@ -495,7 +501,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
                 logWarn('密友', `自动领奖失败：${error.message}`);
             }
         }
-        if (!effectiveHelpEnabled && !effectiveStealEnabled && !effectiveBadEnabled && !itemPlaceEnabled) return true;
+        if (!effectiveHelpEnabled && !roundStealEnabled && !effectiveBadEnabled && !itemPlaceEnabled) return true;
         if (!canContinue()) return false;
         const friendsReply: any = await runExclusiveAutomationTask('friend_list', () => (
             canContinue() ? getAllFriends() : null
@@ -532,7 +538,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             friends,
             myGid: state.gid,
             blacklist,
-            stealEnabled: effectiveStealEnabled,
+            stealEnabled: roundStealEnabled,
             helpEnabled: effectiveHelpEnabled,
             badEnabled: effectiveBadEnabled && !isBadOperationLimitReached(),
             helpAllowedForAll,
@@ -609,15 +615,17 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
                 await runExclusiveAutomationTask('friend_visit', async () => {
                     if (!canContinue() || !canScanFriend(target.gid) || getFriendBlacklist(accountId).includes(target.gid)) return;
                     const allowSteal = target.wantSteal && isAutomationOn('friend_steal') && !isStealBlacklisted(target.gid) && !inFriendStealQuietHours();
+                    const allowManualSteal = allowSteal || (onlySteal && ignoreQuietHours && target.wantSteal && isAutomationOn('friend_steal') && !isStealBlacklisted(target.gid));
                     const allowHelp = target.wantHelp && isAutomationOn('friend_help');
                     const allowBad = target.wantBad && isAutomationOn('friend_bad');
-                    if (!allowSteal && !allowHelp && !allowBad) return;
-                    if (allowSteal) attemptedStealVisit = true;
+                    if (!allowManualSteal && !allowHelp && !allowBad) return;
+                    if (allowManualSteal) attemptedStealVisit = true;
                     await visitFriend(target, totalActions, state.gid, state.accountId, {
-                        allowSteal,
+                        allowSteal: allowManualSteal,
                         allowHelp,
                         allowBad,
                         ignoreExpLimit,
+                        ignoreQuietHours,
                     });
                 }, { detached: true });
             } catch (e: any) {
@@ -876,4 +884,3 @@ async function acceptFriendsWithRetry(gids: number[]): Promise<void> {
 export function isHelpExpLimitReached(): boolean {
     return helpAutoDisabledByLimit;
 }
-
