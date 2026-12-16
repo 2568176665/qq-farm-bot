@@ -14,7 +14,8 @@
  * 按降序依次挑选：循环到的第一只能出游的狗就用它；轮到守护中的狗先收回再让它自己出游
  * （不是只处理排名第一的那只——两只狗里「高加点在休息、低加点在守护」时旧逻辑会一直卡死）。
  * 出发成功后若农场没有守护犬，再从剩下的狗里按降序挑一只可看护的补上。
- * 休息中的狗（state=3 或 restRemainingSec>0，界面有倒计时）一律不能出游。
+ * 休息中的狗（按 restEndTime 算出的 restRemainingSec>0 或 resting=true，界面有倒计时）一律不能出游；
+ * state=3 可能是休息结束后未复位的旧值，不能单独作为不可出游依据。
  */
 export {};
 
@@ -108,6 +109,13 @@ export function rankTravelDogs(dogs: any[]): any[] {
             || number(b.id) - number(a.id));
 }
 
+function isRestingDog(dog: any): boolean {
+    if (!dog) return false;
+    // resting / restRemainingSec 由服务层按 restEndTime 与服务器时间算出；
+    // 不直接用 state===3：休息结束后该字段可能仍是旧值，以时间戳为准。
+    return dog.resting === true || number(dog.restRemainingSec) > 0;
+}
+
 /**
  * 除「正被守护」之外，这只狗本身是否具备出游条件。
  * 守护中只是被农场占用，收回后即可出游，所以召回判断要用这个函数；
@@ -116,15 +124,17 @@ export function rankTravelDogs(dogs: any[]): any[] {
 export function canTravelIgnoringGuard(dog: any): boolean {
     if (!dog || dog.unlocked !== true) return false;
     if (dog.busy === true || number(dog.state) === 2) return false;
-    if (dog.resting === true || number(dog.state) === 3 || number(dog.restRemainingSec) > 0) return false;
+    if (isRestingDog(dog)) return false;
     if (dog.fatigued === true || number(dog.state) === 4) return false;
-    return number(dog.state) === 0;
+    const state = number(dog.state);
+    // state=3 可能是休息结束后未复位的旧值；真正是否休息已由上面的时间戳判据决定。
+    return state === 0 || state === 3;
 }
 
 /**
  * 能出游的狗：已解锁、状态空闲、不在休息倒计时、不疲劳、不在守护。
- * 休息判定同时看 state 与 restRemainingSec：服务端休息结束时间戳是权威值，
- * state 有可能先归 0 而倒计时还没走完（或反过来），两处任一命中都不出游。
+ * 休息判定以 restRemainingSec / resting（由 restEndTime 与服务端时间算出）为准；
+ * state=3 可能是过期旧值，state=0 但时间戳未到的情况仍按休息挡住。
  */
 export function canTravel(dog: any): boolean {
     if (!canTravelIgnoringGuard(dog)) return false;
@@ -519,7 +529,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         // 「休息 + 守护」会同时成立（休息中的狗也能看护，收回后休息没走完就还是休息）
         const guardTag = row?.guarding === true ? '（在看守）' : '';
         if (row?.busy === true || number(row?.state) === 2) return `${name} 旅行中`;
-        if (row?.resting === true || number(row?.state) === 3 || number(row?.restRemainingSec) > 0)
+        if (isRestingDog(row))
             return `${name} 休息剩余 ${Math.ceil(number(row?.restRemainingSec) / 60)} 分钟${guardTag}`;
         if (row?.fatigued === true || number(row?.state) === 4) return `${name} 疲劳中`;
         if (row?.guarding === true) return `${name} 守护中`;

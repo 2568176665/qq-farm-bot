@@ -160,6 +160,10 @@ test('按旅行加点降序排狗；休息倒计时、守护、旅行中、疲�
     assert.equal(canTravel(dogs[5]), false, '未解锁');
     // state 已归 0 但休息倒计时还没走完，同样不能出游（真实抓包见 90003）
     assert.equal(canTravel(dog(90099, { restRemainingSec: 300 })), false);
+    // 线上实测服务端休息结束后未复位 state=3：时间戳过期/剩余 0 时应可出游
+    assert.equal(canTravel(dog(90098, { state: 3, resting: false, restRemainingSec: 0 })), true);
+    assert.equal(canTravelIgnoringGuard(dog(90098, { state: 3, resting: false, restRemainingSec: 0 })), true);
+    assert.equal(canTravel(dog(90097, { state: 0, resting: true, restRemainingSec: 60 })), false);
     assert.equal(canGuard(dogs[0], '90031'), true);
     assert.equal(canGuard(dogs[0], '90001'), false, '不能让出游狗自己看护');
     // 休息中的狗可以看家：2026-12-12 实网对休息 182 分钟的斑点狗发 DeployDog 服务端直接受理
@@ -364,6 +368,19 @@ test('休息倒计时未结束的狗不出发，跳过说明带剩余分钟', as
     await runTravelAutomation(DEFAULT_FLAGS, h.deps);
     assert.ok(!h.names().includes('place-item'));
     assert.ok(h.logs.some(row => /休息剩余 59 分钟/.test(row.message)));
+});
+
+test('state 停在 3 但休息时间戳已过期：狗可以出发，不再卡「休息剩余 0 分钟」', async () => {
+    const state = baseState({
+        dogs: [dog(90031, { speedBonus: 5, state: 3, resting: false, restRemainingSec: 0, restEndTime: 0 })],
+        foods: [food(5, { owned: 1 })],
+        toys: [],
+    });
+    const h = harness(state, { passState: () => ({ claimable: [] }) });
+    await runTravelAutomation(DEFAULT_FLAGS, h.deps);
+    assert.ok(h.names().includes('place-item'), '应直接选这只狗出发');
+    assert.equal(h.calls.find(call => call.name === 'place-item').value.dogId, '90031');
+    assert.ok(!h.logs.some(row => /休息剩余 0 分钟/.test(row.message)));
 });
 
 test('购买后库存仍为 0 或出发失败时不继续发写请求', async () => {

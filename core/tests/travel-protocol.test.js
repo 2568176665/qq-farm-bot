@@ -782,11 +782,20 @@ test('行囊购买：回包正常时仍解析获得的食物与消耗货币', as
 
 // ===== 游历结算 / 不带玩具出发（2026-12-11 15:21 抓包 + 逐帧对照） =====
 
-/** 构造一份 TravelData：settleClaimed=true 时带 0x65 已领标记。 */
-function travelInfoHex(types, { settle = 'pending', status = 1, beginTime = 0, endTime = 0, dogState = 3 } = {}) {
+/** 构造一份 TravelData：settle='claimed' 默认带 0x65 已领标记；flagBytes/restEnd/pending 可覆盖。 */
+function travelInfoHex(types, {
+    settle = 'pending',
+    status = 1,
+    beginTime = 0,
+    endTime = 0,
+    dogState = 3,
+    restEnd = 1796987128,
+    flagBytes = null,
+    pending = null,
+} = {}) {
     const replyType = types.TravelGetTravelInfoReply;
     const settleData = settle === 'none' ? undefined : {
-        field_1: settle === 'claimed' ? Buffer.from([0x65]) : Buffer.alloc(0),
+        field_1: flagBytes ? Buffer.from(flagBytes) : (settle === 'claimed' ? Buffer.from([0x65]) : Buffer.alloc(0)),
         cities: [{ city_id: 4010101, end_time: 1796972728, field_3: 1, field_4: 1 }],
         field_3: Buffer.from([1]),
     };
@@ -795,12 +804,13 @@ function travelInfoHex(types, { settle = 'pending', status = 1, beginTime = 0, e
             status,
             basic: { level: 2, exp: 59 },
             trip: {
-                owned_dogs: [{ dog_id: 90031, state: 1796987128 }],
+                owned_dogs: [{ dog_id: 90031, state: restEnd }],
                 dog_states: [{ dog_id: 90031, state: dogState }],
                 ...(beginTime > 0 ? { begin_time: String(beginTime) } : {}),
                 ...(endTime > 0 ? { end_time: String(endTime) } : {}),
             },
             settle: settleData,
+            ...(pending ? { pending } : {}),
         },
     })).finish();
     return Buffer.from(bytes).toString('hex');
@@ -1031,6 +1041,86 @@ test('待结算只下发 field 5（pending）时仍判为待领', async () => {
     const trip = await service.getTravelTrip(undefined);
     assert.equal(trip.settlePending, true);
     assert.equal(trip.trip.pendingRewards, 1);
+});
+
+test('回归：field_1 残留标记不压过 pending 奖励，休息以 restEndTime 为准', async () => {
+    const types = await loadTypes();
+    const replyType = types.TravelGetTravelInfoReply;
+    const body = replyType.encode({
+        data: {
+            status: 2,
+            basic: { level: 2, exp: 59 },
+            trip: {
+                owned_dogs: [
+                    { dog_id: 90031, state: 1796000000 },
+                    { dog_id: 90003, state: '18446744011573954816' },
+                ],
+                dog_states: [
+                    { dog_id: 90031, state: 3 },
+                    { dog_id: 90003, state: 0 },
+                ],
+            },
+            settle: {
+                field_1: Buffer.from([0x65]),
+                cities: [{ city_id: 4010101, end_time: 1796972728, field_3: 1, field_4: 1 }],
+                field_3: Buffer.from([1]),
+            },
+            pending: {
+                rewards: [1, 2, 3, 4].map(id => ({ kind: 1, parts: [{ item: { id, count: 1 } }] })),
+            },
+        },
+    }).finish();
+    const { service } = buildHarness(types, { ...replies, GetTravelInfo: Buffer.from(body).toString('hex') });
+    const dto = await service.getTravelActivity(undefined);
+    assert.equal(dto.settlePending, true);
+    assert.equal(dto.trip.settlePending, true);
+    assert.equal(dto.trip.pendingRewards, 4);
+    const stale = dto.dogs.find(dog => dog.id === '90031');
+    assert.equal(stale.state, 3);
+    assert.equal(stale.resting, false);
+    assert.equal(stale.restEndTime, 1796000000);
+    assert.equal(stale.restRemainingSec, 0);
+    const unset = dto.dogs.find(dog => dog.id === '90003');
+    assert.equal(unset.restEndTime, 0);
+    assert.equal(unset.resting, false);
+    assert.equal(unset.restRemainingSec, 0);
+});
+
+test('settle.field_1 只有 0x65 才是已领标记，其他非空字节不压过待领', async () => {
+    const types = await loadTypes();
+    const other = buildHarness(types, {
+        ...replies,
+        GetTravelInfo: travelInfoHex(types, { settle: 'pending', status: 1, flagBytes: [1] }),
+    });
+    assert.equal((await other.service.getTravelActivity(undefined)).settlePending, true);
+
+    const claimed = buildHarness(types, {
+        ...replies,
+        GetTravelInfo: travelInfoHex(types, { settle: 'pending', status: 1, flagBytes: [0x65] }),
+    });
+    assert.equal((await claimed.service.getTravelActivity(undefined)).settlePending, false);
+});
+
+test('pending-only 结算单去重：同城下一趟 begin=0 不撞上一趟的已领 key', async () => {
+    const types = await loadTypes();
+    const pendingBody = (status) => types.TravelGetTravelInfoReply.encode({
+        data: {
+            status,
+            trip: { dog_states: [{ dog_id: 90031, state: 0 }] },
+            pending: {
+                cities: Buffer.from('f5e0f401', 'hex'),
+                rewards: [{ kind: 5, parts: [{ item: { id: 1103, count: 259 } }] }],
+            },
+        },
+    }).finish().toString('hex');
+    const map = { ...replies, GetTravelInfo: pendingBody(2), ClaimSettle: claimSettleHex(types) };
+    const { service } = buildHarness(types, map);
+    assert.equal((await service.getTravelActivity(undefined)).settlePending, true);
+    await service.claimTravelSettle(undefined);
+    map.GetTravelInfo = pendingBody(2);
+    assert.equal((await service.getTravelActivity(undefined)).settlePending, false);
+    map.GetTravelInfo = pendingBody(3);
+    assert.equal((await service.getTravelActivity(undefined)).settlePending, true);
 });
 
 test('赠送 / 索要明信片：请求带随机串、好友 uid 与卡 id', async () => {

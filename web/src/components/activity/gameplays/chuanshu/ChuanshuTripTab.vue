@@ -187,7 +187,7 @@ watch(() => props.activity, (value) => {
   if (!dogId.value || dogBlocked(value.dogs.find(dog => dog.id === dogId.value)).value) {
     // 休息倒计时未走完的也不预选：服务端会拒绝让休息中的狗出发
     dogId.value = value.dogs.find(dog => dog.unlocked && !dog.busy && !dog.guarding
-      && !dog.resting && !(dog.restRemainingSec > 0))?.id
+      && !isResting(dog))?.id
       || value.trip.dogId
       || ''
   }
@@ -225,21 +225,23 @@ const tickSinceLoad = computed(() => Math.max(0, Math.floor((nowTick.value - loa
 
 /** 休息剩余秒数：以服务端下发的结束时间戳为准，再按本地 tick 递减 */
 function restLeft(dog: TravelDogDto): number {
-  const end = dog.restEndTime || 0
+  const rawEnd = Number(dog.restEndTime) || 0
+  // 未设置时间戳 18446744011573954816（2^64 回绕值）等超大数按 0 处理
+  const end = rawEnd > 0 && rawEnd < 1e12 ? rawEnd : 0
   if (!end)
-    return dog.restRemainingSec || 0
+    return Math.max(0, dog.restRemainingSec || 0)
   const nowSec = (props.activity?.serverTime ?? 0) + tickSinceLoad.value
   return Math.max(0, end - nowSec)
 }
 
 /**
- * 是否休息中：state=3 或「休息结束时间戳还没到」都算。
- * 2026-12-11「旅行首页看板狗狗怎么展示.har」实测：90003 的 owned_dogs.field 2
- * 是未来的 1796998839，但 dog_states 已经是 0；只看 state 会把还在休息倒计时的狗
- * 当成可出游，服务端却会拒绝。看板、狗卡、自动化三处统一用这个判定。
+ * 是否休息中：只看 restEndTime 算出的 restLeft 是否 > 0。
+ * 2026-12-11 抓包实测 90003 的 owned_dogs.field 2 是未来的 1796998839、dog_states 是 0，
+ * 只看 state 会把仍在休息倒计时的狗当可出游；反过来 state=3 可能是休息结束后未复位的旧值，
+ * 只靠 state=3 会把已恢复的狗一直挡住。
  */
 function isResting(dog?: TravelDogDto | null): boolean {
-  return !!dog && (dog.resting === true || restLeft(dog) > 0)
+  return !!dog && restLeft(dog) > 0
 }
 
 /** 倒计时短格式：3:55:29 */
