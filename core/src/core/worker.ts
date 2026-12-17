@@ -1107,6 +1107,7 @@ function onKickout(payload: any): void {
  * 个人页、宠物页打开就要等几十秒。真正需要互斥的写操作仍走外层锁。
  */
 const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
+    'rawProto',
     'getDecorState',
     'getPetShop',
     'getPetDecor',
@@ -1751,6 +1752,14 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'redeemGiftCode':
                     result = await require('../services/gift-code').redeemGiftCode(args[0]);
+                    break;
+                case 'rawProto':
+                    result = await require('../services/debug-proto').sendRawProto({
+                        service: args && args[0],
+                        method: args && args[1],
+                        payloadHex: args && args[2],
+                        timeoutMs: args && args[3],
+                    });
                     break;
                 default:
                     error = 'Unknown method';
