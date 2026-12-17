@@ -19,10 +19,10 @@ function loadSnapshotNormalizer() {
   const module = { exports: {} }
   // eslint-disable-next-line no-new-func
   new Function('require', 'module', 'exports', outputText)(id => imports[id] || require(id), module, module.exports)
-  return module.exports.normalizeActivitySnapshot
+  return module.exports
 }
 
-const normalizeActivitySnapshot = loadSnapshotNormalizer()
+const { normalizeActivitySnapshot, normalizeActivityDirectory } = loadSnapshotNormalizer()
 
 const SNAPSHOT_KEYS = ['constellation', 'qixi', 'qingMei', 'charity']
 
@@ -84,4 +84,15 @@ test('missing rules degrade to an empty paragraph list instead of throwing', () 
     assertRulesUsable(key, snapshot[key].rules)
     assert.deepEqual(snapshot[key].rules.paragraphs, [], `${key}: 缺规则时应为空数组`)
   }
+})
+
+test('directory normalization preserves rules and distinguishes supplement source', () => {
+  const [manual, native] = normalizeActivityDirectory([
+    { id: '620', rulesSource: 'supplement', rules: { title: '玩法', paragraphs: ['活动期间可以查看'] } },
+    { id: '621', rulesSource: 'child', rules: { paragraphs: ['游戏内参与'] } },
+  ])
+  assert.equal(manual.rulesSource, 'supplement')
+  assert.equal(manual.gameplayKey, null)
+  assert.deepEqual(manual.rules?.paragraphs, ['活动期间可以查看'])
+  assert.equal(native.rulesSource, 'child')
 })

@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildActivityDirectory, registerYishuDirectoryWindow } = require('../dist/services/activity-center');
+const { appendMissingSceneWindows, buildActivityDirectory, registerYishuDirectoryWindow } = require('../dist/services/activity-center');
+const { withDirectoryDetails } = require('../dist/services/activity-center/rules');
 const { YISHU_START_MS, YISHU_END_MS, YISHU_UPDATED_AT_SEC } = require('../dist/config/yishuhuanfu-window');
 
 test('milk tea and identically named share reward instances keep independent directory entries', () => {
@@ -45,4 +46,25 @@ test('the farm directory resolves the sweet potato group to one gameplay and ret
     assert.equal(registered.startTime, startTime);
     assert.equal(registered.endTime, endTime);
     assert.equal(registered.updatedAt, YISHU_UPDATED_AT_SEC);
+});
+
+test('场景独有活动补进目录并提取安全规则，但不匹配未接入玩法', () => {
+    const baseWindows = [{ id: '2026110100', name: '奶茶热销中', beginTime: 100, endTime: 200 }];
+    const entries = [
+        { activity: { activity_id: 810, name: '未接入新活动', begin_time: 10, end_time: 50, extra: JSON.stringify({ rules: { paragraphs: ['<p>本期活动说明</p>', 'token=私有信息'] } }) }, secret: '私有信息' },
+        { activity: { activity_id: 811, name: '缺少时间' } },
+        { activity: { activity_id: 812, name: '无效时间', begin_time: 30, end_time: 20 } },
+        { activity: { activity_id: 813, name: '无时间分组' }, children: [{ activity: { activity_id: 814, name: '单独子项', begin_time: 1 } }] },
+        { activity: { activity_id: 819, name: '奶茶热销中', begin_time: 100, end_time: 200 }, children: [{ activity: { activity_id: 2026110100, name: '奶茶热销中', begin_time: 100, end_time: 200 } }] },
+    ];
+    const merged = appendMissingSceneWindows(baseWindows, entries);
+    assert.deepEqual(merged.map(row => row.id), ['2026110100', '810', '814']);
+    const directory = buildActivityDirectory(withDirectoryDetails(merged, entries), null, null, null, null);
+    const added = directory.find(row => row.id === '810');
+    assert.equal(added.gameplayKey, null);
+    assert.equal(added.startTime, 10);
+    assert.equal(added.endTime, 50);
+    assert.deepEqual(added.rules.paragraphs, ['本期活动说明']);
+    assert.equal(added.rulesSource, 'activity');
+    assert.doesNotMatch(JSON.stringify(directory), /私有信息/);
 });

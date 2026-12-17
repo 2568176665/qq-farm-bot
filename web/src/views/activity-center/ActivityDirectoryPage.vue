@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import type { ActivityDirectoryItemDto } from '@/stores/activity-center'
 import { NButton } from 'naive-ui/es/button'
+import { NCard } from 'naive-ui/es/card'
+import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
@@ -331,9 +334,26 @@ function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
     return `${end} 结束`
   return '活动时间待定'
 }
+const rulesSources = {
+  activity: '游戏内活动说明',
+  group: '游戏内活动组说明',
+  child: '游戏内子活动说明',
+  supplement: '面板补充说明',
+} as const
+const inspectingRules = ref<ActivityDirectoryItemDto | null>(null)
+function activityHasRules(activity: ActivityDirectoryItemDto) {
+  return !!activity.rules?.paragraphs?.length
+}
+function activityCardInteractive(activity: ActivityDirectoryItemDto) {
+  return activityCanOpen(activity) || activityHasRules(activity)
+}
 function openActivity(activity: ActivityDirectoryItemDto) {
-  if (activityCanOpen(activity))
+  if (activityCanOpen(activity)) {
     emit('open', activity)
+    return
+  }
+  if (activityHasRules(activity))
+    inspectingRules.value = activity
 }
 </script>
 
@@ -341,12 +361,18 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   <section class="activity-picker page-stack">
     <div class="page-toolbar">
       <span class="text-sm text-ink-3">{{ pickerSummary }}</span>
-      <NButton :loading="loading" :disabled="!currentAccountId" @click="load(true)">
-        <template #icon>
-          <span class="i-carbon-renew" />
-        </template>
-        刷新
-      </NButton>
+      <div class="toolbar-actions">
+        <RouterLink v-if="space === 'farm'" class="solar-entry-link" to="/solar-calendar">
+          <span class="i-carbon-calendar" aria-hidden="true" />
+          节令日历
+        </RouterLink>
+        <NButton :loading="loading" :disabled="!currentAccountId" @click="load(true)">
+          <template #icon>
+            <span class="i-carbon-renew" />
+          </template>
+          刷新
+        </NButton>
+      </div>
     </div>
     <div v-if="!currentAccountId" class="picker-state">
       <div class="i-carbon-user-avatar" />
@@ -384,8 +410,8 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             :key="activity.id"
             type="button"
             class="activity-entry"
-            :class="[`activity-entry--${activityStatus(activity)}`, { 'activity-entry--supported': activityCanOpen(activity) }]"
-            :disabled="!activityCanOpen(activity)"
+            :class="[`activity-entry--${activityStatus(activity)}`, { 'activity-entry--supported': activityCardInteractive(activity) }]"
+            :disabled="!activityCardInteractive(activity)"
             @click="openActivity(activity)"
           >
             <span class="activity-entry__topline">
@@ -397,6 +423,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             <span class="activity-entry__footer">
               <small>{{ activity.id }}</small>
               <span v-if="activityCanOpen(activity)">查看详情 <span class="i-carbon-arrow-right" /></span>
+              <span v-else-if="activityHasRules(activity)">查看说明 <span class="i-carbon-document" /></span>
               <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
               <span v-else>等待活动适配 <span class="i-carbon-locked" /></span>
             </span>
@@ -457,6 +484,23 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         </div>
       </section>
     </div>
+    <NModal v-if="inspectingRules" :show="true" @update:show="(show) => { if (!show) inspectingRules = null }">
+      <NCard
+        :title="inspectingRules.rules?.title || `${activityDisplayName(inspectingRules)} · 活动说明`"
+        closable
+        class="rules-modal"
+        role="dialog"
+        aria-modal="true"
+        @close="inspectingRules = null"
+      >
+        <p v-if="inspectingRules.rulesSource" class="rules-modal__source">
+          {{ rulesSources[inspectingRules.rulesSource] }}
+        </p>
+        <p v-for="(line, index) in inspectingRules.rules?.paragraphs || []" :key="index" class="rules-modal__line">
+          {{ line }}
+        </p>
+      </NCard>
+    </NModal>
   </section>
 </template>
 
@@ -465,6 +509,48 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   width: 100%;
   min-width: 0;
   color: var(--ui-ink);
+}
+
+.toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.solar-entry-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-btn, 6px);
+  color: var(--ui-primary);
+  background: var(--ui-surface);
+  font-size: 13px;
+  font-weight: var(--fw-500);
+  text-decoration: none;
+}
+
+.solar-entry-link:hover {
+  border-color: var(--ui-primary);
+}
+
+.rules-modal {
+  max-width: 480px;
+}
+
+.rules-modal__source {
+  margin: 0 0 10px;
+  color: var(--ui-subtle);
+  font-size: 12px;
+}
+
+.rules-modal__line {
+  margin: 0 0 8px;
+  color: var(--ui-ink-2, var(--ui-ink));
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .picker-sections {

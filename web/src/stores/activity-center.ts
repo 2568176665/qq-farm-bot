@@ -17,6 +17,9 @@ export interface ActivityDirectoryItemDto {
   startTime: number | null
   endTime: number | null
   instanceId?: string | null
+  type?: string
+  rules?: ActivityRulesDto
+  rulesSource?: 'activity' | 'group' | 'child' | 'supplement'
   gameplayKey: ActivityGameplayKey | null
   gameplayTargets: ActivityTabKey[]
   detailTarget: ActivityTabKey | null
@@ -909,6 +912,14 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
     const activityIds = Array.isArray(rawActivityIds)
       ? rawActivityIds.map(value => text(value)).filter(Boolean)
       : []
+    const type = text(entry.type, entry.typeCode, entry.type_code)
+    const rules = entry.rules ? normalizeRules(entry.rules) : undefined
+    const rawRulesSource = text(entry.rulesSource, entry.rules_source)
+    const rulesSource: ActivityDirectoryItemDto['rulesSource'] = rawRulesSource === 'group' || rawRulesSource === 'child' || rawRulesSource === 'supplement'
+      ? rawRulesSource
+      : rawRulesSource === 'activity' || rules?.paragraphs?.length
+        ? 'activity'
+        : undefined
     return {
       id,
       activityIds: activityIds.length > 0 ? activityIds : [id].filter(Boolean),
@@ -917,6 +928,8 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       endTime: toMilliseconds(first(entry.endTime, entry.end_time)),
       updatedAt: toMilliseconds(first(entry.updatedAt, entry.updated_at)),
       instanceId: text(entry.instanceId, entry.instance_id) || null,
+      ...(type && { type }),
+      ...(rules && rules.paragraphs.length > 0 && { rules, ...(rulesSource && { rulesSource }) }),
       gameplayKey: gameplayKey === 'yishuhuanfu' || normalizedDetailTarget === 'yishuhuanfu'
         ? 'yishuhuanfu' as const
         : gameplayKey === 'muge' || normalizedDetailTarget === 'muge'

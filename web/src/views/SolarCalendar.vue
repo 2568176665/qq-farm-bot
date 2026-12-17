@@ -28,6 +28,9 @@ const now = computed(() => Number(data.value?.serverTime || 0) + (tick.value - r
 const season = computed(() => data.value?.seasons.find((v: any) => v.id === seasonId.value))
 const events = computed<any[]>(() => (data.value?.events || []).filter((v: any) => !season.value || season.value.eventIds.includes(v.id)))
 const question = computed(() => data.value?.events.find((v: any) => v.id === questionId.value))
+watch([() => question.value?.question, () => question.value?.quizVersion], () => {
+  answer.value = null
+}, { flush: 'sync' })
 const nextBoundary = computed(() => {
   const snapshotTime = Number(data.value?.serverTime || 0)
   const times = (data.value?.events || []).flatMap((event: any) => [event.startTime, event.endTime + 1])
@@ -185,7 +188,7 @@ onUnmounted(() => sequence++)
     </div>
 
     <template v-if="data">
-      <nav class="season-tabs" aria-label="节令季度">
+      <nav v-if="data.seasons.length > 1" class="season-tabs" aria-label="节令季度">
         <button
           v-for="entry in data.seasons"
           :key="entry.id"
@@ -286,7 +289,7 @@ onUnmounted(() => sequence++)
           </div>
         </div>
         <template #footer>
-          <NButton block type="primary" :loading="busy" :disabled="answer === null || !available(question, true)" @click="request('answer', { id: question.id, optionIndex: answer, expectedQuestion: question.question })">
+          <NButton block type="primary" :loading="busy" :disabled="answer === null || !available(question, true)" @click="request('answer', { id: question.id, optionIndex: answer, expectedQuestion: question.question, expectedQuizVersion: question.quizVersion })">
             提交答案
           </NButton>
         </template>

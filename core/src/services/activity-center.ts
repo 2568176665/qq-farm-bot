@@ -4,14 +4,16 @@ import type Long from 'long';
 import shareRewardInstances from '../activity-data/share-reward-instances.json';
 import pendingContent from '../activity-data/pending-content.json';
 import { isYishuWindowOpen, YISHU_END_MS, YISHU_START_MS, YISHU_UPDATED_AT_SEC } from '../config/yishuhuanfu-window';
+import { withDirectoryDetails } from './activity-center/rules';
+import { withSupplementalRules } from './activity-center/supplement';
 
 const LongModule = require('long');
 const { sendMsgAsync, GatewayError } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds } = require('../config/gameConfig');
-const { getServerTimeSec, getSystemDateKey } = require('../utils/utils');
+const { getServerTimeSec, getSystemDateKey, toTimeSec } = require('../utils/utils');
 const { getBag, getBagItems } = require('./warehouse');
-const { getActivityWindows, getSellConditionContext } = require('./activity-windows');
+const { getActivityWindows, getActivityListEntries, getSellConditionContext } = require('./activity-windows');
 const { buildActivityGameplayBindings, resolveActivityGameplays } = require('./activity-gameplay-registry');
 const { reportActivityShare } = require('./share');
 const weatherActivityService = require('./weather-activity');
@@ -381,6 +383,29 @@ async function settleRequest(operation: () => Promise<any>): Promise<SettledEntr
     }
 }
 
+function appendMissingSceneWindows(windows: readonly any[], activities: ReadonlyArray<any>): any[] {
+    const out = windows.map(window => ({ ...window }));
+    const knownIds = new Set(out.map(window => String(window?.id || '').trim()).filter(Boolean));
+    for (const group of Array.isArray(activities) ? activities : []) {
+        const children = Array.isArray(group?.children) ? group.children : [];
+        const members = [group, ...children];
+        if (members.some(item => knownIds.has(int64String(item?.activity?.activity_id)))) continue;
+        for (const item of members) {
+            const header = item?.activity;
+            const id = int64String(header?.activity_id);
+            const name = String(header?.name || '').trim();
+            if (!/^[1-9]\d{0,18}$/.test(id) || !name || name.length > 100 || /[<>{}]/.test(name)) continue;
+            const beginTime = toTimeSec(header?.begin_time);
+            const endTime = toTimeSec(header?.end_time);
+            if ((!beginTime && !endTime) || (endTime && endTime <= beginTime)) continue;
+            knownIds.add(id);
+            out.push({ id, name, beginTime, endTime, instanceId: id });
+            if (item === group) break;
+        }
+    }
+    return out;
+}
+
 function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any, qixi: any = null, weather: any = null, qingMei: any = null, charity: any = null, yishuHuanfu: any = null) {
     const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu });
     const groups: any[] = [];
@@ -403,6 +428,11 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
             group.activityIds.push(id);
             group.startTime = group.startTime > 0 && startTime > 0 ? Math.min(group.startTime, startTime) : Math.max(group.startTime, startTime);
             group.endTime = Math.max(group.endTime, endTime);
+            if (!group.rules && window?.rules) {
+                group.rules = window.rules;
+                group.rulesSource = window.rulesSource;
+            }
+            if (!group.type && window?.type) group.type = window.type;
             if (!group.id.endsWith('00') && id.endsWith('00')) group.id = id;
             continue;
         }
@@ -412,12 +442,15 @@ function buildActivityDirectory(windows: any[], season: any, shop: any, solarTer
             startTime,
             endTime,
             ...(window.updatedAt ? { updatedAt: window.updatedAt } : {}),
+            ...(window.instanceId ? { instanceId: window.instanceId } : {}),
+            ...(window.type ? { type: window.type } : {}),
+            ...(window.rules ? { rules: window.rules, rulesSource: window.rulesSource } : {}),
             activityIds: [id],
         });
     }
     return groups.map(group => ({
         ...group,
-        instanceId: shareRewardInstances.find(entry => group.activityIds.includes(entry.activityId))?.activityId || null,
+        instanceId: shareRewardInstances.find(entry => group.activityIds.includes(entry.activityId))?.activityId || group.instanceId || null,
         name: group.activityIds.some((id: string) => ['2026090100', '2026090101', '2026090102', '2026090103'].includes(id)) ? '萌宠成长日记' : group.name,
         ...resolveActivityGameplays(group.activityIds, gameplayBindings),
     }));
@@ -492,9 +525,17 @@ async function buildActivityCenterSnapshot(shopOverride: any = null) {
         yishuHuanfuExchange: yishuHuanfu?.actions?.exchange || { enabled: false, available: false, availabilityKnown: false },
     };
     const activityWindows = settledValue(activityListResult) || [];
+    const sceneActivities = activityWindows.length ? [...getActivityListEntries()] : [];
+    const detailedWindows = withDirectoryDetails(
+        registerYishuDirectoryWindow(appendMissingSceneWindows(activityWindows, sceneActivities)),
+        sceneActivities,
+    );
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(registerYishuDirectoryWindow(activityWindows), season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu),
+        activities: withSupplementalRules(
+            buildActivityDirectory(detailedWindows, season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu),
+            'farm',
+        ),
         season,
         constellation,
         shop,
@@ -560,16 +601,30 @@ async function getRanchActivityDirectorySnapshot() {
     // all_activities 是两边共用的时间目录；牧场只展示场景 2 实际下发的活动组。
     const windows = reply.activities.flatMap((group: any) => [group, ...group.children]).map((entry: any) => ({
         id: String(entry.activity.activity_id), name: entry.activity.name,
-        beginTime: int64Number(entry.activity.begin_time), endTime: int64Number(entry.activity.end_time),
+        beginTime: toTimeSec(entry.activity.begin_time), endTime: toTimeSec(entry.activity.end_time),
     }));
-    return { serverTime: getServerTimeSec(), activities: buildActivityDirectory(windows, null, null, null, null) };
+    return {
+        serverTime: getServerTimeSec(),
+        activities: withSupplementalRules(
+            buildActivityDirectory(withDirectoryDetails(windows, reply.activities), null, null, null, null),
+            'ranch',
+        ),
+    };
 }
 
 async function getActivityDirectorySnapshot() {
     const activityWindows = await getActivityWindows();
+    const sceneActivities = [...getActivityListEntries()];
+    const detailedWindows = withDirectoryDetails(
+        registerYishuDirectoryWindow(appendMissingSceneWindows(activityWindows, sceneActivities)),
+        sceneActivities,
+    );
     return {
         serverTime: getServerTimeSec(),
-        activities: buildActivityDirectory(registerYishuDirectoryWindow(activityWindows), null, null, null, null, null, null, null),
+        activities: withSupplementalRules(
+            buildActivityDirectory(detailedWindows, null, null, null, null, null, null, null),
+            'farm',
+        ),
     };
 }
 
@@ -629,6 +684,7 @@ module.exports = {
     getPetDiaryFriend: petDiaryService.getPetDiaryFriend,
     charityRedFlowerDto,
     reconcileCharityProgressState,
+    appendMissingSceneWindows,
     buildActivityDirectory,
     registerYishuDirectoryWindow,
     getActivityDirectorySnapshot,

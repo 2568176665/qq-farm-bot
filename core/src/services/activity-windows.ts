@@ -10,6 +10,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 const RETRY_LOG_INTERVAL_MS = 60 * 1000;
 
 let activityWindows: ReadonlyMap<string, ActivityWindow> = new Map();
+let activityEntries: ReadonlyArray<any> = [];
 let loadedAt = 0;
 let pendingRefresh: Promise<ReadonlyMap<string, ActivityWindow>> | null = null;
 let lastFailureLogAt = 0;
@@ -47,6 +48,7 @@ async function refreshActivityWindows(): Promise<ReadonlyMap<string, ActivityWin
             throw new Error('活动列表回包未包含时间配置');
         }
         activityWindows = nextWindows;
+        activityEntries = Array.isArray(reply?.activities) ? reply.activities : [];
         loadedAt = Date.now();
         return activityWindows;
     })();
@@ -67,6 +69,10 @@ async function getActivityWindows(): Promise<ReadonlyArray<ActivityWindow>> {
         }
     }
     return Array.from(activityWindows.values(), window => ({ ...window }));
+}
+
+function getActivityListEntries(): ReadonlyArray<any> {
+    return activityEntries;
 }
 
 function invalidateActivityWindows(): void {
@@ -99,6 +105,7 @@ networkEvents.on('disconnected', invalidateActivityWindows);
 module.exports = {
     refreshActivityWindows,
     getActivityWindows,
+    getActivityListEntries,
     invalidateActivityWindows,
     getSellConditionContext,
 };
