@@ -13,6 +13,7 @@ const { markChannelFailure, markChannelSuccess, channelHealth, isChannelRejectio
 const { ChannelExchangeError } = require('../dist/services/wx-login/channels/types');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
 const { WxLoginService } = require('../dist/services/wx-login/service');
+const { guidRegistrar } = require('../dist/services/wx-login/channels/appstore');
 
 function clearHealthFile() {
     try { fs.rmSync(path.join(dataDir, 'wx-channel-health.json'), { force: true }); } catch {}
@@ -67,6 +68,8 @@ test('只有授权回调被微信拒绝才算渠道级失效', () => {
 
 test('service 确认失败时标记 channelRejected 供上层自动切换渠道', async () => {
     const originalFetch = globalThis.fetch;
+    const originalRegistrar = guidRegistrar.current;
+    guidRegistrar.current = async () => {};
     globalThis.fetch = async () => ({
         status: 403,
         headers: new Headers({ 'content-type': 'application/json' }),
@@ -88,5 +91,6 @@ test('service 确认失败时标记 channelRejected 供上层自动切换渠道'
     }
     finally {
         globalThis.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
     }
 });

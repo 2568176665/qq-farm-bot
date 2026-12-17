@@ -51,6 +51,8 @@ export function newQimei36(): string {
 const LOGIN_BUFFER_ACCESS_KEY = 'wgrdg373hy26ww2';
 const DEFAULT_EXPIRES_IN_SECONDS = 7200;
 const GUID_REGISTER_TIMEOUT_MS = 12_000;
+/** 预热只用 8 秒：提前完成 DNS/TLS 握手，把连接留给紧随其后的 guid 激活与回调；失败不阻断主流程。 */
+const WARMUP_TIMEOUT_MS = 8_000;
 
 /** 32 位小写十六进制 guid（UUID v4 去横线），与桌面客户端形态一致。 */
 export function newAppStoreGuid(): string {
@@ -88,7 +90,18 @@ export async function registerAppStoreGuid(guid: string, timeoutMs = GUID_REGIST
     }
 }
 
-/** 可注入的 guid 注册入口：运行时走真实 WebSocket，测试里替换成桩。 */
+/**
+ * 预热回调主机，把 TLS 握手与 DNS 解析挪到 guid 激活之前。
+ * 网关激活窗口极短，冷连接首次请求会耗尽窗口导致回调 403；传入 null cookie jar 以免污染扫码会话。
+ */
+async function warmupCallbackHost(): Promise<void> {
+    try {
+        await httpRequest(`${YYB_HOST}/`, null, { timeout: WARMUP_TIMEOUT_MS });
+    } catch {
+        // 预热失败不阻断主流程：回调仍可自行建连尝试
+    }
+}
+
 export const guidRegistrar: { current: (guid: string, timeoutMs?: number) => Promise<void> } = {
     current: (guid, timeoutMs) => registerAppStoreGuid(guid, timeoutMs),
 };
@@ -307,41 +320,53 @@ export const appstoreChannel: ScanChannel = {
             'Priority': 'u=0, i',
         };
         const paramsNoState = new URLSearchParams({ login_type: 'WX', code });
-        // 默认用官方客户端形态（302 直接读 JSON/Cookie）；失败后依次尝试纯 Web 形态。
-        const outcome = await probeCallback(
-            'appstore',
-            callbackUrl,
-            timeout,
-            [
-                { name: 'app-official', headers: officialHeaders, followRedirects: false },
-                { name: 'web-minimal', headers: { 'User-Agent': 'Mozilla/5.0' }, followRedirects: true },
-                {
-                    name: 'web-referer',
-                    headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': WEIXIN_REFERER },
-                    followRedirects: true,
-                },
-                { name: 'app-official-follow', headers: officialHeaders, followRedirects: true },
-                {
-                    name: 'web-no-state',
-                    url: `${CALLBACK_URL}?${paramsNoState.toString()}`,
-                    headers: { 'User-Agent': 'Mozilla/5.0' },
-                    followRedirects: true,
-                },
-            ],
-            (_res, jar) => {
-                const openid = jar.get(host, 'openid') || '';
-                const accessToken = jar.get(host, 'accesstoken') || '';
-                if (!openid || !accessToken) return null;
-                return {
-                    openid,
-                    accessToken,
-                    refreshToken: jar.get(host, 'refreshtoken') || '',
-                    loginType: jar.get(host, 'logintype') || 'WX',
-                    expiresIn: positiveSeconds(jar.get(host, 'expires_in')),
-                };
+        const attempts = [
+            { name: 'app-official', headers: officialHeaders, followRedirects: false },
+            { name: 'web-minimal', headers: { 'User-Agent': 'Mozilla/5.0' }, followRedirects: true },
+            {
+                name: 'web-referer',
+                headers: { 'User-Agent': 'Mozilla/5.0', 'Referer': WEIXIN_REFERER },
+                followRedirects: true,
             },
-            ctx.jar,
-        );
+            { name: 'app-official-follow', headers: officialHeaders, followRedirects: true },
+            {
+                name: 'web-no-state',
+                url: `${CALLBACK_URL}?${paramsNoState.toString()}`,
+                headers: { 'User-Agent': 'Mozilla/5.0' },
+                followRedirects: true,
+            },
+        ];
+        const evaluateCallback = (_res: unknown, jar: NonNullable<ExchangeContext['jar']>) => {
+            const openid = jar.get(host, 'openid') || '';
+            const accessToken = jar.get(host, 'accesstoken') || '';
+            if (!openid || !accessToken) return null;
+            return {
+                openid,
+                accessToken,
+                refreshToken: jar.get(host, 'refreshtoken') || '',
+                loginType: jar.get(host, 'logintype') || 'WX',
+                expiresIn: positiveSeconds(jar.get(host, 'expires_in')),
+            };
+        };
+        // 顺序固定：预热建连 → 激活 guid → 立即回调；若 403 说明激活窗口过期或连接重建，重来一轮。
+        await warmupCallbackHost();
+        let outcome!: Awaited<ReturnType<typeof probeCallback<NonNullable<ReturnType<typeof evaluateCallback>>>>>;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            if (attempt > 0) await warmupCallbackHost();
+            if (guid && process.env.WX_APPSTORE_GUID_REGISTER !== '0') {
+                await guidRegistrar.current(guid, Math.min(timeout, GUID_REGISTER_TIMEOUT_MS));
+            }
+            outcome = await probeCallback(
+                'appstore',
+                callbackUrl,
+                timeout,
+                attempts,
+                evaluateCallback,
+                ctx.jar,
+            );
+            if (outcome.ok && outcome.value) break;
+            if (outcome.status !== 403) break;
+        }
         if (!outcome.ok || !outcome.value) {
             const detail = [
                 `HTTP ${outcome.status}`,

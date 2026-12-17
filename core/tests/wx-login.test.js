@@ -11,7 +11,7 @@ process.env.WX_DEVICE_IDENTITY_FILE = path.join(
 
 const { WxLoginService } = require('../dist/services/wx-login/service');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
-const { YYB_CLIENT_UA } = require('../dist/services/wx-login/channels/appstore');
+const { YYB_CLIENT_UA, guidRegistrar } = require('../dist/services/wx-login/channels/appstore');
 const { getAppstoreDeviceCookies, getDeviceGuid, seedDeviceCookies } = require('../dist/services/wx-login/channels/device-identity');
 
 /** loginBuffer 是 base64 protobuf，field 3 声明宿主 AppID。 */
@@ -33,6 +33,8 @@ function reply(body, setCookies = [], status = 200) {
 
 test('扫码确认走渠道层：应用宝会话回调取 cookie → 换 loginBuffer → 取昵称', async () => {
     const originalFetch = global.fetch;
+    const originalRegistrar = guidRegistrar.current;
+    guidRegistrar.current = async () => {};
     const calls = [];
     const guid = getDeviceGuid();
     const responses = [
@@ -46,6 +48,9 @@ test('扫码确认走渠道层：应用宝会话回调取 cookie → 换 loginBu
     ];
 
     global.fetch = async (url, init = {}) => {
+        if (new URL(String(url)).pathname === '/') {
+            return reply('', [], 200);
+        }
         calls.push({ url: String(url), init });
         const next = responses.shift();
         assert.notEqual(next, undefined);
@@ -102,6 +107,7 @@ test('扫码确认走渠道层：应用宝会话回调取 cookie → 换 loginBu
     }
     finally {
         global.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
     }
 });
 
@@ -144,6 +150,8 @@ test('轮询走 lp 域名，带官方 last 参数与渠道请求头', async () =
 
 test('授权回调 403 转成可操作的中文提示', async () => {
     const originalFetch = global.fetch;
+    const originalRegistrar = guidRegistrar.current;
+    guidRegistrar.current = async () => {};
     global.fetch = async () => reply('', [], 403);
     try {
         const session = {
@@ -160,11 +168,14 @@ test('授权回调 403 转成可操作的中文提示', async () => {
     }
     finally {
         global.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
     }
 });
 
 test('授权回调 403 -107 提示导入本机设备身份', async () => {
     const originalFetch = global.fetch;
+    const originalRegistrar = guidRegistrar.current;
+    guidRegistrar.current = async () => {};
     global.fetch = async () => reply(JSON.stringify({ code: -107, msg: 'RC_NO_AUTH_ERR' }), [], 403);
     try {
         const session = {
@@ -181,5 +192,6 @@ test('授权回调 403 -107 提示导入本机设备身份', async () => {
     }
     finally {
         global.fetch = originalFetch;
+        guidRegistrar.current = originalRegistrar;
     }
 });
