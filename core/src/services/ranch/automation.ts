@@ -70,13 +70,15 @@ const FRIEND_CONTROLS: Record<string, string> = {
     steal: 'ranch_friend_steal', produceFriend: 'ranch_friend_produce', cleanFriend: 'ranch_friend_clean',
     stroke: 'ranch_stroke', putMosquito: 'ranch_friend_mosquito',
 };
+const FRIEND_ACTION_KEYS = Object.values(FRIEND_CONTROLS);
+const friendMasterOn = (auto = getAutomation()) => auto.ranch_friend_enabled === true;
 const enabled = (key: string) => getAutomation()[key] === true;
 function logCanFeed(canLabel: string, message: string, result: 'skipped' | 'ok'): void {
     log('牧场', `${canLabel}：${message}`, {
         module: 'ranch', event: 'ranch_feed', result, accountId: process.env.FARM_ACCOUNT_ID,
     });
 }
-const canInteract = (action: string) => enabled(FRIEND_CONTROLS[action]) && !interactions.getInteractionQuotaResetAt(action);
+const canInteract = (action: string) => friendMasterOn() && enabled(FRIEND_CONTROLS[action]) && !interactions.getInteractionQuotaResetAt(action);
 
 function wakeRanchCheck(key: string): void {
     if (enabled(key) && !cycleStartedAt && Date.now() >= retryAt) {
@@ -140,12 +142,18 @@ const due = (state: any) => !state.doneToday && Date.now() >= (state.nextCheckAt
 function getRoutineState(): any {
     if (!isUnlocked()) return { doneToday: true, nextCheckAt: Infinity };
     const auto = getAutomation();
-    const strokeReset = auto.ranch_stroke ? interactions.getInteractionQuotaResetAt('stroke') : 0;
-    const mosquitoReset = auto.ranch_friend_mosquito ? interactions.getInteractionQuotaResetAt('putMosquito') : 0;
-    const work = auto.ranch_stroke && !strokeReset || auto.ranch_friend_mosquito && !mosquitoReset
+    const friendOn = friendMasterOn(auto);
+    const strokeReset = friendOn && auto.ranch_stroke ? interactions.getInteractionQuotaResetAt('stroke') : 0;
+    const mosquitoReset = friendOn && auto.ranch_friend_mosquito ? interactions.getInteractionQuotaResetAt('putMosquito') : 0;
+    const friendWork = friendOn && (
+        auto.ranch_stroke && !strokeReset
+        || auto.ranch_friend_mosquito && !mosquitoReset
+        || auto.ranch_friend_steal || auto.ranch_friend_produce || auto.ranch_friend_clean
+    );
+    const work = friendWork
         || RANCH_SWITCH_KEYS.some((key: string) => ![
             'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit', 'ranch_activate_shed', 'ranch_grass_buy',
-            'ranch_market_organic', ...RANCH_MARKET_SWITCH_KEYS, 'ranch_stroke', 'ranch_friend_mosquito',
+            'ranch_market_organic', ...RANCH_MARKET_SWITCH_KEYS, 'ranch_friend_enabled', ...FRIEND_ACTION_KEYS,
         ].includes(key) && auto[key]);
     const routineDue = work || auto.ranch_activate_shed && shedCheckPending || auto.ranch_illustrated && pendingBookKinds.size > 0
         || auto.ranch_task && due(daily.getTaskRoutineState()) || auto.ranch_share && due(daily.getShareRoutineState())

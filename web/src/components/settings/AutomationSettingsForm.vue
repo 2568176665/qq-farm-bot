@@ -223,14 +223,20 @@ const ranchFeedStages = [
             </div>
           </div>
           <div v-if="panel === 'automation'" class="mt-4">
-            <h4 class="mb-2 text-sm font-bold">
-              好友互动
-            </h4>
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <h4 class="text-sm font-bold">
+                好友互动
+              </h4>
+              <BaseSwitch v-model="settings.automation.ranch_friend_enabled" label="启用好友牧场" />
+            </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div v-for="[key, label] in ranchFriendSwitches" :key="key" class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation[key]" :label="label" />
+                <BaseSwitch v-model="settings.automation[key]" :label="label" :disabled="!settings.automation.ranch_friend_enabled" />
               </div>
             </div>
+            <p class="mt-2 text-xs text-ink-3">
+              总开关只控制是否拜访好友牧场，关闭后会保留下方各项勾选，重新打开即可恢复。
+            </p>
           </div>
           <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <BaseSelect v-model="settings.automation.ranch_strategy" label="养殖策略" :options="ranchStrategies" />

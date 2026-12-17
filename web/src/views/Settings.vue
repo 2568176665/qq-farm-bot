@@ -1129,6 +1129,13 @@ function syncLocalAutomationSettings() {
     if (localAutomationSettings.value.automation.friend_item_auto_place === undefined) {
       localAutomationSettings.value.automation.friend_item_auto_place = false
     }
+    const savedAutomation = settings.value.automation as Record<string, any> | undefined
+    if (savedAutomation && typeof savedAutomation.ranch_friend_enabled !== 'boolean') {
+      const ranchFriendKeys = ['ranch_stroke', 'ranch_friend_steal', 'ranch_friend_produce', 'ranch_friend_clean', 'ranch_friend_mosquito']
+      localAutomationSettings.value.automation.ranch_friend_enabled = ranchFriendKeys.some(key => key in savedAutomation)
+        ? ranchFriendKeys.some(key => savedAutomation[key] === true)
+        : true
+    }
     localAutomationSettings.value.fertilizerBuyOrganicCount = settings.value.fertilizerBuyOrganicCount ?? 10
     localAutomationSettings.value.fertilizerBuyOrganicThresholdHours = settings.value.fertilizerBuyOrganicThresholdHours ?? 10
     localAutomationSettings.value.fertilizerBuyNormalCount = settings.value.fertilizerBuyNormalCount ?? 10

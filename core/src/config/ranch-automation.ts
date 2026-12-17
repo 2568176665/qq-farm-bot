@@ -24,6 +24,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_feed_organic: true,
     ranch_feed_organic_stage: 'near_harvest' as RanchFeedStage,
     ranch_clean: true,
+    // 好友牧场独立总开关：只门控五个好友动作，关闭时保留子动作勾选。
+    ranch_friend_enabled: true,
     ranch_stroke: true,
     ranch_friend_steal: true,
     ranch_friend_produce: false,
@@ -45,6 +47,27 @@ export const RANCH_AUTOMATION_DEFAULTS = {
 export type RanchAutomationConfig = typeof RANCH_AUTOMATION_DEFAULTS;
 export const RANCH_SWITCH_KEYS = Object.keys(RANCH_AUTOMATION_DEFAULTS).filter(key => typeof RANCH_AUTOMATION_DEFAULTS[key as keyof RanchAutomationConfig] === 'boolean');
 export const RANCH_ANIMAL_OPTIONS = [...animalMap.values()].filter(animal => animal.enable_flag).map(animal => ({ value: animal.id, label: animal.name, kind: animal.husbandry_type }));
+
+/** 受「好友牧场」总开关门控的五个动作，顺序与后端 FRIEND_CONTROLS 一致。 */
+export const RANCH_FRIEND_ACTION_KEYS = [
+    'ranch_stroke',
+    'ranch_friend_steal',
+    'ranch_friend_produce',
+    'ranch_friend_clean',
+    'ranch_friend_mosquito',
+] as const;
+
+/**
+ * 好友牧场总开关是后加的字段。旧配置缺少它但存有子动作时按已有子动作推导，
+ * 避免升级后误把原本全关的账号开启或把开启中的账号关掉；已有显式布尔值时原样保留。
+ */
+export function migrateRanchFriendMasterAutomation(input: Record<string, any>): Record<string, any> {
+    const result = { ...input };
+    if (typeof result.ranch_friend_enabled !== 'boolean' && RANCH_FRIEND_ACTION_KEYS.some(key => key in result)) {
+        result.ranch_friend_enabled = RANCH_FRIEND_ACTION_KEYS.some(key => result[key] === true);
+    }
+    return result;
+}
 
 export function normalizeRanchSetting(key: string, value: unknown): boolean | number | string | number[] {
     if (key === 'ranch_feed_normal_stage' || key === 'ranch_feed_organic_stage') {

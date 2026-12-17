@@ -1,0 +1,118 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+    RANCH_AUTOMATION_DEFAULTS,
+    RANCH_FRIEND_ACTION_KEYS,
+    RANCH_SWITCH_KEYS,
+    migrateRanchFriendMasterAutomation,
+} = require('../dist/config/ranch-automation');
+const { DEFAULT_ACCOUNT_CONFIG, normalizeAccountConfig } = require('../dist/models/store/shared-state');
+
+const AUTO_PATH = require.resolve('../dist/services/ranch/automation');
+
+function stub(modulePath, exports) {
+    const resolved = require.resolve(modulePath);
+    require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports };
+}
+
+function loadAutomation({ automation = {}, visits = [] } = {}) {
+    delete require.cache[AUTO_PATH];
+    stub('../dist/models/store', {
+        getAutomation: () => automation,
+        getRanchFriendBlacklist: () => [],
+    });
+    stub('../dist/services/ranch/transport', { inScene: () => false, isUnlocked: () => true });
+    stub('../dist/services/ranch/state', {
+        loadRaw: async () => ({ cells: { facilities: [] } }),
+        isPendingShed: () => false,
+        shedAwaitingActivation: () => false,
+        snapshot: () => ({}),
+        inventory: () => ({}),
+        catalog: () => ({}),
+        market: () => ({}),
+        readMarketRotation: () => ({}),
+        balance: () => 0n,
+    });
+    stub('../dist/services/ranch/actions', {
+        prepareAction: async () => ({ skipped: true }),
+        operate: async () => ({ status: 'skipped' }),
+    });
+    stub('../dist/services/ranch/daily', {
+        getTaskRoutineState: () => ({ doneToday: true, nextCheckAt: 0 }),
+        getShareRoutineState: () => ({ doneToday: true, nextCheckAt: 0 }),
+        getBenefitRoutineState: () => ({ doneToday: true, nextCheckAt: 0 }),
+        markTasksChanged: () => {},
+        claimTasks: async () => {},
+        claimShare: async () => {},
+        claimBenefit: async () => {},
+    });
+    stub('../dist/services/ranch/friends', {
+        getInteractionQuotaResetAt: () => 0,
+        getInteractionTimes: async () => ({}),
+        interactFriend: async (gid) => { visits.push(gid); return { status: 'ok' }; },
+    });
+    stub('../dist/services/ranch/friend-roster', {
+        getRanchFriendList: async () => [{ gid: 1, name: 'A' }],
+        refreshRanchFriendStatus: async () => ({ rejected: false }),
+    });
+    stub('../dist/services/friend/visit-strategy', {
+        inFriendQuietHours: () => false,
+    });
+    stub('../dist/services/ranch/operation-state', {
+        getReserved: () => 0n,
+    });
+    return require(AUTO_PATH);
+}
+
+test('好友牧场总开关字段与迁移规则', () => {
+    assert.equal(RANCH_AUTOMATION_DEFAULTS.ranch_friend_enabled, true);
+    assert.deepEqual([...RANCH_FRIEND_ACTION_KEYS], [
+        'ranch_stroke', 'ranch_friend_steal', 'ranch_friend_produce', 'ranch_friend_clean', 'ranch_friend_mosquito',
+    ]);
+    assert.ok(RANCH_SWITCH_KEYS.includes('ranch_friend_enabled'));
+
+    const legacyOff = normalizeAccountConfig({
+        automation: {
+            ranch_stroke: false,
+            ranch_friend_steal: false,
+            ranch_friend_produce: false,
+            ranch_friend_clean: false,
+            ranch_friend_mosquito: false,
+        },
+    }, DEFAULT_ACCOUNT_CONFIG);
+    assert.equal(legacyOff.automation.ranch_friend_enabled, false, '旧配置全关时总开关迁移为关闭');
+
+    const legacyOn = normalizeAccountConfig({
+        automation: { ranch_friend_steal: true, ranch_stroke: false },
+    }, DEFAULT_ACCOUNT_CONFIG);
+    assert.equal(legacyOn.automation.ranch_friend_enabled, true, '旧配置有子动作开启时总开关迁移为开启');
+
+    const explicitOff = normalizeAccountConfig({
+        automation: { ranch_friend_enabled: false, ranch_friend_steal: true, ranch_stroke: true },
+    }, DEFAULT_ACCOUNT_CONFIG);
+    assert.equal(explicitOff.automation.ranch_friend_enabled, false);
+    assert.equal(explicitOff.automation.ranch_friend_steal, true, '关闭总开关不清空子动作勾选');
+    assert.equal(explicitOff.automation.ranch_stroke, true);
+
+    assert.deepEqual(migrateRanchFriendMasterAutomation({ ranch_harvest: true }), { ranch_harvest: true }, '未包含好友键的局部更新不注入总开关');
+});
+
+test('好友牧场总开关关闭时不排巡查，重新打开后保留的子动作恢复', async () => {
+    const visits = [];
+    const automation = {
+        ranch_friend_enabled: false,
+        ranch_friend_steal: true,
+        ranch_stroke: true,
+        ranch_friend_mosquito: true,
+    };
+    const auto = loadAutomation({ automation, visits });
+
+    assert.equal(auto.getRoutineState().doneToday, true, '总开关关闭时子动作仍为 true 也不能排入巡查');
+
+    automation.ranch_friend_enabled = true;
+    assert.equal(auto.getRoutineState().doneToday, false, '重新打开总开关后保留的子动作应恢复排程');
+
+    const emptyAuto = loadAutomation({ automation: { ranch_friend_enabled: true }, visits });
+    assert.equal(emptyAuto.getRoutineState().doneToday, true, '总开关开启但无任何子动作时不排巡查');
+});
