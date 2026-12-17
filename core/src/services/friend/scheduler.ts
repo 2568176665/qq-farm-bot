@@ -73,6 +73,31 @@ let canGetHelpExp: boolean = true;
 let helpAutoDisabledByLimit: boolean = false;
 let badOperationLimitReached: boolean = false;
 
+// 「成熟后延迟」是持续窗口：窗口内每轮巡查（12-15 秒）都会命中同一批好友，
+// 人数不变时 10 分钟补打一次日志，避免刷满实时日志和 ndjson。
+const STEAL_DELAYED_LOG_INTERVAL_MS: number = 10 * 60 * 1000;
+let lastStealDelayedLogAt: number = 0;
+let lastStealDelayedLogCount: number = -1;
+
+function logStealDelayedThrottled(count: number): void {
+    if (count <= 0) {
+        // 回到零时清掉计数，下次再有好友进入延迟窗口时立即上报第一条。
+        lastStealDelayedLogCount = 0;
+        return;
+    }
+    const now: number = Date.now();
+    const changed: boolean = count !== lastStealDelayedLogCount;
+    if (!changed && now - lastStealDelayedLogAt < STEAL_DELAYED_LOG_INTERVAL_MS) return;
+    lastStealDelayedLogAt = now;
+    lastStealDelayedLogCount = count;
+    log('好友', `成熟后延迟未到点，本轮跳过 ${count} 位好友的偷菜`, {
+        module: 'friend',
+        event: '好友巡查跳过',
+        reason: 'steal_mature_delay',
+        count,
+    });
+}
+
 // 自动投放道具：节流状态按日期重置（每个账号一个 worker 进程，天然按账号隔离）。
 let friendItemPlaceDate: string = '';
 let lastFriendItemPlaceAt: number = 0;
@@ -564,14 +589,7 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             });
         }
 
-        if (plan.stealDelayed > 0) {
-            log('好友', `成熟后延迟未到点，本轮跳过 ${plan.stealDelayed} 位好友的偷菜`, {
-                module: 'friend',
-                event: '好友巡查跳过',
-                reason: 'steal_mature_delay',
-                count: plan.stealDelayed,
-            });
-        }
+        logStealDelayedThrottled(plan.stealDelayed);
 
         if (plan.visits.length === 0) return false;
 
