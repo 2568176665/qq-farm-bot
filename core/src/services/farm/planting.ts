@@ -17,9 +17,7 @@ const { getCareerInfoOrNull } = require('../career');
 const { getAllLands, buyGoods, removePlant, fertilizeOne, decodeChangedLands } = require('./api');
 const { isRipeningOnlyMode, runRipeningFertilizer } = require('./ripening');
 const {
-    selectFutureLayoutReservation,
-    getRegisteredLayout,
-    registerLayout,
+    reserveFutureLayoutWithTimeout,
     clearRegisteredLayout,
 } = require('./layout-reservation');
 const {
@@ -397,18 +395,23 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
             const allEligibleLandIds = seed.landTypes
                 ? filterLandIdsByTypes(allUnlockedLandIds, landTypeById, seed.landTypes)
                 : allUnlockedLandIds;
-            const reservation = multiLandReservationEnabled
+            const reserveCheck = multiLandReservationEnabled
                 && !reservedSeedIds.has(toNum(seed.seedId))
                 && plantSize > 1
                 && explicitPrioritySeedIds.has(toNum(seed.seedId))
-                ? selectFutureLayoutReservation(allowedLandIds, allEligibleLandIds, plantSize, {
-                    registered: getRegisteredLayout(seed.seedId),
+                ? reserveFutureLayoutWithTimeout(seed.seedId, allowedLandIds, allEligibleLandIds, plantSize, {
                     excludeLandIds: claimedLayoutLandIds,
                 })
-                : null;
-            if (!reservation) clearRegisteredLayout(seed.seedId);
+                : { reservation: null, expiredLayout: null, waitMinutes: 0 };
+            const reservation = reserveCheck.reservation;
+            if (reserveCheck.expiredLayout) {
+                log('种植', `背包种子 ${seed.name} ${plantSize}x${plantSize} 预留等待超过 ${reserveCheck.waitMinutes} 分钟仍未清空，释放地块改种普通作物: ${reserveCheck.expiredLayout.landIds.join(',')}`, {
+                    module: 'farm', event: '种植种子', result: 'reserve_expired', strategy: 'bag_priority',
+                    seedId: seed.seedId, plantSize, waitMinutes: reserveCheck.waitMinutes,
+                    targetLandIds: reserveCheck.expiredLayout.landIds,
+                });
+            }
             if (reservation) {
-                registerLayout(seed.seedId, reservation.layout);
                 reservation.layout.landIds.forEach((id: number) => claimedLayoutLandIds.add(toNum(id)));
                 reservedSeedIds.add(toNum(seed.seedId));
                 reservation.reservedLandIds.forEach((id: number) => deferredLandIds.add(id));

@@ -20,8 +20,23 @@ interface SelectFutureLayoutOptions {
     excludeLandIds?: Iterable<number>;
 }
 
-// seedId -> 已登记的目标布局。每个账号运行在独立 worker 进程内，模块级状态天然按账号隔离。
-const registeredLayouts = new Map<number, PlantingLayout>();
+// seedId -> 已登记的目标布局与首次预留时间戳。每个账号运行在独立 worker 进程内，模块级状态天然按账号隔离。
+interface RegisteredEntry {
+    layout: PlantingLayout;
+    reservedAt: number;
+}
+const registeredLayouts = new Map<number, RegisteredEntry>();
+// seedId -> 已超时释放的「布局 + 空地快照」签名，避免无 1x1 种子兜底时下一轮立刻重新预留同一批空地。
+const expiredReservations = new Map<number, string>();
+
+const DEFAULT_RESERVE_MAX_WAIT_MIN = 30;
+
+function getReserveMaxWaitMin(): number {
+    const raw = process.env.FARM_2X2_RESERVE_MAX_WAIT_MIN;
+    if (raw === undefined || raw === null || String(raw).trim() === '') return DEFAULT_RESERVE_MAX_WAIT_MIN;
+    const parsed = Number.parseInt(String(raw).trim(), 10);
+    return Number.isNaN(parsed) ? DEFAULT_RESERVE_MAX_WAIT_MIN : Math.max(0, parsed);
+}
 
 function layoutKey(layout: PlantingLayout | null | undefined): string {
     if (!layout || !Array.isArray(layout.landIds)) return '';
@@ -81,26 +96,79 @@ function selectFutureLayoutReservation(
 }
 
 function getRegisteredLayout(seedId: any): PlantingLayout | null {
-    const layout = registeredLayouts.get(toNum(seedId));
-    return layout ? { anchorLandId: layout.anchorLandId, landIds: [...layout.landIds] } : null;
+    const entry = registeredLayouts.get(toNum(seedId));
+    return entry ? { anchorLandId: entry.layout.anchorLandId, landIds: [...entry.layout.landIds] } : null;
 }
 
-function registerLayout(seedId: any, layout: PlantingLayout): void {
+function registerLayout(seedId: any, layout: PlantingLayout, nowMs: number = Date.now()): void {
     const id = toNum(seedId);
     if (!id || !layout || !Array.isArray(layout.landIds) || layout.landIds.length === 0) return;
-    registeredLayouts.set(id, { anchorLandId: layout.anchorLandId, landIds: [...layout.landIds] });
+    const prev = registeredLayouts.get(id);
+    const sameLayout = prev && layoutKey(prev.layout) === layoutKey(layout);
+    registeredLayouts.set(id, {
+        layout: { anchorLandId: layout.anchorLandId, landIds: [...layout.landIds] },
+        reservedAt: sameLayout ? prev.reservedAt : nowMs,
+    });
+    expiredReservations.delete(id);
 }
 
 function clearRegisteredLayout(seedId: any): void {
-    registeredLayouts.delete(toNum(seedId));
+    const id = toNum(seedId);
+    registeredLayouts.delete(id);
+    expiredReservations.delete(id);
 }
 
 function resetRegisteredLayouts(): void {
     registeredLayouts.clear();
+    expiredReservations.clear();
+}
+
+/**
+ * 结合最长等待上限（FARM_2X2_RESERVE_MAX_WAIT_MIN，默认 30 分钟，0 表示不限制）计算布局预留。
+ * 同一布局在未完全清空前等待超过上限则释放预留，让空地交回后续 1x1 种植流程。
+ */
+function reserveFutureLayoutWithTimeout(
+    seedId: any,
+    currentEmptyLandIds: any[],
+    allEligibleLandIds: any[],
+    plantSize: number,
+    options: SelectFutureLayoutOptions & { nowMs?: number } = {},
+): { reservation: FutureLayoutReservation | null; expiredLayout: PlantingLayout | null; waitMinutes: number } {
+    const id = toNum(seedId);
+    const nowMs = options.nowMs ?? Date.now();
+    const waitMinutes = getReserveMaxWaitMin();
+    const maxWaitMs = waitMinutes * 60 * 1000;
+    const prev = id ? registeredLayouts.get(id) : undefined;
+    const reservation = selectFutureLayoutReservation(currentEmptyLandIds, allEligibleLandIds, plantSize, {
+        ...options,
+        registered: options.registered ?? (prev ? prev.layout : null),
+    });
+    if (!reservation) {
+        clearRegisteredLayout(id);
+        return { reservation: null, expiredLayout: null, waitMinutes };
+    }
+    const key = layoutKey(reservation.layout);
+    const snapshot = `${key}|${reservation.reservedLandIds.join(',')}`;
+    if (id && expiredReservations.get(id) === snapshot) {
+        return { reservation: null, expiredLayout: null, waitMinutes };
+    }
+    if (id && maxWaitMs > 0 && prev && layoutKey(prev.layout) === key && nowMs - prev.reservedAt > maxWaitMs) {
+        registeredLayouts.delete(id);
+        expiredReservations.set(id, snapshot);
+        return {
+            reservation: null,
+            expiredLayout: { anchorLandId: prev.layout.anchorLandId, landIds: [...prev.layout.landIds] },
+            waitMinutes,
+        };
+    }
+    if (id) registerLayout(id, reservation.layout, nowMs);
+    return { reservation, expiredLayout: null, waitMinutes };
 }
 
 module.exports = {
     selectFutureLayoutReservation,
+    reserveFutureLayoutWithTimeout,
+    getReserveMaxWaitMin,
     getRegisteredLayout,
     registerLayout,
     clearRegisteredLayout,
