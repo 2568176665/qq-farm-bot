@@ -1132,7 +1132,7 @@ function syncLocalAutomationSettings() {
     const savedAutomation = settings.value.automation as Record<string, any> | undefined
     if (savedAutomation && typeof savedAutomation.ranch_friend_enabled !== 'boolean') {
       const ranchFriendKeys = ['ranch_stroke', 'ranch_friend_steal', 'ranch_friend_produce', 'ranch_friend_clean', 'ranch_friend_mosquito']
-      localAutomationSettings.value.automation.ranch_friend_enabled = ranchFriendKeys.some(key => key in savedAutomation)
+      ;(localAutomationSettings.value.automation as Record<string, any>).ranch_friend_enabled = ranchFriendKeys.some(key => key in savedAutomation)
         ? ranchFriendKeys.some(key => savedAutomation[key] === true)
         : true
     }
