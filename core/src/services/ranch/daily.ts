@@ -59,7 +59,7 @@ async function claimShare(): Promise<void> {
         return;
     }
     if (shareClaimed()) {
-        share = { ...share, doneToday: true, result: share.result || 'already_claimed' };
+        share = { ...share, doneToday: true, nextCheckAt: 0, result: share.result === 'ok' ? 'ok' : 'already_claimed', lastError: '' };
         return;
     }
     const now = Date.now();
@@ -167,13 +167,14 @@ function getOverview(taskEnabled: boolean, shareEnabled = true, benefitEnabled =
     tasks = today(tasks);
     benefit = today(benefit);
     const unlocked = isUnlocked();
+    const shared = shareClaimed() || (share.doneToday && !['error', 'locked'].includes(share.result));
     return {
         unlocked,
         gifts: [
             { key: 'mall_free_gifts', label: '每日福利', enabled: benefitEnabled, doneToday: !!dailyBenefit.getCachedState()?.claimed || benefit.doneToday && benefit.result !== 'error', lastAt: benefit.lastAt, result: ['error', 'none'].includes(benefit.result) ? benefit.result : '', lastError: benefit.lastError },
             { key: 'task_claim', label: '每日任务', enabled: taskEnabled, lastAt: tasks.lastAt, result: tasks.result === 'error' ? 'error' : '', lastError: tasks.lastError },
-            { key: 'daily_share', label: '分享礼包', enabled: shareEnabled, mode: 'auto_claim', doneToday: shareClaimed() || (share.doneToday && !['error', 'locked'].includes(share.result)), lastAt: share.lastAt,
-                result: share.result === 'error' ? 'error' : '', lastError: share.lastError },
+            { key: 'daily_share', label: '分享礼包', enabled: shareEnabled, mode: 'auto_claim', doneToday: shared, lastAt: share.lastAt,
+                result: !shared && share.result === 'error' ? 'error' : '', lastError: shared ? '' : share.lastError },
         ],
     };
 }

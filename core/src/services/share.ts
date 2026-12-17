@@ -123,6 +123,7 @@ async function checkDailyShareStatus(force: boolean = false): Promise<boolean> {
 }
 
 module.exports = {
+    isAlreadyClaimedError,
     checkCanShare,
     checkDailyShareStatus,
     reportActivityShare,
