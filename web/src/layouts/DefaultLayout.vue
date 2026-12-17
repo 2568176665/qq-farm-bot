@@ -145,6 +145,7 @@ useResizeObserver(scrollEl, measureScrollbar)
   min-height: 0;
   padding: 0 var(--page-pad) 28px;
   isolation: isolate;
+  overflow-x: hidden;
 }
 
 .page-scroll > :deep(*) {
