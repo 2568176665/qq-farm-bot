@@ -16,9 +16,11 @@ import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
 import AccountKeepAliveCard from '@/components/settings/AccountKeepAliveCard.vue'
 import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
+import LandTypeSeedSettings from '@/components/settings/LandTypeSeedSettings.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
 import SmtpSettings from '@/components/settings/SmtpSettings.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
+import TwoByTwoRegionSettings from '@/components/settings/TwoByTwoRegionSettings.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -316,6 +318,8 @@ const localStrategySettings = ref({
   bagSeedLandTypes: {} as Record<string, string[]>,
   bagSeedDefaultLandTypes: [] as string[],
   bagSeedFallbackStrategy: 'level',
+  plantingLandOverrides: {} as Record<string, { seedId: number }>,
+  twoByTwoRegion: { enabled: false, landIds: [] } as { enabled: boolean, landIds: number[] },
   stealDelaySeconds: 0,
   plantOrderRandom: false,
   plantDelaySeconds: 0,
@@ -797,6 +801,13 @@ function syncLocalStrategySettings() {
       bagSeedLandTypes: settings.value.bagSeedLandTypes ?? {},
       bagSeedDefaultLandTypes: settings.value.bagSeedDefaultLandTypes ?? [],
       bagSeedFallbackStrategy: settings.value.bagSeedFallbackStrategy ?? 'level',
+      plantingLandOverrides: settings.value.plantingLandOverrides ?? {},
+      twoByTwoRegion: settings.value.twoByTwoRegion
+        ? {
+            enabled: settings.value.twoByTwoRegion.enabled === true,
+            landIds: [...(settings.value.twoByTwoRegion.landIds || [])],
+          }
+        : { enabled: false, landIds: [] },
       stealDelaySeconds: settings.value.stealDelaySeconds ?? 0,
       plantOrderRandom: !!settings.value.plantOrderRandom,
       plantDelaySeconds: settings.value.plantDelaySeconds ?? 0,
@@ -830,8 +841,24 @@ async function loadStrategyData(accountId = currentAccountId.value) {
   syncLocalStrategySettings()
   syncLocalAutomationSettings()
   syncLocalOfflineSettings(true)
-  if (isAccountConnected(accountId))
-    await fetchSeedOptions(accountId)
+  if (isAccountConnected(accountId)) {
+    await Promise.all([
+      fetchSeedOptions(accountId),
+      fetchBagSeeds(accountId),
+    ])
+  }
+}
+
+async function refreshPlantingSeedSources() {
+  const accountId = currentAccountId.value
+  if (!accountId)
+    return
+  seedOptionsLoadedAccountId = ''
+  bagSeedsLoadedAccountId = ''
+  await Promise.all([
+    fetchSeedOptions(accountId),
+    fetchBagSeeds(accountId),
+  ])
 }
 
 async function saveStrategySettings() {
@@ -2187,6 +2214,20 @@ onBeforeUnmount(() => {
                 </div>
               </div>
             </div>
+
+            <LandTypeSeedSettings
+              v-model:overrides="localStrategySettings.plantingLandOverrides"
+              :land-type-options="fertilizerLandTypeOptions"
+              :available-seeds="seedOptions"
+              :bag-seeds="bagSeeds"
+              :loading="bagSeedsLoading"
+              :error="bagSeedsError"
+              @refresh="refreshPlantingSeedSources"
+            />
+
+            <TwoByTwoRegionSettings
+              v-model:region="localStrategySettings.twoByTwoRegion"
+            />
 
             <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
               <BaseInput

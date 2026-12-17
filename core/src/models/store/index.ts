@@ -18,6 +18,8 @@ module.exports = {
     getBagSeedLandTypes: accountConfig.getBagSeedLandTypes,
     getBagSeedDefaultLandTypes: accountConfig.getBagSeedDefaultLandTypes,
     getBagSeedFallbackStrategy: accountConfig.getBagSeedFallbackStrategy,
+    getPlantingLandOverrides: accountConfig.getPlantingLandOverrides,
+    getTwoByTwoRegion: accountConfig.getTwoByTwoRegion,
     getIntervals: accountConfig.getIntervals,
     getFriendQuietHours: accountConfig.getFriendQuietHours,
     getFriendStealQuietHours: accountConfig.getFriendStealQuietHours,
@@ -72,4 +74,8 @@ module.exports = {
     // System config
     getSystemConfig: globalConfig.getSystemConfig,
     setSystemConfig: globalConfig.setSystemConfig,
+    _test: {
+        normalizePlantingLandOverrides: sharedState.normalizePlantingLandOverrides,
+        normalizeTwoByTwoRegion: sharedState.normalizeTwoByTwoRegion,
+    },
 };

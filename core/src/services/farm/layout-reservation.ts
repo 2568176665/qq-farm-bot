@@ -18,6 +18,8 @@ interface SelectFutureLayoutOptions {
     registered?: PlantingLayout | null;
     /** 本轮已被其他种子占用的整组目标布局土地；与之重叠的候选布局不可选。 */
     excludeLandIds?: Iterable<number>;
+    /** 限定多格作物可预留的地块集合；null/undefined 表示不限制。 */
+    regionLandIds?: Iterable<number> | null;
 }
 
 // seedId -> 已登记的目标布局与首次预留时间戳。每个账号运行在独立 worker 进程内，模块级状态天然按账号隔离。
@@ -64,14 +66,18 @@ function selectFutureLayoutReservation(
         .map((id: any) => toNum(id))
         .filter((id: number) => id > 0));
     if (emptyIds.size === 0) return null;
-    if (buildPlantingLayouts([...emptyIds], size).length > 0) return null;
 
     const excluded = new Set<number>([...(options.excludeLandIds || [])]
         .map((id: any) => toNum(id))
         .filter((id: number) => id > 0));
+    const layoutOptions = {
+        excludedLandIds: excluded,
+        regionLandIds: options.regionLandIds,
+    };
+    if (buildPlantingLayouts([...emptyIds], size, layoutOptions).length > 0) return null;
     const registeredKey = layoutKey(options.registered);
 
-    const candidates = buildPlantingLayouts(allEligibleLandIds, size)
+    const candidates = buildPlantingLayouts(allEligibleLandIds, size, layoutOptions)
         .map((layout: PlantingLayout) => ({
             layout,
             reservedLandIds: layout.landIds.filter((id: number) => emptyIds.has(id)),

@@ -190,6 +190,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
     bagSeedLandTypes: {},
     bagSeedDefaultLandTypes: [],
     bagSeedFallbackStrategy: 'level',
+    plantingLandOverrides: {},
+    twoByTwoRegion: { enabled: false, landIds: [] },
     autoAcceptFriendMinLevel: 0,
     autoAcceptRequireOwnLevel: false,
     autoAcceptHarvestStealEnabled: true,
@@ -298,6 +300,38 @@ function normalizeBagSeedFallbackStrategy(input: unknown, fallback: BagSeedFallb
     const strategy = String(input || '').trim();
     if (ALLOWED_BAG_SEED_FALLBACK_STRATEGIES.includes(strategy as BagSeedFallbackStrategy)) return strategy as BagSeedFallbackStrategy;
     return fallback;
+}
+
+const PLANTING_LAND_TYPE_ALIASES: Record<string, FertilizerLandType> = {
+    blue: 'blue-crystal',
+    purple: 'purple-gold',
+};
+
+function normalizePlantingLandOverrides(input: unknown): Partial<Record<FertilizerLandType, { seedId: number }>> {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+    const normalized: Partial<Record<FertilizerLandType, { seedId: number }>> = {};
+    for (const [rawType, rawRule] of Object.entries(input as Record<string, unknown>)) {
+        const mapped = String(rawType || '').trim().toLowerCase();
+        const landType = (PLANTING_LAND_TYPE_ALIASES[mapped] || mapped) as FertilizerLandType;
+        if (!FERTILIZER_LAND_TYPE_SET.has(landType)) continue;
+        const rule = rawRule && typeof rawRule === 'object' ? (rawRule as Record<string, unknown>) : {};
+        const seedId = Math.max(0, Math.floor(Number(rule.seedId) || 0));
+        if (!seedId) continue;
+        normalized[landType] = { seedId };
+    }
+    return normalized;
+}
+
+function normalizeTwoByTwoRegion(input: unknown): { enabled: boolean; landIds: number[] } {
+    const source = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+    const landIds: number[] = [];
+    for (const item of Array.isArray(source.landIds) ? source.landIds : []) {
+        const landId = Number.parseInt(item as string, 10);
+        if (!Number.isFinite(landId) || landId < 1 || landId > 24 || landIds.includes(landId)) continue;
+        landIds.push(landId);
+    }
+    landIds.sort((a, b) => a - b);
+    return { enabled: Boolean(source.enabled), landIds };
 }
 
 function normalizeFertilizerLandTypes(input: unknown, fallback: FertilizerLandType[] = DEFAULT_FERTILIZER_LAND_TYPES): FertilizerLandType[] {
@@ -432,6 +466,8 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         bagSeedLandTypes: normalizeBagSeedLandTypes(base.bagSeedLandTypes),
         bagSeedDefaultLandTypes: normalizeBagSeedDefaultLandTypes(base.bagSeedDefaultLandTypes),
         bagSeedFallbackStrategy: normalizeBagSeedFallbackStrategy(base.bagSeedFallbackStrategy),
+        plantingLandOverrides: normalizePlantingLandOverrides(base.plantingLandOverrides),
+        twoByTwoRegion: normalizeTwoByTwoRegion(base.twoByTwoRegion),
         autoAcceptFriendMinLevel: normalizeAutoAcceptFriendMinLevel(base.autoAcceptFriendMinLevel, DEFAULT_ACCOUNT_CONFIG.autoAcceptFriendMinLevel),
         autoAcceptRequireOwnLevel: !!base.autoAcceptRequireOwnLevel,
         autoAcceptHarvestStealEnabled: base.autoAcceptHarvestStealEnabled !== undefined
@@ -637,6 +673,14 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         cfg.bagSeedFallbackStrategy = normalizeBagSeedFallbackStrategy(src.bagSeedFallbackStrategy, cfg.bagSeedFallbackStrategy);
     }
 
+    if (src.plantingLandOverrides !== undefined && src.plantingLandOverrides !== null) {
+        cfg.plantingLandOverrides = normalizePlantingLandOverrides(src.plantingLandOverrides);
+    }
+
+    if (src.twoByTwoRegion !== undefined && src.twoByTwoRegion !== null) {
+        cfg.twoByTwoRegion = normalizeTwoByTwoRegion(src.twoByTwoRegion);
+    }
+
     if (src.autoAcceptFriendMinLevel !== undefined && src.autoAcceptFriendMinLevel !== null) {
         cfg.autoAcceptFriendMinLevel = normalizeAutoAcceptFriendMinLevel(src.autoAcceptFriendMinLevel, cfg.autoAcceptFriendMinLevel);
     }
@@ -836,6 +880,8 @@ module.exports = {
     normalizeBagSeedLandTypes,
     normalizeBagSeedDefaultLandTypes,
     normalizeBagSeedFallbackStrategy,
+    normalizePlantingLandOverrides,
+    normalizeTwoByTwoRegion,
     normalizeFertilizerMode,
     normalizeFertilizerLandTypes,
     normalizeTimeString,

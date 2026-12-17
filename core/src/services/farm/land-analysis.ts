@@ -909,7 +909,18 @@ interface PlantingLayout {
     landIds: number[];
 }
 
-function buildPlantingLayouts(availableLandIds: number[], plantSize: number): PlantingLayout[] {
+interface BuildPlantingLayoutsOptions {
+    /** 多格布局中需要排除的地块 ID（例如已被其他策略占用的按土地类型指定种子地块）。 */
+    excludedLandIds?: Iterable<number> | null;
+    /** 限定多格作物仅可落在指定地块集合内；null/undefined 表示不限制。 */
+    regionLandIds?: Iterable<number> | null;
+}
+
+function buildPlantingLayouts(
+    availableLandIds: number[],
+    plantSize: number,
+    options: BuildPlantingLayoutsOptions = {},
+): PlantingLayout[] {
     const size = Math.max(1, toNum(plantSize) || 1);
     const orderedIds = [...new Set((Array.isArray(availableLandIds) ? availableLandIds : [])
         .map((id: any) => toNum(id))
@@ -917,6 +928,13 @@ function buildPlantingLayouts(availableLandIds: number[], plantSize: number): Pl
     if (size === 1) {
         return orderedIds.map((id: number) => ({ anchorLandId: id, landIds: [id] }));
     }
+
+    const excluded = options.excludedLandIds
+        ? new Set<number>([...options.excludedLandIds].map((id: any) => toNum(id)).filter(Boolean))
+        : null;
+    const region = options.regionLandIds != null
+        ? new Set<number>([...options.regionLandIds].map((id: any) => toNum(id)).filter(Boolean))
+        : null;
 
     const { getLandConfigById, getLandConfigByCoordinate } = require('../../config/gameConfig');
     const available = new Set<number>(orderedIds);
@@ -936,6 +954,14 @@ function buildPlantingLayouts(availableLandIds: number[], plantSize: number): Pl
                 );
                 const landId = toNum(land && land.id);
                 if (!landId || !available.has(landId)) {
+                    complete = false;
+                    break;
+                }
+                if (excluded && excluded.has(landId)) {
+                    complete = false;
+                    break;
+                }
+                if (region && !region.has(landId)) {
                     complete = false;
                     break;
                 }
@@ -1161,6 +1187,7 @@ module.exports = {
     isOccupiedSlaveLandWithMap,
     summarizeLandDetails,
     ALL_FERTILIZER_LAND_TYPES,
+    FERTILIZER_LAND_TYPE_LABELS,
     getLandTypeByLevel,
     normalizeFertilizerLandTypes,
     filterLandIdsByTypes,

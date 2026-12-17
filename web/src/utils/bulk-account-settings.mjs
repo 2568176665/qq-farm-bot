@@ -16,6 +16,8 @@ const rootKeys = [
   'bagSeedLandTypes',
   'bagSeedDefaultLandTypes',
   'bagSeedFallbackStrategy',
+  'plantingLandOverrides',
+  'twoByTwoRegion',
   'friendQuietHours',
   'friendStealQuietHours',
   'emailClaimHour',

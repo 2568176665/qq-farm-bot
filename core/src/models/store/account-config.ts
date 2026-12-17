@@ -20,6 +20,8 @@ const {
     normalizeBagSeedLandTypes,
     normalizeBagSeedDefaultLandTypes,
     normalizeBagSeedFallbackStrategy,
+    normalizePlantingLandOverrides,
+    normalizeTwoByTwoRegion,
     normalizeIntervals,
     normalizeTimeString,
     normalizeAutoAcceptFriendMinLevel,
@@ -125,6 +127,8 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         bagSeedLandTypes: cloneBagSeedLandTypes(cfg.bagSeedLandTypes),
         bagSeedDefaultLandTypes: [...(cfg.bagSeedDefaultLandTypes || [])],
         bagSeedFallbackStrategy: cfg.bagSeedFallbackStrategy,
+        plantingLandOverrides: normalizePlantingLandOverrides(cfg.plantingLandOverrides),
+        twoByTwoRegion: normalizeTwoByTwoRegion(cfg.twoByTwoRegion),
         autoAcceptFriendMinLevel: cfg.autoAcceptFriendMinLevel,
         autoAcceptRequireOwnLevel: !!cfg.autoAcceptRequireOwnLevel,
         autoAcceptHarvestStealEnabled: !!cfg.autoAcceptHarvestStealEnabled,
@@ -328,6 +332,14 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
         next.bagSeedFallbackStrategy = normalizeBagSeedFallbackStrategy(cfg.bagSeedFallbackStrategy, next.bagSeedFallbackStrategy);
     }
 
+    if (cfg.plantingLandOverrides !== undefined && cfg.plantingLandOverrides !== null) {
+        next.plantingLandOverrides = normalizePlantingLandOverrides(cfg.plantingLandOverrides);
+    }
+
+    if (cfg.twoByTwoRegion !== undefined && cfg.twoByTwoRegion !== null) {
+        next.twoByTwoRegion = normalizeTwoByTwoRegion(cfg.twoByTwoRegion);
+    }
+
     if (cfg.autoAcceptFriendMinLevel !== undefined && cfg.autoAcceptFriendMinLevel !== null) {
         next.autoAcceptFriendMinLevel = normalizeAutoAcceptFriendMinLevel(cfg.autoAcceptFriendMinLevel, next.autoAcceptFriendMinLevel);
     }
@@ -398,6 +410,14 @@ function getBagSeedDefaultLandTypes(accountId?: unknown): FertilizerLandType[] {
 
 function getBagSeedFallbackStrategy(accountId?: unknown): BagSeedFallbackStrategy {
     return normalizeBagSeedFallbackStrategy(getAccountConfigSnapshot(accountId).bagSeedFallbackStrategy);
+}
+
+function getPlantingLandOverrides(accountId?: unknown) {
+    return normalizePlantingLandOverrides(getAccountConfigSnapshot(accountId).plantingLandOverrides);
+}
+
+function getTwoByTwoRegion(accountId?: unknown) {
+    return normalizeTwoByTwoRegion(getAccountConfigSnapshot(accountId).twoByTwoRegion);
 }
 
 function getIntervals(accountId?: unknown): IntervalConfig {
@@ -629,6 +649,8 @@ module.exports = {
     getBagSeedLandTypes,
     getBagSeedDefaultLandTypes,
     getBagSeedFallbackStrategy,
+    getPlantingLandOverrides,
+    getTwoByTwoRegion,
     getIntervals,
     getFriendQuietHours,
     getFriendStealQuietHours,

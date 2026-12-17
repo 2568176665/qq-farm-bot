@@ -127,6 +127,15 @@ export interface QuietHoursConfig {
   continueFarm: boolean;
 }
 
+export interface PlantingLandOverride {
+  seedId: number;
+}
+
+export interface TwoByTwoRegionConfig {
+  enabled: boolean;
+  landIds: number[];
+}
+
 export interface AccountConfig {
   automation: AutomationConfig;
   plantingStrategy: PlantingStrategy;
@@ -169,6 +178,10 @@ export interface AccountConfig {
   /** 未单独配置土地类型的背包种子使用的默认土地类型；空数组视为不限制。 */
   bagSeedDefaultLandTypes: FertilizerLandType[];
   bagSeedFallbackStrategy: BagSeedFallbackStrategy;
+  /** 按土地类型覆盖种植目标种子（仅允许 1x1 作物，未命中或失败时回退全局策略）。 */
+  plantingLandOverrides: Partial<Record<FertilizerLandType, PlantingLandOverride>>;
+  /** 限定多格作物（2x2 等）可使用的地块区域。 */
+  twoByTwoRegion: TwoByTwoRegionConfig;
   autoAcceptFriendMinLevel: number;
   autoAcceptRequireOwnLevel: boolean;
   autoAcceptHarvestStealEnabled: boolean;

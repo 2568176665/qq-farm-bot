@@ -370,6 +370,8 @@ export interface SettingsState {
   friendItemAutoPlaceGids: number[]
   friendItemAutoPlaceItemIds: number[]
   friendItemAutoPlaceIntervalMinutes: number
+  plantingLandOverrides: Record<string, { seedId: number }>
+  twoByTwoRegion: { enabled: boolean, landIds: number[] }
 }
 
 type SaveableSettingsKey
@@ -402,6 +404,8 @@ type SaveableSettingsKey
     | 'friendItemAutoPlaceGids'
     | 'friendItemAutoPlaceItemIds'
     | 'friendItemAutoPlaceIntervalMinutes'
+    | 'plantingLandOverrides'
+    | 'twoByTwoRegion'
 
 export type SettingsSavePayload = Partial<Pick<SettingsState, SaveableSettingsKey>>
 
@@ -435,6 +439,8 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'friendItemAutoPlaceGids',
   'friendItemAutoPlaceItemIds',
   'friendItemAutoPlaceIntervalMinutes',
+  'plantingLandOverrides',
+  'twoByTwoRegion',
 ]
 
 function createDefaultSettings(): SettingsState {
@@ -470,6 +476,8 @@ function createDefaultSettings(): SettingsState {
     friendItemAutoPlaceGids: [],
     friendItemAutoPlaceItemIds: [],
     friendItemAutoPlaceIntervalMinutes: 30,
+    plantingLandOverrides: {},
+    twoByTwoRegion: { enabled: false, landIds: [] },
   }
 }
 
@@ -539,6 +547,11 @@ export const useSettingStore = defineStore('setting', () => {
       friendItemAutoPlaceGids: cloneValue(data.friendItemAutoPlaceGids ?? defaults.friendItemAutoPlaceGids),
       friendItemAutoPlaceItemIds: cloneValue(data.friendItemAutoPlaceItemIds ?? defaults.friendItemAutoPlaceItemIds),
       friendItemAutoPlaceIntervalMinutes: data.friendItemAutoPlaceIntervalMinutes ?? defaults.friendItemAutoPlaceIntervalMinutes,
+      plantingLandOverrides: cloneValue(data.plantingLandOverrides ?? defaults.plantingLandOverrides),
+      twoByTwoRegion: {
+        ...defaults.twoByTwoRegion,
+        ...(cloneValue(data.twoByTwoRegion) || {}),
+      },
     }
   }
 
