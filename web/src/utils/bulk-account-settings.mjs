@@ -18,6 +18,8 @@ const rootKeys = [
   'bagSeedFallbackStrategy',
   'plantingLandOverrides',
   'twoByTwoRegion',
+  'kickoutRelogin',
+  'kickoutDelayMinutes',
   'friendQuietHours',
   'friendStealQuietHours',
   'emailClaimHour',

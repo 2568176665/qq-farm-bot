@@ -584,6 +584,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const bagSeedFallbackStrategy = id && (typeof store.getBagSeedFallbackStrategy === 'function') ? store.getBagSeedFallbackStrategy(id) : 'level';
             const plantingLandOverrides = id && (typeof store.getPlantingLandOverrides === 'function') ? store.getPlantingLandOverrides(id) : {};
             const twoByTwoRegion = id && (typeof store.getTwoByTwoRegion === 'function') ? store.getTwoByTwoRegion(id) : { enabled: false, landIds: [] };
+            const kickoutRelogin = id && (typeof store.getKickoutRelogin === 'function') ? store.getKickoutRelogin(id) : true;
+            const kickoutDelayMinutes = id && (typeof store.getKickoutDelayMinutes === 'function') ? store.getKickoutDelayMinutes(id) : null;
             const autoAcceptFriendMinLevel = id && (typeof store.getAutoAcceptFriendMinLevel === 'function') ? store.getAutoAcceptFriendMinLevel(id) : 0;
             const autoAcceptRequireOwnLevel = id && (typeof store.getAutoAcceptRequireOwnLevel === 'function') ? store.getAutoAcceptRequireOwnLevel(id) : false;
             const autoAcceptHarvestStealEnabled = id && (typeof store.getAutoAcceptHarvestStealEnabled === 'function') ? store.getAutoAcceptHarvestStealEnabled(id) : true;
@@ -596,7 +598,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const friendItemAutoPlaceIntervalMinutes = friendItemAutoPlace.intervalMinutes;
             const ui = store.getUI();
             const offlineReminder = store.getOfflineReminder();
-            res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, friendStealQuietHours, automation, stealDelaySeconds, stealBlacklist, stealMatureDelayMinutes, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedDefaultLandTypes, bagSeedFallbackStrategy, plantingLandOverrides, twoByTwoRegion, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, friendItemAutoPlaceGids, friendItemAutoPlaceItemIds, friendItemAutoPlaceIntervalMinutes, ui, offlineReminder } });
+            res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, friendStealQuietHours, automation, stealDelaySeconds, stealBlacklist, stealMatureDelayMinutes, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedDefaultLandTypes, bagSeedFallbackStrategy, plantingLandOverrides, twoByTwoRegion, kickoutRelogin, kickoutDelayMinutes, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, friendItemAutoPlaceGids, friendItemAutoPlaceItemIds, friendItemAutoPlaceIntervalMinutes, ui, offlineReminder } });
         } catch (e: any) {
             handleApiError(res, e);
         }

@@ -1044,6 +1044,8 @@ const localAutomationSettings = ref({
   friendItemAutoPlaceGids: [] as number[],
   friendItemAutoPlaceItemIds: [] as number[],
   friendItemAutoPlaceIntervalMinutes: 30,
+  kickoutRelogin: true,
+  kickoutDelayMinutes: null as number | string | null,
 })
 
 const fertilizerOptions = [
@@ -1177,6 +1179,8 @@ function syncLocalAutomationSettings() {
     localAutomationSettings.value.friendItemAutoPlaceGids = [...(settings.value.friendItemAutoPlaceGids ?? [])]
     localAutomationSettings.value.friendItemAutoPlaceItemIds = [...(settings.value.friendItemAutoPlaceItemIds ?? [])]
     localAutomationSettings.value.friendItemAutoPlaceIntervalMinutes = settings.value.friendItemAutoPlaceIntervalMinutes ?? 30
+    localAutomationSettings.value.kickoutRelogin = settings.value.kickoutRelogin !== false
+    localAutomationSettings.value.kickoutDelayMinutes = settings.value.kickoutDelayMinutes ?? null
     savedAutomationSnapshot.value = JSON.stringify(localAutomationSettings.value)
   }
 }
@@ -1190,8 +1194,17 @@ async function saveAutomationSettings() {
     const source = localAutomationSettings.value
     const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => (key.startsWith('ranch_') || key.startsWith('rare_shop_')) === inRanch.value))
     const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
-    if (!inRanch.value)
+    if (!inRanch.value) {
       payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
+      const rawDelay = payload.kickoutDelayMinutes
+      if (rawDelay === '' || rawDelay === null || rawDelay === undefined) {
+        payload.kickoutDelayMinutes = null
+      }
+      else {
+        const parsedDelay = Number(rawDelay)
+        payload.kickoutDelayMinutes = Number.isFinite(parsedDelay) ? Math.max(0, Math.min(120, Math.round(parsedDelay))) : null
+      }
+    }
     const res = await settingStore.saveSettings(accountId, payload)
     if (accountId !== currentAccountId.value)
       return

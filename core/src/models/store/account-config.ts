@@ -22,6 +22,8 @@ const {
     normalizeBagSeedFallbackStrategy,
     normalizePlantingLandOverrides,
     normalizeTwoByTwoRegion,
+    normalizeKickoutRelogin,
+    normalizeKickoutDelayMinutes,
     normalizeIntervals,
     normalizeTimeString,
     normalizeAutoAcceptFriendMinLevel,
@@ -134,6 +136,8 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         autoAcceptHarvestStealEnabled: !!cfg.autoAcceptHarvestStealEnabled,
         autoAcceptHarvestStealHarvest: cfg.autoAcceptHarvestStealHarvest,
         autoAcceptHarvestStealSteal: cfg.autoAcceptHarvestStealSteal,
+        kickoutRelogin: normalizeKickoutRelogin(cfg.kickoutRelogin),
+        kickoutDelayMinutes: normalizeKickoutDelayMinutes(cfg.kickoutDelayMinutes),
         ui: { ...globalConfig.ui },
     } as any;
 }
@@ -340,6 +344,14 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
         next.twoByTwoRegion = normalizeTwoByTwoRegion(cfg.twoByTwoRegion);
     }
 
+    if (cfg.kickoutRelogin !== undefined && cfg.kickoutRelogin !== null) {
+        next.kickoutRelogin = normalizeKickoutRelogin(cfg.kickoutRelogin);
+    }
+
+    if (Object.hasOwn(cfg, 'kickoutDelayMinutes') && cfg.kickoutDelayMinutes !== undefined) {
+        next.kickoutDelayMinutes = normalizeKickoutDelayMinutes(cfg.kickoutDelayMinutes);
+    }
+
     if (cfg.autoAcceptFriendMinLevel !== undefined && cfg.autoAcceptFriendMinLevel !== null) {
         next.autoAcceptFriendMinLevel = normalizeAutoAcceptFriendMinLevel(cfg.autoAcceptFriendMinLevel, next.autoAcceptFriendMinLevel);
     }
@@ -418,6 +430,14 @@ function getPlantingLandOverrides(accountId?: unknown) {
 
 function getTwoByTwoRegion(accountId?: unknown) {
     return normalizeTwoByTwoRegion(getAccountConfigSnapshot(accountId).twoByTwoRegion);
+}
+
+function getKickoutRelogin(accountId?: unknown): boolean {
+    return normalizeKickoutRelogin(getAccountConfigSnapshot(accountId).kickoutRelogin);
+}
+
+function getKickoutDelayMinutes(accountId?: unknown): number | null {
+    return normalizeKickoutDelayMinutes(getAccountConfigSnapshot(accountId).kickoutDelayMinutes);
 }
 
 function getIntervals(accountId?: unknown): IntervalConfig {
@@ -651,6 +671,8 @@ module.exports = {
     getBagSeedFallbackStrategy,
     getPlantingLandOverrides,
     getTwoByTwoRegion,
+    getKickoutRelogin,
+    getKickoutDelayMinutes,
     getIntervals,
     getFriendQuietHours,
     getFriendStealQuietHours,

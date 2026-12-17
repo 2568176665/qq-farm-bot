@@ -197,6 +197,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
     autoAcceptHarvestStealEnabled: true,
     autoAcceptHarvestStealHarvest: 8,
     autoAcceptHarvestStealSteal: 1,
+    kickoutRelogin: true,
+    kickoutDelayMinutes: null,
 };
 
 const ALLOWED_AUTOMATION_KEYS: Set<string> = new Set(Object.keys(DEFAULT_ACCOUNT_CONFIG.automation));
@@ -320,6 +322,17 @@ function normalizePlantingLandOverrides(input: unknown): Partial<Record<Fertiliz
         normalized[landType] = { seedId };
     }
     return normalized;
+}
+
+function normalizeKickoutRelogin(input: unknown): boolean {
+    return input !== false;
+}
+
+function normalizeKickoutDelayMinutes(input: unknown): number | null {
+    if (input === undefined || input === null || String(input).trim() === '') return null;
+    const value = Number(input);
+    if (!Number.isFinite(value)) return null;
+    return Math.max(0, Math.min(120, Math.round(value)));
 }
 
 function normalizeTwoByTwoRegion(input: unknown): { enabled: boolean; landIds: number[] } {
@@ -475,6 +488,8 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             : DEFAULT_ACCOUNT_CONFIG.autoAcceptHarvestStealEnabled,
         autoAcceptHarvestStealHarvest: normalizeAutoAcceptHarvestStealHarvest(base.autoAcceptHarvestStealHarvest, DEFAULT_ACCOUNT_CONFIG.autoAcceptHarvestStealHarvest),
         autoAcceptHarvestStealSteal: normalizeAutoAcceptHarvestStealSteal(base.autoAcceptHarvestStealSteal, DEFAULT_ACCOUNT_CONFIG.autoAcceptHarvestStealSteal),
+        kickoutRelogin: normalizeKickoutRelogin(base.kickoutRelogin),
+        kickoutDelayMinutes: normalizeKickoutDelayMinutes(base.kickoutDelayMinutes),
     };
 }
 
@@ -689,6 +704,14 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         cfg.autoAcceptRequireOwnLevel = !!src.autoAcceptRequireOwnLevel;
     }
 
+    if (src.kickoutRelogin !== undefined && src.kickoutRelogin !== null) {
+        cfg.kickoutRelogin = normalizeKickoutRelogin(src.kickoutRelogin);
+    }
+
+    if (src.kickoutDelayMinutes !== undefined) {
+        cfg.kickoutDelayMinutes = normalizeKickoutDelayMinutes(src.kickoutDelayMinutes);
+    }
+
     if (src.autoAcceptHarvestStealEnabled !== undefined && src.autoAcceptHarvestStealEnabled !== null) {
         cfg.autoAcceptHarvestStealEnabled = !!src.autoAcceptHarvestStealEnabled;
     }
@@ -882,6 +905,8 @@ module.exports = {
     normalizeBagSeedFallbackStrategy,
     normalizePlantingLandOverrides,
     normalizeTwoByTwoRegion,
+    normalizeKickoutRelogin,
+    normalizeKickoutDelayMinutes,
     normalizeFertilizerMode,
     normalizeFertilizerLandTypes,
     normalizeTimeString,

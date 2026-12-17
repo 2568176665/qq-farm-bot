@@ -27,7 +27,8 @@ export type AutomationSettingsFormModel = Pick<
   | 'friendItemAutoPlaceGids'
   | 'friendItemAutoPlaceItemIds'
   | 'friendItemAutoPlaceIntervalMinutes'
-> & { emailClaimHour: number | string }
+  | 'kickoutRelogin'
+> & { emailClaimHour: number | string, kickoutDelayMinutes: number | string | null }
 
 const props = withDefaults(defineProps<{
   inRanch?: boolean
@@ -790,6 +791,47 @@ const ranchFeedStages = [
           <p v-else class="mt-3 text-xs text-ink-3">
             到货提醒可单独开启；购买提醒需先打开自动购买。
           </p>
+        </section>
+
+        <section v-if="!inRanch" class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+              <span class="i-carbon-renew text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                被顶号重登策略
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                同一账号在手机等端登录导致机器人被顶下线时的处理方式（按当前账号生效）
+              </p>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.kickoutRelogin" label="被顶号后自动顶回" />
+            </div>
+            <p v-if="!settings.kickoutRelogin" class="text-xs text-ink-3">
+              已设置为手机优先：被顶下线后将把号让给手机端，不再自动抢回登录（网络断线仍按系统掉线重登规则处理）。
+            </p>
+            <div v-else class="space-y-2">
+              <BaseInput
+                :model-value="settings.kickoutDelayMinutes ?? ''"
+                label="顶回延迟（分钟，0=立刻，留空跟随系统秒数）"
+                type="number"
+                min="0"
+                max="120"
+                placeholder="留空跟随系统"
+                @update:model-value="(val: string | number | undefined) => {
+                  settings.kickoutDelayMinutes = val === '' || val === undefined ? null : val
+                }"
+              />
+              <p class="text-xs text-ink-3">
+                需系统设置中的「掉线自动重登」处于开启状态且账号具备免扫码凭证（微信授权或 QQ 重签）。
+              </p>
+            </div>
+          </div>
         </section>
       </div>
     </div>

@@ -450,6 +450,17 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline'): void {
     }
     const account = findAccount(key);
     const accountName = nameOf(account, key);
+    const isKickout = String(reason || '').startsWith('kickout');
+    if (isKickout && typeof store.getKickoutRelogin === 'function' && !store.getKickoutRelogin(key)) {
+        log('系统', `账号 ${accountName} 被顶下线后不自动顶回（该账号已设置为手机优先）`, {
+            accountId: key,
+            accountName,
+            reason,
+        });
+        addAccountLog('kickout_skip_relogin', `账号 ${accountName} 被顶下线后不自动顶回（已设置为手机优先）`, key, accountName, { reason });
+        setAccountRuntimeState(key, 'offline');
+        return;
+    }
     if (!canRecoverAccount(account)) {
         // 没有可用的免扫码凭证：重登必然失败，直接把原因写清楚，交给用户重新扫码。
         log('系统', `账号 ${accountName} 掉线（${reason}），当前账号没有可免扫码恢复的凭证，需重新扫码或填写新 Code`, {
@@ -493,8 +504,21 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline'): void {
         return;
     }
 
-    const delayMs = Math.max(1, Number(config.offlineDelaySeconds) || 60) * 1000;
-    log('系统', `账号 ${accountName} 掉线（${reason}），${Math.round(delayMs / 1000)} 秒后自动换 Code 重登（本次窗口第 ${slot.attempt} 次）`, {
+    const accountDelayMinutes = isKickout && typeof store.getKickoutDelayMinutes === 'function'
+        ? store.getKickoutDelayMinutes(key)
+        : null;
+    const hasAccountDelay = accountDelayMinutes !== null
+        && accountDelayMinutes !== undefined
+        && Number.isFinite(Number(accountDelayMinutes));
+    const delayMs = hasAccountDelay
+        ? Math.max(0, Math.min(120, Math.round(Number(accountDelayMinutes)))) * 60_000
+        : Math.max(1, Number(config.offlineDelaySeconds) || 60) * 1000;
+    const waitDesc = delayMs === 0
+        ? '即将立刻'
+        : delayMs >= 60_000 && delayMs % 60_000 === 0
+            ? `${delayMs / 60_000} 分钟后`
+            : `${Math.round(delayMs / 1000)} 秒后`;
+    log('系统', `账号 ${accountName} 掉线（${reason}），${waitDesc}自动换 Code 重登（本次窗口第 ${slot.attempt} 次）`, {
         accountId: key,
         accountName,
         reason,

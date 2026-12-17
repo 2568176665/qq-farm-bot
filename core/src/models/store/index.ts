@@ -20,6 +20,8 @@ module.exports = {
     getBagSeedFallbackStrategy: accountConfig.getBagSeedFallbackStrategy,
     getPlantingLandOverrides: accountConfig.getPlantingLandOverrides,
     getTwoByTwoRegion: accountConfig.getTwoByTwoRegion,
+    getKickoutRelogin: accountConfig.getKickoutRelogin,
+    getKickoutDelayMinutes: accountConfig.getKickoutDelayMinutes,
     getIntervals: accountConfig.getIntervals,
     getFriendQuietHours: accountConfig.getFriendQuietHours,
     getFriendStealQuietHours: accountConfig.getFriendStealQuietHours,
@@ -77,5 +79,7 @@ module.exports = {
     _test: {
         normalizePlantingLandOverrides: sharedState.normalizePlantingLandOverrides,
         normalizeTwoByTwoRegion: sharedState.normalizeTwoByTwoRegion,
+        normalizeKickoutRelogin: sharedState.normalizeKickoutRelogin,
+        normalizeKickoutDelayMinutes: sharedState.normalizeKickoutDelayMinutes,
     },
 };

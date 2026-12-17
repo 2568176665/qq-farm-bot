@@ -491,6 +491,8 @@ function createDataProvider(options: DataProviderOptions) {
                 'bagSeedFallbackStrategy',
                 'plantingLandOverrides',
                 'twoByTwoRegion',
+                'kickoutRelogin',
+                'kickoutDelayMinutes',
                 'autoAcceptFriendMinLevel',
                 'autoAcceptRequireOwnLevel',
                 'autoAcceptHarvestStealEnabled',
