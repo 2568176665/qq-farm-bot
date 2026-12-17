@@ -21,6 +21,7 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   charity: charityGameplay,
   weather: weatherGameplay,
   chuanshu: chuanshuGameplay,
+  'friend-recall': { key: 'friend-recall', defaultTab: 'friend-recall', tabs: ['friend-recall'] },
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
@@ -40,6 +41,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'qingmei'
   if (activity.detailTarget === 'trip' || activity.detailTarget === 'pass' || activity.detailTarget === 'map' || activity.detailTarget === 'memory')
     return 'chuanshu'
+  if (activity.detailTarget === 'friend-recall')
+    return 'friend-recall'
   if (activity.detailTarget)
     return 'stellar'
 
@@ -56,6 +59,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'charity'
   if (['2026122500', '2026122501'].some(id => activityIds.has(id)))
     return 'chuanshu'
+  if (['2026111800', '2026111801'].some(id => activityIds.has(id)))
+    return 'friend-recall'
 
   const name = activity.name.trim()
   if (name.includes('雨落成诗'))

@@ -1,6 +1,7 @@
+import type { ActivityWindow } from '../config/sell-conditions';
 export {};
 
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'friend-recall';
 
 interface ActivityGameplayContext {
     season?: any;
@@ -12,6 +13,7 @@ interface ActivityGameplayContext {
     charity?: any;
     weather?: any;
     yishuHuanfu?: any;
+    windows?: Array<ActivityWindow & { gameplayKey?: string }>;
 }
 
 interface ActivityGameplayAdapter {
@@ -28,6 +30,16 @@ interface ActivityGameplayBinding {
 }
 
 const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
+    {
+        gameplayKey: 'friend-recall',
+        detailTarget: 'friend-recall',
+        priority: 1,
+        activityIds: context => [
+            '2026111800',
+            '2026111801',
+            ...(context.windows || []).filter(row => row.gameplayKey === 'friend-recall').map(row => row.id),
+        ],
+    },
     {
         gameplayKey: 'yishuhuanfu', detailTarget: 'yishuhuanfu', priority: 90,
         activityIds: context => ['2026111707', '2026111708', '2026111709', context.yishuHuanfu?.groupId, context.yishuHuanfu?.activityId],

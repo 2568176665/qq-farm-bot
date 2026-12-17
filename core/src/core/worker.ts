@@ -575,7 +575,34 @@ function startBusinessLoops(): void {
     startSolarCalendarTimer();
     startDogFoodTimer();
     startTravelTimer(workerScheduler, () => loginReady);
+    startFriendRecallTimer();
     startCloseFriendTimer();
+}
+
+const FRIEND_RECALL_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+async function runFriendRecallTick(): Promise<void> {
+    if (!loginReady) return;
+    try {
+        const claimed = await require('../services/activity-center').runFriendRecallAutomation(() => loginReady);
+        if (Array.isArray(claimed) && claimed.length > 0) {
+            log('活动', `故友重逢自动领取完成: ${claimed.join('、')}`, { module: 'activity', event: '故友重逢', result: 'ok' });
+        }
+    } catch (e: any) {
+        logWarn('活动', `故友重逢自动检查失败: ${e?.message || e}`);
+    }
+}
+
+function startFriendRecallTimer(): void {
+    workerScheduler.clear('friend_recall_initial');
+    workerScheduler.clear('friend_recall_interval');
+    if (!loginReady) return;
+    workerScheduler.setTimeoutTask('friend_recall_initial', 180 * 1000, () => {
+        runExclusiveAutomationTask('friend_recall', runFriendRecallTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('friend_recall_interval', FRIEND_RECALL_CHECK_INTERVAL_MS, () => {
+        runExclusiveAutomationTask('friend_recall', runFriendRecallTick).catch(() => null);
+    });
 }
 
 // 狗粮检查：登录后检查一次，之后每天早上 08:00 再检查一次。
@@ -1152,6 +1179,7 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
     'getTravelDiaries',
     'getTravelPass',
     'getTravelCardHolders',
+    'getFriendRecallActivity',
     'getWeatherFriends',
     'getAutumnActivity',
     'getMugeActivity',
@@ -1696,6 +1724,12 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'forgetYishuHuanfuShareKey':
                     result = await require('../services/activity-center').forgetYishuHuanfuShareKey(args[0]);
+                    break;
+                case 'getFriendRecallActivity':
+                    result = await require('../services/activity-center').getFriendRecallActivity(args[0]);
+                    break;
+                case 'operateFriendRecallActivity':
+                    result = await require('../services/activity-center').operateFriendRecallActivity(args[0], args[1]);
                     break;
                 case 'getPropsShop':
                     result = await require('../services/commerce').getPropsShop();

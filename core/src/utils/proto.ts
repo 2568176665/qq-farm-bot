@@ -65,6 +65,7 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'closefriendpb.proto'),
         getResourcePath('proto', 'cardbookpb.proto'),
         getResourcePath('proto', 'travelpb.proto'),
+        getResourcePath('proto', 'friend-recall.proto'),
     ], { keepCase: true });
 
     // 网关
@@ -375,6 +376,8 @@ async function loadProto(): Promise<void> {
     types.YshfShareRequest = root.lookupType('gamepb.activitypb.YshfShareRequest');
     types.ActivityData = root.lookupType('gamepb.activitypb.ActivityData');
     types.ActivityOperateReply = root.lookupType('gamepb.activitypb.ActivityOperateReply');
+    types.FriendRecallOperateRequest = root.lookupType('gamepb.activitypb.FriendRecallOperateRequest');
+    types.FriendRecallOperateReply = root.lookupType('gamepb.activitypb.FriendRecallOperateReply');
     types.GetWeatherStatusRequest = root.lookupType('gamepb.weatherpb.GetWeatherStatusRequest');
     types.GetWeatherStatusReply = root.lookupType('gamepb.weatherpb.GetWeatherStatusReply');
     types.GetSeasonInfoRequest = root.lookupType('gamepb.seasonpb.GetSeasonInfoRequest');

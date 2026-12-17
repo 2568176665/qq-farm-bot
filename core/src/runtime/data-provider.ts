@@ -311,6 +311,12 @@ function createDataProvider(options: DataProviderOptions) {
         claimBookProgressReward: (accountRef: string, target: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'claimBookProgressReward', target)
         ),
+        getFriendRecallActivity: (accountRef: string, activityId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getFriendRecallActivity', activityId)
+        ),
+        operateFriendRecallActivity: (accountRef: string, action: unknown, activityId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'operateFriendRecallActivity', action, activityId)
+        ),
         claimCharityRedFlowerSeeds: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimCharityRedFlowerSeeds'),
         donateCharityRedFlowerLove: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'donateCharityRedFlowerLove'),
         claimCharityRedFlowerDailyGift: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimCharityRedFlowerDailyGift'),

@@ -24,6 +24,7 @@ const { createQingMeiActivityService } = require('./activity-center/qingmei');
 const { createPetDiaryService } = require('./activity-center/pet-diary');
 const { createYishuHuanfuActivityService } = require('./activity-center/yishuhuanfu');
 const { createTravelService } = require('./activity-center/travel');
+const { createFriendRecallService } = require('./activity-center/friend-recall');
 const {
     createEmptyCharityRedFlowerState,
     loadCharityRedFlowerState,
@@ -385,11 +386,17 @@ async function settleRequest(operation: () => Promise<any>): Promise<SettledEntr
 
 function appendMissingSceneWindows(windows: readonly any[], activities: ReadonlyArray<any>): any[] {
     const out = windows.map(window => ({ ...window }));
-    const knownIds = new Set(out.map(window => String(window?.id || '').trim()).filter(Boolean));
+    const byId = new Map(out.map(window => [String(window?.id || '').trim(), window]));
     for (const group of Array.isArray(activities) ? activities : []) {
         const children = Array.isArray(group?.children) ? group.children : [];
         const members = [group, ...children];
-        if (members.some(item => knownIds.has(int64String(item?.activity?.activity_id)))) continue;
+        for (const item of members) {
+            const id = int64String(item?.activity?.activity_id);
+            if (id && item?.friend_recall && byId.has(id)) {
+                byId.get(id).gameplayKey = 'friend-recall';
+            }
+        }
+        if (members.some(item => byId.has(int64String(item?.activity?.activity_id)))) continue;
         for (const item of members) {
             const header = item?.activity;
             const id = int64String(header?.activity_id);
@@ -398,8 +405,16 @@ function appendMissingSceneWindows(windows: readonly any[], activities: Readonly
             const beginTime = toTimeSec(header?.begin_time);
             const endTime = toTimeSec(header?.end_time);
             if ((!beginTime && !endTime) || (endTime && endTime <= beginTime)) continue;
-            knownIds.add(id);
-            out.push({ id, name, beginTime, endTime, instanceId: id });
+            const entry = {
+                id,
+                name,
+                beginTime,
+                endTime,
+                instanceId: id,
+                ...(item?.friend_recall ? { gameplayKey: 'friend-recall' } : {}),
+            };
+            byId.set(id, entry);
+            out.push(entry);
             if (item === group) break;
         }
     }
@@ -407,7 +422,7 @@ function appendMissingSceneWindows(windows: readonly any[], activities: Readonly
 }
 
 function buildActivityDirectory(windows: any[], season: any, shop: any, solarTerms: any, constellation: any, qixi: any = null, weather: any = null, qingMei: any = null, charity: any = null, yishuHuanfu: any = null) {
-    const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu });
+    const gameplayBindings = buildActivityGameplayBindings({ season, shop, solarTerms, constellation, qixi, weather, qingMei, charity, yishuHuanfu, windows });
     const groups: any[] = [];
     for (const window of windows) {
         const id = String(window?.id || '').trim();
@@ -671,6 +686,27 @@ const travelService = createTravelService({
     ),
 });
 
+const friendRecallService = createFriendRecallService({
+    types,
+    sendMsgAsync,
+    getServerTimeSec,
+    itemDto,
+    businessError,
+    serializeMutation,
+    getAutomationActivities: async () => {
+        await getActivityWindows();
+        return [...getActivityListEntries()];
+    },
+    isAutomationActivityOpen: (_gameplay: string, activityId: string) => {
+        const now = getServerTimeSec();
+        const win = getActivityListEntries().find((group: any) => String(group?.activity?.activity_id) === String(activityId))?.activity;
+        if (!win) return true;
+        const begin = toTimeSec(win.begin_time);
+        const end = toTimeSec(win.end_time);
+        return (!begin || begin <= now) && (!end || now < end);
+    },
+});
+
 function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
     const result = mutationTail.then(operation, operation);
     mutationTail = result.then(() => undefined, () => undefined);
@@ -768,4 +804,8 @@ module.exports = {
     getBookProgress: travelService.getBookProgress,
     /** 四川图鉴进度奖励（CardBookService.ClaimBookProgressReward） */
     claimBookProgressReward: travelService.claimBookProgressReward,
+    // 故友重逢（2026111801）
+    getFriendRecallActivity: friendRecallService.getFriendRecallActivity,
+    operateFriendRecallActivity: friendRecallService.operateFriendRecallActivity,
+    runFriendRecallAutomation: friendRecallService.runFriendRecallAutomation,
 };

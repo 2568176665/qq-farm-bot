@@ -286,7 +286,7 @@ function activityIconSrc(activity: ActivityDirectoryItemDto) {
     return '/activity/yishuhuanfu/entry-icon.png'
   if (activity.gameplayKey === 'muge')
     return '/activity-assets/muge/icon.png'
-  if (activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))
+  if (activity.gameplayKey === 'friend-recall' || activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))
     return '/activity-assets/friend-recall/icon.png'
   if (activity.gameplayKey === 'pet')
     return '/activity-assets/pet-diary/S3Open_dog_1.png'

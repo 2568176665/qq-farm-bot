@@ -91,6 +91,12 @@ const ACTIVITY_ERROR_MESSAGES: Record<string, string> = {
     YSHF_EXCEED_LIMIT: '该档位已达限购数量',
     YSHF_GID_UNKNOWN: '尚未获取到本人 GID，请稍后重试',
     YSHF_OWN_GID_UNKNOWN: '尚未获取到本人 GID，请稍后重试',
+    FR_UNAVAILABLE: '当前账号没有开放的故友重逢活动',
+    FR_UNCONFIRMED: '领取结果暂未确认，请刷新核对',
+    FR_ACTION: '不支持的故友重逢操作',
+    FR_INVALID_ACTION: '请选择有效的故友重逢奖励',
+    FR_ID: '活动信息已变化，请刷新活动后重试',
+    FR_EMPTY: '当前没有可领取的奖励',
 };
 
 function activityErrorResponse(error: any): { code: string; message: string } {
