@@ -3,8 +3,8 @@ name: Build and publish Docker image
 on:
   workflow_dispatch:
   push:
-    branches:
-      - master
+    tags:
+      - 'v[0-9]*'
 
 permissions:
   contents: read
@@ -15,7 +15,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/master'
     permissions:
       contents: read
       packages: write
@@ -27,11 +26,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Read app version
+      - name: Resolve image version
         id: version
         shell: bash
         run: |
-          tag=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME#v}"
+          else
+            tag=$(node -p "require('./package.json').version")
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx

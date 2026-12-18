@@ -212,7 +212,7 @@ TZ=Asia/Shanghai
 
 Compose 分别运行 `session-host` 和 `qq-farm-bot`，通过 `qq-farm-runtime` 卷共享本地套接字。需要更换宿主镜像时，请安排账号重新登录。
 
-推送到 `master` 后，GitHub Actions 会将 `linux/amd64` 镜像发布到 `ghcr.io/2568176665/qq-farm-bot`，标签包括 `latest`、根目录 `package.json` 的版本号和完整提交 SHA；也可以在 Actions 中手动运行该工作流并选择 `master`。版本号标签会被同版本的后续构建覆盖，需要固定镜像版本时请使用提交 SHA 标签。
+推送 `v` 开头的版本号标签（例如 `v0.1.0`）后，GitHub Actions 会将 `linux/amd64` 镜像发布到 `ghcr.io/2568176665/qq-farm-bot`，标签包括 `latest`、去掉前缀 `v` 的版本号（如 `0.1.0`）和完整提交 SHA；也可以在 Actions 中手动运行该工作流，此时镜像版本号取自根目录 `package.json`。同一版本号标签重新运行会覆盖原有镜像，需要固定镜像版本时请使用提交 SHA 标签。
 
 Docker 数据保存在 `qq-farm-data` 和 `qq-farm-logs` 命名卷中。执行 `docker compose down` 不会删除这些卷；不要使用 `docker compose down -v`，除非确认要删除运行数据。
 
@@ -230,7 +230,7 @@ NPM_REGISTRY=https://registry.npmmirror.com/
 
 可从 [Releases](https://github.com/2568176665/qq-farm-bot/releases) 下载对应平台文件，也可以自行构建：
 
-推送到 `master` 后，GitHub Actions 会构建四个平台的二进制文件，并以 `build-<完整提交 SHA>` 为标签创建 GitHub Release。每个提交对应一个独立的 Release；重新运行已发布的提交不会覆盖现有文件。
+推送 `v` 开头的版本号标签（例如 `v0.1.0`）后，GitHub Actions 会构建四个平台的二进制文件，并以该标签为名称创建 GitHub Release。每个标签对应一个独立的 Release；重新运行已发布的标签不会覆盖现有文件。
 
 ```bash
 pnpm install

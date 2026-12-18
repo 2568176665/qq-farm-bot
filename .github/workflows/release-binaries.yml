@@ -2,8 +2,8 @@ name: Build and publish binaries
 
 on:
   push:
-    branches:
-      - master
+    tags:
+      - 'v[0-9]*'
 
 permissions:
   contents: write
@@ -44,7 +44,7 @@ jobs:
             echo "Expected four binary files, found ${#binaries[@]}" >&2
             exit 1
           fi
-          gh release create "build-${GITHUB_SHA}" "${binaries[@]}" \
+          gh release create "${GITHUB_REF_NAME}" "${binaries[@]}" \
             --target "$GITHUB_SHA" \
-            --title "Build ${GITHUB_SHA}" \
+            --title "${GITHUB_REF_NAME}" \
             --generate-notes
