@@ -15,6 +15,7 @@ import api, { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import CloseFriendPanel from '@/components/friends/CloseFriendPanel.vue'
+import FriendListCard from '@/components/friends/FriendListCard.vue'
 import LandCard from '@/components/LandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -806,25 +807,6 @@ function getFriendAvatar(friend: any) {
   return String(friend?.avatarUrl || friend?.avatar_url || '').trim()
 }
 
-function getFriendAvatarKey(friend: any) {
-  const key = String(friend?.gid || friend?.uin || '').trim()
-  return key || String(friend?.name || '').trim()
-}
-
-function canShowFriendAvatar(friend: any) {
-  const key = getFriendAvatarKey(friend)
-  if (!key)
-    return false
-  return !!getFriendAvatar(friend) && !avatarErrorKeys.value.has(key)
-}
-
-function handleFriendAvatarError(friend: any) {
-  const key = getFriendAvatarKey(friend)
-  if (!key)
-    return
-  avatarErrorKeys.value.add(key)
-}
-
 async function handleRemoveFromBlacklist(gid: number) {
   if (!currentAccountId.value)
     return
@@ -1089,7 +1071,7 @@ async function handleBatchAddKnownFriendGids() {
         <CloseFriendPanel />
       </div>
 
-      <div v-else-if="activeTab === 'friends'" class="space-y-4">
+      <div v-else-if="activeTab === 'friends'" class="friends-list space-y-3">
         <form v-if="currentAccountId && isQqAccount" class="mb-4 border farm-card border-warning-border rounded-2xl bg-surface1 p-4 shadow-2" @submit.prevent="handleSaveKnownFriendSettings">
           <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -1169,227 +1151,203 @@ async function handleBatchAddKnownFriendGids() {
         </div>
 
         <template v-else>
-          <div
+          <FriendListCard
             v-for="friend in paginatedFriends"
             :key="friend.gid"
-            class="friend-card"
-            :class="{ 'is-expanded': expandedFriends.has(String(friend.gid)), 'is-blocked': blacklistGidSet.has(Number(friend.gid)) }"
+            :name="friend.name"
+            :gid="friend.gid"
+            :avatar-url="getFriendAvatar(friend)"
+            :expanded="expandedFriends.has(String(friend.gid))"
+            :dimmed="blacklistGidSet.has(Number(friend.gid))"
+            :toggle-aria-label="`${friend.name}，点击查看土地`"
+            @toggle="toggleFriend(friend.gid)"
           >
-            <div
-              class="friend-row"
-              role="button"
-              tabindex="0"
-              :aria-expanded="expandedFriends.has(String(friend.gid))"
-              :aria-label="`${friend.name}，点击查看土地`"
-              @click="toggleFriend(friend.gid)"
-              @keydown.enter.self.prevent="toggleFriend(friend.gid)"
-              @keydown.space.self.prevent="toggleFriend(friend.gid)"
-            >
-              <div class="friend-avatar">
-                <img
-                  v-if="canShowFriendAvatar(friend)"
-                  :src="getFriendAvatar(friend)"
-                  alt=""
-                  loading="lazy"
-                  @error="handleFriendAvatarError(friend)"
-                >
-                <span v-else class="i-carbon-user" />
-              </div>
+            <template v-if="blacklistGidSet.has(Number(friend.gid))" #name-extra>
+              <span class="f-tag f-tag--blocked">已屏蔽</span>
+            </template>
 
-              <div class="friend-main">
-                <div class="friend-name-row">
-                  <strong class="friend-name" :title="friend.name">{{ friend.name }}</strong>
-                  <span class="friend-gid">{{ friend.gid }}</span>
-                  <span v-if="blacklistGidSet.has(Number(friend.gid))" class="f-tag f-tag--blocked">已屏蔽</span>
-                </div>
-                <div class="friend-tags">
-                  <span v-if="getFriendLevel(friend) > 0" class="f-tag f-tag--level">Lv.{{ getFriendLevel(friend) }}</span>
-                  <span class="f-tag" :class="`f-tag--pet-${friendPetBadge(friend).state}`" :title="friendPetBadge(friend).title">
-                    <img v-if="friendPetBadge(friend).image" :src="friendPetBadge(friend).image" alt="" loading="lazy">
-                    <span v-else class="i-carbon-dog-walker" />
-                    {{ friendPetBadge(friend).state === 'unknown' ? '宠物未知' : friendPetBadge(friend).text }}
-                  </span>
-                  <span v-if="getFriendGold(friend) > 0" class="f-tag f-tag--gold" :title="`金币 ${getFriendGold(friend).toLocaleString('zh-CN')}`">
-                    <span class="i-fas-coins" />{{ formatFriendGold(friend.gold) }}
-                  </span>
-                  <span
-                    v-for="tag in friendActionTags(friend)"
-                    :key="tag.kind"
-                    class="f-tag"
-                    :class="`f-tag--${tag.kind}`"
-                  >
-                    <span :class="tag.icon" />{{ tag.label }} {{ tag.count }}
-                  </span>
-                </div>
-              </div>
+            <template #tags>
+              <span v-if="getFriendLevel(friend) > 0" class="f-tag f-tag--level">Lv.{{ getFriendLevel(friend) }}</span>
+              <span class="f-tag" :class="`f-tag--pet-${friendPetBadge(friend).state}`" :title="friendPetBadge(friend).title">
+                <img v-if="friendPetBadge(friend).image" :src="friendPetBadge(friend).image" alt="" loading="lazy">
+                <span v-else class="i-carbon-dog-walker" />
+                {{ friendPetBadge(friend).state === 'unknown' ? '宠物未知' : friendPetBadge(friend).text }}
+              </span>
+              <span v-if="getFriendGold(friend) > 0" class="f-tag f-tag--gold" :title="`金币 ${getFriendGold(friend).toLocaleString('zh-CN')}`">
+                <span class="i-fas-coins" />{{ formatFriendGold(friend.gold) }}
+              </span>
+              <span
+                v-for="tag in friendActionTags(friend)"
+                :key="tag.kind"
+                class="f-tag"
+                :class="`f-tag--${tag.kind}`"
+              >
+                <span :class="tag.icon" />{{ tag.label }} {{ tag.count }}
+              </span>
+            </template>
 
-              <div class="friend-actions" @click.stop @keydown.stop>
-                <NButton size="small" :type="friendCanSteal(friend) ? 'primary' : 'default'" secondary @click="handleOp(friend.gid, 'steal', $event)">
-                  <template #icon>
-                    <span class="i-carbon-shopping-bag" />
-                  </template>
-                  偷取
-                </NButton>
-                <NButton size="small" :type="friendNeedsCare(friend) ? 'primary' : 'default'" secondary @click="handleOp(friend.gid, 'farming', $event)">
-                  <template #icon>
-                    <span class="i-carbon-sprout" />
-                  </template>
-                  务农
-                </NButton>
-                <NButton size="small" secondary @click="handleOp(friend.gid, 'bad', $event)">
-                  <template #icon>
-                    <span class="i-carbon-debug" />
-                  </template>
-                  捣乱
-                </NButton>
-                <NDropdown trigger="click" placement="bottom-end" :options="friendMoreOptions(friend)" @select="(key: string) => handleFriendMore(key, friend)">
-                  <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
-                    <template #icon>
-                      <span class="i-carbon-overflow-menu-horizontal" />
-                    </template>
-                  </NButton>
-                </NDropdown>
-              </div>
-
-              <span class="friend-chevron i-carbon-chevron-down" aria-hidden="true" />
-            </div>
-
-            <div v-if="expandedFriends.has(String(friend.gid))" class="friend-lands">
-              <div class="mb-3 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 text-sm text-ink-2 font-semibold">
+            <template #actions>
+              <NButton size="small" :type="friendCanSteal(friend) ? 'primary' : 'default'" secondary @click="handleOp(friend.gid, 'steal', $event)">
+                <template #icon>
+                  <span class="i-carbon-shopping-bag" />
+                </template>
+                偷取
+              </NButton>
+              <NButton size="small" :type="friendNeedsCare(friend) ? 'primary' : 'default'" secondary @click="handleOp(friend.gid, 'farming', $event)">
+                <template #icon>
                   <span class="i-carbon-sprout" />
-                  土地详情
-                </div>
-                <NButton
-                  size="small"
-                  secondary
-                  :loading="!!friendLandsLoading[friend.gid]"
-                  :disabled="!currentAccountId"
-                  @click="refreshFriendLands(friend.gid)"
-                >
+                </template>
+                务农
+              </NButton>
+              <NButton size="small" secondary @click="handleOp(friend.gid, 'bad', $event)">
+                <template #icon>
+                  <span class="i-carbon-debug" />
+                </template>
+                捣乱
+              </NButton>
+              <NDropdown trigger="click" placement="bottom-end" :options="friendMoreOptions(friend)" @select="(key: string) => handleFriendMore(key, friend)">
+                <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
                   <template #icon>
-                    <span class="i-carbon-renew" />
+                    <span class="i-carbon-overflow-menu-horizontal" />
                   </template>
-                  刷新土地
                 </NButton>
-              </div>
-              <div v-if="friendLandsLoading[friend.gid]" class="flex justify-center py-6">
-                <div class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
-              </div>
-              <EmptyState v-else-if="friendLandsError[friend.gid]" bare tone="error" title="土地读取失败" :description="friendLandsError[friend.gid]" icon="i-carbon-warning-alt">
-                <NButton size="small" secondary @click="refreshFriendLands(friend.gid)">
-                  重新读取
-                </NButton>
-              </EmptyState>
-              <EmptyState v-else-if="!friendLandsLoaded[friend.gid]" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
-                <NButton size="small" secondary @click="refreshFriendLands(friend.gid)">
-                  读取土地
-                </NButton>
-              </EmptyState>
-              <template v-else>
-                <div
-                  v-if="friendCareer[friend.gid]"
-                  class="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-sm"
-                >
-                  <CareerHarvestSteal :career="friendCareer[friend.gid]" />
-                </div>
-                <div class="mb-3 border border-warning-border rounded-xl bg-warning-soft p-3">
-                  <div v-if="interactionItemsLoading" class="flex items-center justify-center gap-2 py-2 text-sm text-warning">
-                    <span class="i-svg-spinners-90-ring-with-bg" />
-                    正在读取特殊互动道具
-                  </div>
-                  <div v-else-if="interactionItemsError" class="flex flex-wrap items-center justify-between gap-2 text-sm text-danger">
-                    <span>{{ interactionItemsError }}</span>
-                    <NButton size="small" secondary type="error" @click="currentAccountId && friendStore.fetchInteractionItems(currentAccountId)">
-                      重新读取
-                    </NButton>
-                  </div>
-                  <template v-else-if="interactionItems.length > 0">
-                    <div class="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-                      <div class="min-w-0 flex-1">
-                        <div class="mb-2 flex items-center gap-2 text-sm text-warning font-bold">
-                          <span class="i-carbon-game-console" />
-                          特殊互动道具
-                          <span class="text-xs text-warning font-normal">普通种草、放虫仍由“捣乱”自动化处理</span>
-                        </div>
-                        <div class="flex flex-wrap gap-2">
-                          <button
-                            v-for="item in interactionItems"
-                            :key="item.itemId"
-                            type="button"
-                            class="flex items-center gap-2 border rounded-lg bg-surface1 px-2.5 py-2 text-left transition"
-                            :class="selectedInteractionItemId === item.itemId ? 'border-warning ring-2 ring-warning ' : 'border-warning-border hover:border-warning '"
-                            :aria-pressed="selectedInteractionItemId === item.itemId"
-                            @click="toggleInteractionItem(item.itemId)"
-                          >
-                            <img :src="item.image" alt="" class="h-8 w-8 object-contain">
-                            <span>
-                              <span class="block text-sm text-ink font-semibold">{{ item.name }}</span>
-                              <span class="block text-xs text-warning">库存 {{ item.count }}</span>
-                            </span>
-                          </button>
-                        </div>
-                        <div v-if="selectedInteractionItem" class="mt-2 text-xs text-warning">
-                          {{ selectedInteractionItem.description || '选择土地后按编号依次使用。' }}
-                          <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="mt-1 text-danger font-medium">
-                            其中 {{ selectedInteractionItem.saleConditionSatisfiedCount }} 个已满足游戏配置中的出售条件，可能已过活动或有效期，使用时可能失败。
-                          </div>
-                          <div class="mt-1 text-ink-2">
-                            仅可选择生长期作物。
-                          </div>
-                        </div>
-                      </div>
-                      <div class="flex shrink-0 flex-wrap gap-2 xl:max-w-72 xl:justify-end">
-                        <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="!selectedInteractionItem || interactionUsePending" @click="selectAllInteractionLands(friend.gid)">
-                          全选可用
-                        </NButton>
-                        <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="selectedInteractionIds(friend.gid).length === 0 || interactionUsePending" @click="setSelectedInteractionIds(friend.gid, [])">
-                          清空
-                        </NButton>
-                        <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || selectedInteractionIds(friend.gid).length === 0" @click="requestUseInteractionItem(friend)">
-                          按顺序使用 {{ selectedInteractionIds(friend.gid).length || '' }} 个
-                        </NButton>
-                        <NButton v-else type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || selectedInteractionItem.count < 1" @click="requestUseFarmInteractionItem(friend)">
-                          在此农场使用
-                        </NButton>
-                      </div>
-                    </div>
-                    <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-danger">
-                      <div class="mb-1 font-semibold">
-                        未成功的地块
-                      </div>
-                      <div v-for="result in interactionFailures(friend.gid)" :key="`${result.landId}:${result.message}`">
-                        第 {{ result.landId }} 块：{{ result.message }}
-                      </div>
-                    </div>
-                  </template>
-                  <div v-else class="flex items-center gap-2 text-xs text-ink-3">
-                    <span class="i-carbon-information" />
-                    背包中暂无可用于好友土地的特殊互动道具。
-                  </div>
-                </div>
+              </NDropdown>
+            </template>
 
-                <div v-if="selectedInteractionItem?.targetKind === 'farm'" class="py-4 text-center text-ink-3">
-                  当前道具作用于好友农场整体，无需选择地块
-                </div>
-                <div v-else-if="!friendLands[friend.gid] || friendLands[friend.gid]?.length === 0" class="py-4 text-center text-ink-3">
-                  该好友当前没有可展示的土地
-                </div>
-                <div v-else class="grid grid-cols-2 gap-2 lg:grid-cols-8 md:grid-cols-5 sm:grid-cols-4">
-                  <LandCard
-                    v-for="land in friendLands[friend.gid]"
-                    :key="land.id"
-                    :land="land"
-                    :selectable="!!selectedInteractionItem"
-                    :selected="isInteractionLandSelected(friend.gid, land)"
-                    :selection-disabled="isInteractionLandDisabled(friend.gid, land)"
-                    :selection-label="interactionLandSelectionLabel(friend.gid, land)"
-                    @select="toggleInteractionLand(friend.gid, land)"
-                  />
-                </div>
-              </template>
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-sm text-ink-2 font-semibold">
+                <span class="i-carbon-sprout" />
+                土地详情
+              </div>
+              <NButton
+                size="small"
+                secondary
+                :loading="!!friendLandsLoading[friend.gid]"
+                :disabled="!currentAccountId"
+                @click="refreshFriendLands(friend.gid)"
+              >
+                <template #icon>
+                  <span class="i-carbon-renew" />
+                </template>
+                刷新土地
+              </NButton>
             </div>
-          </div>
+            <div v-if="friendLandsLoading[friend.gid]" class="flex justify-center py-6">
+              <div class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
+            </div>
+            <EmptyState v-else-if="friendLandsError[friend.gid]" bare tone="error" title="土地读取失败" :description="friendLandsError[friend.gid]" icon="i-carbon-warning-alt">
+              <NButton size="small" secondary @click="refreshFriendLands(friend.gid)">
+                重新读取
+              </NButton>
+            </EmptyState>
+            <EmptyState v-else-if="!friendLandsLoaded[friend.gid]" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
+              <NButton size="small" secondary @click="refreshFriendLands(friend.gid)">
+                读取土地
+              </NButton>
+            </EmptyState>
+            <template v-else>
+              <div
+                v-if="friendCareer[friend.gid]"
+                class="mb-3 flex flex-wrap gap-x-5 gap-y-2 text-sm"
+              >
+                <CareerHarvestSteal :career="friendCareer[friend.gid]" />
+              </div>
+              <div class="mb-3 border border-warning-border rounded-xl bg-warning-soft p-3">
+                <div v-if="interactionItemsLoading" class="flex items-center justify-center gap-2 py-2 text-sm text-warning">
+                  <span class="i-svg-spinners-90-ring-with-bg" />
+                  正在读取特殊互动道具
+                </div>
+                <div v-else-if="interactionItemsError" class="flex flex-wrap items-center justify-between gap-2 text-sm text-danger">
+                  <span>{{ interactionItemsError }}</span>
+                  <NButton size="small" secondary type="error" @click="currentAccountId && friendStore.fetchInteractionItems(currentAccountId)">
+                    重新读取
+                  </NButton>
+                </div>
+                <template v-else-if="interactionItems.length > 0">
+                  <div class="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+                    <div class="min-w-0 flex-1">
+                      <div class="mb-2 flex items-center gap-2 text-sm text-warning font-bold">
+                        <span class="i-carbon-game-console" />
+                        特殊互动道具
+                        <span class="text-xs text-warning font-normal">普通种草、放虫仍由“捣乱”自动化处理</span>
+                      </div>
+                      <div class="flex flex-wrap gap-2">
+                        <button
+                          v-for="item in interactionItems"
+                          :key="item.itemId"
+                          type="button"
+                          class="flex items-center gap-2 border rounded-lg bg-surface1 px-2.5 py-2 text-left transition"
+                          :class="selectedInteractionItemId === item.itemId ? 'border-warning ring-2 ring-warning ' : 'border-warning-border hover:border-warning '"
+                          :aria-pressed="selectedInteractionItemId === item.itemId"
+                          @click="toggleInteractionItem(item.itemId)"
+                        >
+                          <img :src="item.image" alt="" class="h-8 w-8 object-contain">
+                          <span>
+                            <span class="block text-sm text-ink font-semibold">{{ item.name }}</span>
+                            <span class="block text-xs text-warning">库存 {{ item.count }}</span>
+                          </span>
+                        </button>
+                      </div>
+                      <div v-if="selectedInteractionItem" class="mt-2 text-xs text-warning">
+                        {{ selectedInteractionItem.description || '选择土地后按编号依次使用。' }}
+                        <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="mt-1 text-danger font-medium">
+                          其中 {{ selectedInteractionItem.saleConditionSatisfiedCount }} 个已满足游戏配置中的出售条件，可能已过活动或有效期，使用时可能失败。
+                        </div>
+                        <div class="mt-1 text-ink-2">
+                          仅可选择生长期作物。
+                        </div>
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 flex-wrap gap-2 xl:max-w-72 xl:justify-end">
+                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="!selectedInteractionItem || interactionUsePending" @click="selectAllInteractionLands(friend.gid)">
+                        全选可用
+                      </NButton>
+                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="selectedInteractionIds(friend.gid).length === 0 || interactionUsePending" @click="setSelectedInteractionIds(friend.gid, [])">
+                        清空
+                      </NButton>
+                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || selectedInteractionIds(friend.gid).length === 0" @click="requestUseInteractionItem(friend)">
+                        按顺序使用 {{ selectedInteractionIds(friend.gid).length || '' }} 个
+                      </NButton>
+                      <NButton v-else type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || selectedInteractionItem.count < 1" @click="requestUseFarmInteractionItem(friend)">
+                        在此农场使用
+                      </NButton>
+                    </div>
+                  </div>
+                  <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-danger">
+                    <div class="mb-1 font-semibold">
+                      未成功的地块
+                    </div>
+                    <div v-for="result in interactionFailures(friend.gid)" :key="`${result.landId}:${result.message}`">
+                      第 {{ result.landId }} 块：{{ result.message }}
+                    </div>
+                  </div>
+                </template>
+                <div v-else class="flex items-center gap-2 text-xs text-ink-3">
+                  <span class="i-carbon-information" />
+                  背包中暂无可用于好友土地的特殊互动道具。
+                </div>
+              </div>
+
+              <div v-if="selectedInteractionItem?.targetKind === 'farm'" class="py-4 text-center text-ink-3">
+                当前道具作用于好友农场整体，无需选择地块
+              </div>
+              <div v-else-if="!friendLands[friend.gid] || friendLands[friend.gid]?.length === 0" class="py-4 text-center text-ink-3">
+                该好友当前没有可展示的土地
+              </div>
+              <div v-else class="grid grid-cols-2 gap-2 lg:grid-cols-8 md:grid-cols-5 sm:grid-cols-4">
+                <LandCard
+                  v-for="land in friendLands[friend.gid]"
+                  :key="land.id"
+                  :land="land"
+                  :selectable="!!selectedInteractionItem"
+                  :selected="isInteractionLandSelected(friend.gid, land)"
+                  :selection-disabled="isInteractionLandDisabled(friend.gid, land)"
+                  :selection-label="interactionLandSelectionLabel(friend.gid, land)"
+                  @select="toggleInteractionLand(friend.gid, land)"
+                />
+              </div>
+            </template>
+          </FriendListCard>
 
           <!-- 分页控件 -->
           <div v-if="filteredFriends.length > pageSize" class="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -1413,37 +1371,26 @@ async function handleBatchAddKnownFriendGids() {
           暂无黑名单好友
         </div>
 
-        <div v-else class="space-y-2">
-          <div
+        <div v-else class="space-y-3">
+          <FriendListCard
             v-for="item in blacklist"
             :key="item.gid"
-            class="flex items-center justify-between cartoon-card rounded-2xl bg-surface1 p-4 shadow-2"
+            :name="item.name || `GID:${item.gid}`"
+            :gid="item.gid"
+            :avatar-url="item.avatarUrl"
+            :expandable="false"
           >
-            <div class="flex items-center gap-3">
-              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-line-strong">
-                <img
-                  v-if="item.avatarUrl"
-                  :src="item.avatarUrl"
-                  class="h-full w-full object-cover"
-                  loading="lazy"
-                  @error="($event.target as HTMLImageElement).style.display = 'none'"
-                >
-                <span v-else class="i-carbon-user text-ink-3" />
-              </div>
-              <div>
-                <span class="font-medium">{{ item.name || `GID:${item.gid}` }}</span>
-                <span class="ml-2 text-sm text-ink-3">({{ item.gid }})</span>
-              </div>
-            </div>
-            <NButton
-              type="error"
-              secondary
-              size="small"
-              @click="handleRemoveFromBlacklist(item.gid)"
-            >
-              移出黑名单
-            </NButton>
-          </div>
+            <template #actions>
+              <NButton
+                type="error"
+                secondary
+                size="small"
+                @click="handleRemoveFromBlacklist(item.gid)"
+              >
+                移出黑名单
+              </NButton>
+            </template>
+          </FriendListCard>
         </div>
       </div>
 
@@ -1459,36 +1406,25 @@ async function handleBatchAddKnownFriendGids() {
           暂无「不偷」的好友
         </div>
 
-        <div v-else class="space-y-2">
-          <div
+        <div v-else class="space-y-3">
+          <FriendListCard
             v-for="item in stealBlacklist"
             :key="item.gid"
-            class="flex items-center justify-between cartoon-card rounded-2xl bg-surface1 p-4 shadow-2"
+            :name="item.name || `GID:${item.gid}`"
+            :gid="item.gid"
+            :avatar-url="item.avatarUrl"
+            :expandable="false"
           >
-            <div class="flex items-center gap-3">
-              <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 ring-1 ring-line-strong">
-                <img
-                  v-if="item.avatarUrl"
-                  :src="item.avatarUrl"
-                  class="h-full w-full object-cover"
-                  loading="lazy"
-                  @error="($event.target as HTMLImageElement).style.display = 'none'"
-                >
-                <span v-else class="i-carbon-user text-ink-3" />
-              </div>
-              <div>
-                <span class="font-medium">{{ item.name || `GID:${item.gid}` }}</span>
-                <span class="ml-2 text-sm text-ink-3">({{ item.gid }})</span>
-              </div>
-            </div>
-            <NButton
-              secondary
-              size="small"
-              @click="handleRemoveFromStealBlacklist(item.gid)"
-            >
-              恢复偷取
-            </NButton>
-          </div>
+            <template #actions>
+              <NButton
+                secondary
+                size="small"
+                @click="handleRemoveFromStealBlacklist(item.gid)"
+              >
+                恢复偷取
+              </NButton>
+            </template>
+          </FriendListCard>
         </div>
       </div>
 
@@ -1675,233 +1611,11 @@ async function handleBatchAddKnownFriendGids() {
   width: 16rem;
 }
 
-/* 好友条目 */
-.friend-card {
-  overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-sm);
-  transition: border-color 0.15s ease;
-}
-
-.friend-card.is-expanded {
-  border-color: color-mix(in srgb, var(--ui-primary) 32%, var(--ui-border));
-}
-
-.friend-row {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto 20px;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 16px;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.friend-row:hover {
-  background: color-mix(in srgb, var(--ui-surface-soft) 60%, transparent);
-}
-
-.friend-row:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ui-primary) 55%, transparent);
-  outline-offset: -2px;
-}
-
-.friend-card.is-blocked .friend-avatar,
-.friend-card.is-blocked .friend-main {
-  opacity: 0.5;
-}
-
-.friend-avatar {
-  width: 44px;
-  height: 44px;
-  display: grid;
-  overflow: hidden;
-  place-items: center;
-  border-radius: 14px;
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
-  font-size: 20px;
-}
-
-.friend-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.friend-main {
-  min-width: 0;
-}
-
-.friend-name-row {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.friend-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-ink);
-  font-size: 15px;
-  font-weight: var(--fw-650);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.friend-gid {
-  flex: none;
-  color: var(--ui-subtle);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.friend-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-/* 标签统一规格：中性信息用灰底，可操作状态用各自的颜色。 */
-.f-tag {
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px;
-  border-radius: 7px;
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.f-tag img {
-  width: 14px;
-  height: 14px;
-  object-fit: contain;
-}
-
-.f-tag > span {
-  font-size: 12px;
-}
-
-.f-tag--level {
-  color: var(--ui-ink);
-  font-weight: var(--fw-600);
-}
-
-.f-tag--pet-unknown {
-  color: var(--ui-subtle);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--ui-border);
-}
-
-.f-tag--pet-protect {
-  color: var(--ui-violet);
-  background: var(--ui-violet-soft);
-}
-
-.f-tag--gold {
-  color: var(--ui-warning);
-  background: var(--ui-warning-soft);
-}
-
-.f-tag--blocked {
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-}
-
-.f-tag--steal {
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-weight: var(--fw-600);
-}
-
-.f-tag--water {
-  color: var(--ui-blue);
-  background: var(--ui-blue-soft);
-  font-weight: var(--fw-600);
-}
-
-.f-tag--weed {
-  color: #8a6b1f;
-  background: var(--ui-warning-soft);
-  font-weight: var(--fw-600);
-}
-
-.f-tag--bug {
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
-  font-weight: var(--fw-600);
-}
-
-.dark .f-tag--weed {
-  color: #e2c36d;
-}
-
-.friend-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.friend-chevron {
-  justify-self: end;
-  color: var(--ui-subtle);
-  font-size: 16px;
-  transition: transform 0.2s ease;
-}
-
-.friend-card.is-expanded .friend-chevron {
-  transform: rotate(180deg);
-}
-
-.friend-lands {
-  padding: 16px;
-  border-top: 1px solid var(--ui-border);
-  background: color-mix(in srgb, var(--ui-surface-soft) 55%, transparent);
-}
-
 @media (max-width: 767px) {
-  .friend-row {
-    grid-template-columns: 40px minmax(0, 1fr) 20px;
-    gap: 10px 12px;
-    padding: 12px;
-  }
-
-  .friend-avatar {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-  }
-
-  .friend-chevron {
-    grid-row: 1;
-    grid-column: 3;
-  }
-
-  /* 手机端操作单独一行，三个常用操作等宽，更多菜单收在末尾。 */
-  .friend-actions {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-
-  .friend-actions > .n-button:not(.n-button--circle) {
+  /* 手机端三个常用操作等宽，更多菜单收在末尾。 */
+  .friends-list :deep(.friend-card__actions > .n-button:not(.n-button--circle)) {
     flex: 1 1 0;
     min-width: 0;
-  }
-
-  .friend-lands {
-    padding: 12px;
   }
 
   .friends-toolbar {

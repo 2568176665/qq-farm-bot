@@ -4,10 +4,12 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
+import FriendListCard from '@/components/friends/FriendListCard.vue'
 import { formatCount, RANCH_IMAGE, useRanchActions } from '@/components/ranch/ranch-shared'
 import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import BaseInput from '@/components/ui/BaseInput.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
@@ -27,7 +29,6 @@ const errorsByGid = ref<Record<string, string>>({})
 const loadingGid = ref('')
 const grassDialogGid = ref('')
 const query = ref('')
-const failedAvatars = ref<Record<string, boolean>>({})
 const showBlacklist = ref(false)
 const blacklistGids = ref<number[]>([])
 const blacklistLoading = ref(false)
@@ -147,11 +148,13 @@ const visibleEntries = computed(() => visible.value.map((friend) => {
   const canHelpProduce = detail
     ? detail.ranches.some((pen: any) => pen.animals.some((animal: any) => animal.canProduce))
     : friend.canMidwife
+  const hasActionTags = !blacklisted && (canHelpProduce || friend.canSteal || friend.canHelp)
   return {
     friend,
     gid,
     canHelpProduce,
-    statusId: blacklisted || canHelpProduce || friend.canSteal || friend.canHelp ? `ranch-friend-status-${gid}` : undefined,
+    hasActionTags,
+    statusId: hasActionTags ? `ranch-friend-status-${gid}` : undefined,
     expanded: !blacklisted && expandedGid.value === gid,
     blacklisted,
     detail,
@@ -345,19 +348,27 @@ async function reloadList() {
 <template>
   <div class="friends">
     <div class="page-toolbar !mb-0">
-      <span class="friends__count">{{ showBlacklist ? `黑名单 ${blacklistGids.length} 位` : `共 ${friends.length} 位好友` }}</span>
-      <div class="page-toolbar__actions">
-        <label v-if="!showBlacklist" class="friends__search">
-          <span class="i-carbon-search" aria-hidden="true" />
-          <input v-model="query" type="search" placeholder="搜索好友" aria-label="搜索好友">
-        </label>
-        <NButton secondary size="small" :disabled="!currentAccountId" :title="showBlacklist ? '返回好友列表' : '牧场黑名单'" :aria-label="showBlacklist ? '返回好友列表' : '牧场黑名单'" @click="toggleBlacklistView">
+      <span class="friends__count">
+        <template v-if="showBlacklist">黑名单 {{ blacklistGids.length }} 位</template>
+        <template v-else-if="query.trim()">共 {{ visible.length }}/{{ friends.length }} 位好友</template>
+        <template v-else>共 {{ friends.length }} 位好友</template>
+      </span>
+      <div class="page-toolbar__actions friends__toolbar">
+        <BaseInput
+          v-if="!showBlacklist"
+          v-model="query"
+          placeholder="搜索好友名称或 GID"
+          clearable
+          class="friends__search"
+          :input-props="{ 'aria-label': '搜索好友' }"
+        />
+        <NButton secondary :disabled="!currentAccountId" :title="showBlacklist ? '返回好友列表' : '牧场黑名单'" :aria-label="showBlacklist ? '返回好友列表' : '牧场黑名单'" @click="toggleBlacklistView">
           <template #icon>
             <span class="i-carbon-subtract-alt" />
           </template>
           {{ showBlacklist ? '返回好友' : '牧场黑名单' }}
         </NButton>
-        <NButton secondary circle :title="showBlacklist ? '刷新黑名单' : '刷新好友'" :aria-label="showBlacklist ? '刷新黑名单' : '刷新好友'" :loading="showBlacklist ? blacklistLoading : loading && !loadingGid" :disabled="showBlacklist ? blacklistBusy : disabled && !loading" @click="showBlacklist ? loadBlacklist() : reloadList()">
+        <NButton secondary :title="showBlacklist ? '刷新黑名单' : '刷新好友'" :aria-label="showBlacklist ? '刷新黑名单' : '刷新好友'" :loading="showBlacklist ? blacklistLoading : loading && !loadingGid" :disabled="showBlacklist ? blacklistBusy : disabled && !loading" @click="showBlacklist ? loadBlacklist() : reloadList()">
           <template #icon>
             <span class="i-carbon-renew" />
           </template>
@@ -379,19 +390,20 @@ async function reloadList() {
       </EmptyState>
       <EmptyState v-else-if="!blacklistItems.length" title="黑名单为空" icon="i-carbon-subtract-alt" />
       <div v-else class="blacklist__list">
-        <div v-for="item in blacklistItems" :key="item.gid" class="blacklist__item">
-          <div class="friend-avatar">
-            <img v-if="item.avatarUrl" :src="item.avatarUrl" alt="" loading="lazy">
-            <span v-else class="i-carbon-user" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <strong class="block truncate text-sm">{{ item.name }}</strong>
-            <span class="text-xs text-ink-3">GID {{ item.gid }}</span>
-          </div>
-          <NButton size="small" secondary :disabled="blacklistBusy" @click="toggleBlacklist(item.gid)">
-            移出黑名单
-          </NButton>
-        </div>
+        <FriendListCard
+          v-for="item in blacklistItems"
+          :key="item.gid"
+          :name="item.name"
+          :gid="item.gid"
+          :avatar-url="item.avatarUrl"
+          :expandable="false"
+        >
+          <template #actions>
+            <NButton type="error" size="small" secondary :disabled="blacklistBusy" @click="toggleBlacklist(item.gid)">
+              移出黑名单
+            </NButton>
+          </template>
+        </FriendListCard>
       </div>
     </div>
 
@@ -403,49 +415,51 @@ async function reloadList() {
       <EmptyState v-else-if="listLoaded && !visibleEntries.length" title="没有匹配的好友" description="换个昵称或 GID 试试" icon="i-carbon-search" />
 
       <div v-else class="friends__list">
-        <div v-for="entry in visibleEntries" :key="entry.gid" class="friend-card" :class="{ 'is-expanded': entry.expanded, 'is-blacklisted': entry.blacklisted }">
-          <div class="friend-row">
-            <button type="button" class="friend-open" :aria-expanded="entry.expanded" :aria-describedby="entry.statusId" :aria-label="`${entry.friend.name}，查看牧场`" :disabled="disabled || entry.blacklisted" @click="toggle(entry.friend, $event)">
-              <span class="friend-avatar">
-                <img v-if="entry.friend.avatarUrl && !failedAvatars[entry.gid]" :src="entry.friend.avatarUrl" alt="" loading="lazy" @error="failedAvatars[entry.gid] = true">
-                <span v-else class="i-carbon-user" />
-              </span>
-              <span class="friend-main">
-                <span class="friend-name-row">
-                  <strong class="friend-name" :title="entry.friend.name">{{ entry.friend.name }}</strong>
-                  <span class="friend-gid">{{ entry.gid }}</span>
-                </span>
-                <span v-if="entry.statusId" :id="entry.statusId" class="friend-tags">
-                  <span v-if="entry.blacklisted" class="f-tag f-tag--blocked">已拉黑</span>
-                  <template v-else>
-                    <span v-if="entry.canHelpProduce" class="f-tag">
-                      <span class="i-carbon-circle-dash" aria-hidden="true" />可帮生产
-                    </span>
-                    <span v-if="entry.friend.canSteal" class="f-tag f-tag--steal">
-                      <span class="i-carbon-shopping-bag" aria-hidden="true" />可偷
-                    </span>
-                    <span v-if="entry.friend.canHelp" class="f-tag">
-                      <span class="i-carbon-clean text-warning" aria-hidden="true" />可清理
-                    </span>
-                  </template>
-                </span>
-              </span>
-              <span class="friend-chevron i-carbon-chevron-down" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="friend-blacklist-btn"
-              :class="{ 'is-out': entry.blacklisted }"
+        <FriendListCard
+          v-for="entry in visibleEntries"
+          :key="entry.gid"
+          :name="entry.friend.name"
+          :gid="entry.gid"
+          :avatar-url="entry.friend.avatarUrl"
+          :expanded="entry.expanded"
+          :dimmed="entry.blacklisted"
+          :disabled="disabled || entry.blacklisted"
+          :described-by="entry.statusId"
+          :tags-id="entry.statusId"
+          :toggle-aria-label="`${entry.friend.name}${entry.blacklisted ? '（已拉黑）' : ''}，查看牧场`"
+          @toggle="toggle(entry.friend, $event)"
+        >
+          <template v-if="entry.blacklisted" #name-extra>
+            <span class="f-tag f-tag--blocked">已拉黑</span>
+          </template>
+
+          <template v-if="entry.hasActionTags" #tags>
+            <span v-if="entry.canHelpProduce" class="f-tag f-tag--produce">
+              <span class="i-carbon-circle-dash" aria-hidden="true" />可帮生产
+            </span>
+            <span v-if="entry.friend.canSteal" class="f-tag f-tag--steal">
+              <span class="i-carbon-shopping-bag" aria-hidden="true" />可偷
+            </span>
+            <span v-if="entry.friend.canHelp" class="f-tag f-tag--weed">
+              <span class="i-carbon-clean" aria-hidden="true" />可清理
+            </span>
+          </template>
+
+          <template #actions>
+            <NButton
+              size="small"
+              secondary
+              :type="entry.blacklisted ? 'primary' : 'default'"
               :aria-label="entry.blacklisted ? `移出${entry.friend.name}黑名单` : `将${entry.friend.name}加入黑名单`"
               :disabled="blacklistBusy || !!blacklistError"
               :title="blacklistError || undefined"
               @click="toggleBlacklist(entry.gid)"
             >
               {{ entry.blacklisted ? '移出黑名单' : '加入黑名单' }}
-            </button>
-          </div>
+            </NButton>
+          </template>
 
-          <div v-if="entry.expanded" class="friend-shelves">
+          <div class="friend-shelves">
             <div v-if="loadingGid === entry.gid && !entry.detail" class="flex justify-center py-6">
               <span class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
             </div>
@@ -609,7 +623,7 @@ async function reloadList() {
               {{ entry.error }}
             </p>
           </div>
-        </div>
+        </FriendListCard>
       </div>
     </RanchGate>
     <RanchAmountDialog
@@ -629,7 +643,6 @@ async function reloadList() {
 <style scoped>
 .friends,
 .friends__list,
-.friend-card,
 .friend-shelves {
   overflow-anchor: none;
 }
@@ -647,32 +660,12 @@ async function reloadList() {
   font-size: 13px;
 }
 
+.friends__toolbar {
+  flex-wrap: nowrap;
+}
+
 .friends__search {
-  display: flex;
   width: 16rem;
-  height: 34px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  color: var(--ui-subtle);
-  background: var(--glass-input);
-}
-
-.friends__search:focus-within {
-  border-color: var(--ui-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 14%, transparent);
-}
-
-.friends__search input {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  outline: 0;
-  color: var(--ui-ink);
-  background: transparent;
-  font-size: 13px;
 }
 
 .friends__loading {
@@ -687,167 +680,6 @@ async function reloadList() {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.friend-card {
-  overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-sm);
-  transition: border-color 0.15s ease;
-}
-
-.friend-card.is-expanded {
-  border-color: color-mix(in srgb, var(--ui-primary) 32%, var(--ui-border));
-}
-
-.friend-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 16px;
-}
-
-.friend-open {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 20px;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.friend-open:not(:disabled):hover {
-  background: color-mix(in srgb, var(--ui-surface-soft) 60%, transparent);
-}
-
-.friend-open:focus-visible,
-.friend-blacklist-btn:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ui-primary) 55%, transparent);
-  outline-offset: 2px;
-}
-
-.friend-open:disabled,
-.friend-blacklist-btn:disabled {
-  cursor: default;
-}
-
-.friend-avatar {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  overflow: hidden;
-  place-items: center;
-  border-radius: 14px;
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
-  font-size: 20px;
-}
-
-.friend-avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.friend-main {
-  min-width: 0;
-}
-
-.friend-name-row {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.friend-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-ink);
-  font-size: 15px;
-  font-weight: var(--fw-650);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.friend-gid {
-  flex: none;
-  color: var(--ui-subtle);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.friend-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
-}
-
-.f-tag {
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px;
-  border-radius: 7px;
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.f-tag--steal {
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-weight: var(--fw-600);
-}
-
-.f-tag--blocked {
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
-  font-weight: var(--fw-600);
-}
-
-.friend-blacklist-btn {
-  height: 22px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--ui-danger) 35%, transparent);
-  border-radius: 7px;
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.friend-blacklist-btn:hover {
-  background: color-mix(in srgb, var(--ui-danger) 18%, transparent);
-}
-
-.friend-blacklist-btn.is-out {
-  color: var(--ui-primary);
-  border-color: color-mix(in srgb, var(--ui-primary) 35%, transparent);
-  background: var(--ui-primary-soft);
-}
-
-.friend-blacklist-btn.is-out:hover {
-  background: color-mix(in srgb, var(--ui-primary) 18%, transparent);
-}
-
-.friend-card.is-blacklisted {
-  opacity: 0.72;
 }
 
 .blacklist {
@@ -868,37 +700,13 @@ async function reloadList() {
 .blacklist__list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.blacklist__item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  background: var(--ui-surface);
-}
-
-.friend-chevron {
-  justify-self: end;
-  color: var(--ui-subtle);
-  font-size: 16px;
-  transition: transform 0.2s ease;
-}
-
-.friend-card.is-expanded .friend-chevron {
-  transform: rotate(180deg);
+  gap: 12px;
 }
 
 .friend-shelves {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 16px 18px 18px;
-  border-top: 1px solid var(--ui-border);
-  background: color-mix(in srgb, var(--ui-surface-soft) 55%, transparent);
 }
 
 .friend-shelves__notice {
@@ -1153,19 +961,8 @@ async function reloadList() {
 }
 
 @media (max-width: 767px) {
-  .friend-row {
-    padding: 12px;
-  }
-
-  .friend-open {
-    grid-template-columns: 40px minmax(0, 1fr) 16px;
-    gap: 8px;
-  }
-
-  .friend-avatar {
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
+  .friends__toolbar {
+    width: 100%;
   }
 
   .friends__search {
@@ -1175,7 +972,6 @@ async function reloadList() {
 
   .friend-shelves {
     gap: 12px;
-    padding: 12px;
   }
 
   .friend-overview__career,
