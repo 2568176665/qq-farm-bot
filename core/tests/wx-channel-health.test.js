@@ -24,38 +24,38 @@ test.beforeEach(clearHealthFile);
 test.after(() => { try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {} });
 
 test('渠道被微信拒绝后进入冷却：默认渠道跳过它，自动回退取下一个健康渠道', () => {
-    assert.equal(defaultChannel(), 'appstore');
-    markChannelFailure('appstore', 'HTTP 403 code=-107 msg=RC_NO_AUTH_ERR');
+    assert.equal(defaultChannel(), 'pcmgr');
+    markChannelFailure('pcmgr', 'HTTP 403 code=-107 msg=RC_NO_AUTH_ERR');
 
     const summary = listChannels();
-    const appstore = summary.find(item => item.id === 'appstore');
-    assert.equal(appstore.healthy, false);
-    assert.match(appstore.unhealthy_reason, /403/);
-    assert.ok(appstore.retry_at > Date.now());
-    assert.equal(defaultChannel(), 'gameassist');
-    assert.equal(getChannel().id, 'gameassist');
-    assert.equal(nextHealthyChannel(['appstore', 'gameassist']), 'pcmgr');
-    assert.equal(nextHealthyChannel(['appstore', 'gameassist', 'pcmgr', 'qbbrowser', 'ldplayer']), undefined);
+    const pcmgr = summary.find(item => item.id === 'pcmgr');
+    assert.equal(pcmgr.healthy, false);
+    assert.match(pcmgr.unhealthy_reason, /403/);
+    assert.ok(pcmgr.retry_at > Date.now());
+    assert.equal(defaultChannel(), 'qbbrowser');
+    assert.equal(getChannel().id, 'qbbrowser');
+    assert.equal(nextHealthyChannel(['pcmgr', 'qbbrowser']), 'ldplayer');
+    assert.equal(nextHealthyChannel(['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist']), undefined);
 });
 
 test('冷却状态落盘且重启后仍生效，成功扫码后立即恢复', () => {
-    markChannelFailure('appstore', 'HTTP 403 code=-107');
+    markChannelFailure('pcmgr', 'HTTP 403 code=-107');
     const file = path.join(dataDir, 'wx-channel-health.json');
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.ok(saved.channels.appstore.until > Date.now());
+    assert.ok(saved.channels.pcmgr.until > Date.now());
 
     resetChannelHealthCache();
-    assert.equal(defaultChannel(), 'gameassist', '重新加载磁盘状态后仍跳过应用宝');
+    assert.equal(defaultChannel(), 'qbbrowser', '重新加载磁盘状态后仍跳过电脑管家');
 
-    markChannelFailure('gameassist', 'HTTP 403');
-    markChannelSuccess('gameassist');
+    markChannelFailure('qbbrowser', 'HTTP 403');
+    markChannelSuccess('qbbrowser');
     resetChannelHealthCache();
-    assert.equal(defaultChannel(), 'gameassist', '失败渠道恢复后默认仍避开仍在冷却的应用宝');
+    assert.equal(defaultChannel(), 'qbbrowser', '失败渠道恢复后默认仍避开仍在冷却的电脑管家');
 
     // 冷却期过后自动恢复。
-    assert.equal(channelHealth('appstore', Date.now() + 31 * 60 * 1000).healthy, true);
+    assert.equal(channelHealth('pcmgr', Date.now() + 31 * 60 * 1000).healthy, true);
     resetChannelHealthCache();
-    assert.equal(defaultChannel(), 'appstore');
+    assert.equal(defaultChannel(), 'pcmgr');
 });
 
 test('只有授权回调被微信拒绝才算渠道级失效', () => {

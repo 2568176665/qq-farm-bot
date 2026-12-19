@@ -25,11 +25,15 @@ const CHANNELS: Record<ChannelId, ScanChannel> = {
     qbbrowser: qbbrowserChannel,
 };
 
-/** 默认渠道：PC 应用宝（guid 注册修复后恢复），支持自动连回。 */
-const DEFAULT_CHANNEL: ChannelId = 'appstore';
+/** 兜底默认渠道：全部渠道都被停用时才会用到，取优先级最高的电脑管家。 */
+const DEFAULT_CHANNEL: ChannelId = 'pcmgr';
 
-/** 下拉顺序：默认渠道在前；微信扫码弹窗里按这个顺序展示，可随时切换。 */
-const CHANNEL_ORDER: ChannelId[] = ['appstore', 'gameassist', 'pcmgr', 'qbbrowser', 'ldplayer'];
+/**
+ * 优先级与下拉顺序：电脑管家 → QQ 浏览器 → 雷电模拟器 → 应用宝 → 腾讯手游助手。
+ * 微信扫码弹窗按这个顺序展示，默认渠道与出码/确认失败时的自动回退都取顺序里第一个健康渠道；
+ * 应用宝与腾讯手游助手的授权入口不稳（易 403/-107），放到最后，仅在前三个都不可用时才用。
+ */
+const CHANNEL_ORDER: ChannelId[] = ['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist'];
 
 /**
  * 临时停用的渠道。应用宝扫码链路（guid 注册 + UA/Referer/state 校验）已修复，

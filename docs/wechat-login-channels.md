@@ -1,11 +1,11 @@
 # 微信扫码渠道现状
 
-微信扫码取码走 `core/src/services/wx-login/channels/` 的渠道层：一个渠道负责「生成扫码入口 → 用 code 换 loginBuffer → 滚动长效凭据」三段，注册表在 `registry.ts`，默认渠道由 `WX_SCAN_CHANNEL` 环境变量覆盖。扫码弹窗里会列出全部渠道（`GET /api/wx-login/channels`），可直接单选切换，切换即按新渠道重新出码。
+微信扫码取码走 `core/src/services/wx-login/channels/` 的渠道层：一个渠道负责「生成扫码入口 → 用 code 换 loginBuffer → 滚动长效凭据」三段，注册表在 `registry.ts`，默认渠道由 `WX_SCAN_CHANNEL` 环境变量覆盖。扫码弹窗里会列出全部渠道（`GET /api/wx-login/channels`），可直接单选切换，切换即按新渠道重新出码。渠道优先级（也是弹窗展示顺序与自动回退顺序）为：电脑管家 → QQ 浏览器 → 雷电模拟器 → 应用宝 → 腾讯手游助手；应用宝与腾讯手游助手的授权入口不稳（易 403/-107），排在最后。
 
 | 渠道 | 当前状态 | 关键协议点 |
 | --- | --- | --- |
-| `appstore`（应用宝） | 默认，12-15 复验扫通 | 扫码前必须先在 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 发一帧 TEXT `{"guid":"<guid>","type":2}` 登记该 guid，OAuth `state`/回调 Cookie `guid` 用同一个 UUID v4（32 位十六进制）；回调只需官方 CefView UA、Referer 与 `guid`/`qimei36` 两个 Cookie（`YYBAppClient/5.10.7600.6722`）|
-| `gameassist`（腾讯手游助手） | **不可用**（2026-12-15 起 `syzs_oauth` 403/-107） | OAuth appid `wxef99873dbfab493c`，回调 `/syzslogin/syzs_oauth`，`state` 必须为数字；换票据走 `/v3/syzs_get_wx_login_buffer_auth`（业务号 `syzslogin_auth`、签名口令 `b33c215aeed11ecafdd81f1aaafee732`、`user_type=1`），续期与 `check_login` 用 `/v3/syzs_*` 并以 `syzslogin` 作签名口令；回包 `extInfo/listS/login_buffer` 会 snake/camel 混用 |
+| `appstore`（应用宝） | 备用（优先级最后），12-15 复验扫通 | 扫码前必须先在 `wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe` 发一帧 TEXT `{"guid":"<guid>","type":2}` 登记该 guid，OAuth `state`/回调 Cookie `guid` 用同一个 UUID v4（32 位十六进制）；回调只需官方 CefView UA、Referer 与 `guid`/`qimei36` 两个 Cookie（`YYBAppClient/5.10.7600.6722`）|
+| `gameassist`（腾讯手游助手） | 备用（优先级最后）；**不可用**（2026-12-15 起 `syzs_oauth` 403/-107） | OAuth appid `wxef99873dbfab493c`，回调 `/syzslogin/syzs_oauth`，`state` 必须为数字；换票据走 `/v3/syzs_get_wx_login_buffer_auth`（业务号 `syzslogin_auth`、签名口令 `b33c215aeed11ecafdd81f1aaafee732`、`user_type=1`），续期与 `check_login` 用 `/v3/syzs_*` 并以 `syzslogin` 作签名口令；回包 `extInfo/listS/login_buffer` 会 snake/camel 混用 |
 | `pcmgr`（电脑管家） | 可用，支持原生续期 | OAuth appid `wx5cd60c5d4817a188`、回调 `https://security.guanjia.qq.com/login`、`state` 固定 `233`；每次出码另生成 32 位 `clientGuid`；`POST https://jprx.m.qq.com/data/3078/forward` 用 code 换 `accountId/loginkey/renewalTime`；loginBuffer 与续期走 `http://conna.gj.qq.com/` 原生协议（cmd 395 引导 RSA+AES-GCM、20138 取票据、20042 续期）；`wxLoginData` 存 `accountId/clientGuid/renewInterval` |
 | `qbbrowser`（QQ 浏览器） | 可用，支持微信续期 | OAuth appid `wx0dbc1ae97f156c38`、回调 `https://go.browser.qq.com/wx-login.html`、`state` 随机 32 位十六进制；code 走 PBProxy `trpc.mtt.wx_auth.wx_auth/WXAuth`（protobuf）换 openid/accessToken/refreshToken，再向 `kde.qq.com/.../GetWxLoginBuffer` 换 loginBuffer；续期走同服务 `RefreshToken` |
 | `ldplayer`（雷电模拟器） | 可用但一次性 | 票据直接由雷电服务端签发，无 openid/token，也没有续期能力，掉线必须重扫 |

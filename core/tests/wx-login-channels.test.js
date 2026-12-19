@@ -57,10 +57,10 @@ function withFetch(impl, task) {
     return Promise.resolve(task()).finally(() => { globalThis.fetch = original; });
 }
 
-test('渠道注册表：应用宝(默认) → 手游助手 → 电脑管家 → QQ 浏览器 → 雷电', () => {
-    assert.deepEqual(listChannels().map(item => item.id), ['appstore', 'gameassist', 'pcmgr', 'qbbrowser', 'ldplayer']);
-    assert.equal(defaultChannel(), 'appstore');
-    assert.equal(getChannel().id, 'appstore');
+test('渠道注册表：电脑管家(默认) → QQ 浏览器 → 雷电 → 应用宝 → 手游助手', () => {
+    assert.deepEqual(listChannels().map(item => item.id), ['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist']);
+    assert.equal(defaultChannel(), 'pcmgr');
+    assert.equal(getChannel().id, 'pcmgr');
     assert.equal(getChannel('ldplayer').canRefresh, false);
     assert.equal(getChannel('gameassist').canRefresh, true);
     assert.equal(getChannel('appstore').canRefresh, true);
@@ -77,7 +77,7 @@ test('渠道注册表：应用宝(默认) → 手游助手 → 电脑管家 → 
     assert.equal(isChannelAvailable('appstore'), true);
     assert.equal(isChannelAvailable('unknown'), false);
     // 显式传未知渠道回落默认，避免旧账号/脏参数把扫码打挂。
-    assert.equal(getChannel('unknown').id, 'appstore');
+    assert.equal(getChannel('unknown').id, 'pcmgr');
     assert.equal(CHANNELS.gameassist.label, '腾讯手游助手');
     assert.equal(CHANNELS.ldplayer.label, '雷电模拟器');
     assert.equal(CHANNELS.appstore.label, '应用宝');

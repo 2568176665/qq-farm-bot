@@ -173,7 +173,7 @@ function toOAuthTokenSet(openid: string, accessToken: string, refreshToken: stri
 }
 
 export class WxLoginService {
-    /** 按渠道创建二维码会话；不传渠道时用注册表默认项（腾讯手游助手）。 */
+    /** 按渠道创建二维码会话；不传渠道时用注册表默认项（当前优先级最高的是电脑管家）。 */
     async createQrSession(channelId?: ChannelId | string): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const channel = getChannel(channelId);
         if (!isChannelAvailable(channel.id)) {
