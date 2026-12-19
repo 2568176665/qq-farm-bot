@@ -3,7 +3,7 @@ import { NButton } from 'naive-ui/es/button'
 import { NInputNumber } from 'naive-ui/es/input-number'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import api from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
@@ -21,15 +21,13 @@ const settingStore = useSettingStore()
 const toast = useToastStore()
 const statusStore = useStatusStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { blacklist } = storeToRefs(plantBlacklistStore)
+const { blacklist, loading: batchLoading } = storeToRefs(plantBlacklistStore)
 const { settings } = storeToRefs(settingStore)
 const { status } = storeToRefs(statusStore)
 
 const loading = ref(false)
 const list = ref<any[]>([])
-const sortKey = ref('exp')
 const imageErrors = ref<Record<string | number, boolean>>({})
-const batchLoading = ref(false)
 
 type AnalysisTab = 'strategy' | 'blacklist' | 'seeds' | 'fruits' | 'items'
 type ConfigSection = 'seeds' | 'fruits' | 'items'
@@ -213,7 +211,7 @@ async function loadAnalytics() {
   loading.value = true
   try {
     const res = await api.get(`/api/analytics`, {
-      params: { sort: sortKey.value },
+      params: { sort: 'exp' },
       headers: { 'x-account-id': currentAccountId.value },
     })
     const data = res.data.data
@@ -234,46 +232,25 @@ async function loadAnalytics() {
 }
 
 async function handleAddAllToBlacklist() {
-  if (batchLoading.value)
-    return
-  batchLoading.value = true
-  try {
-    const allSeedIds = list.value.map((item: any) => item.seedId)
-    await plantBlacklistStore.addAllToBlacklist(allSeedIds)
-    toast.success(`已将 ${allSeedIds.length} 种作物加入偷菜黑名单`)
-  }
-  finally {
-    batchLoading.value = false
-  }
+  const ids = [...new Set(list.value.map(item => item.seedId))]
+  if (!batchLoading.value && ids.length && await plantBlacklistStore.addAllToBlacklist(ids))
+    toast.success(`已将 ${ids.length} 种作物加入偷菜黑名单`)
 }
 
 async function handleClearBlacklist() {
-  if (batchLoading.value)
-    return
-  batchLoading.value = true
-  try {
-    await plantBlacklistStore.clearBlacklist()
+  if (!batchLoading.value && await plantBlacklistStore.clearBlacklist())
     toast.success('已清空偷菜黑名单')
-  }
-  finally {
-    batchLoading.value = false
-  }
 }
 
-onMounted(() => {
+watch(currentAccountId, (id) => {
+  if (!id) {
+    list.value = []
+    return
+  }
   loadAnalytics()
   plantBlacklistStore.fetchBlacklist()
-  if (currentAccountId.value) {
-    settingStore.fetchSettings(currentAccountId.value)
-  }
-})
-
-watch([currentAccountId, sortKey], () => {
-  loadAnalytics()
-  if (currentAccountId.value) {
-    settingStore.fetchSettings(currentAccountId.value)
-  }
-})
+  settingStore.fetchSettings(id)
+}, { immediate: true })
 
 function formatLv(level: any) {
   if (level === null || level === undefined || level === '' || Number(level) < 0)
@@ -536,6 +513,7 @@ function getSeedNameById(seedId: number) {
                 type="error"
                 secondary
                 size="small"
+                :disabled="batchLoading"
                 @click="plantBlacklistStore.removeFromBlacklist(seedId)"
               >
                 移出黑名单
