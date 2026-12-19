@@ -14,7 +14,7 @@ test('QQ and WeChat versions can be configured independently', () => {
     try {
         CONFIG.clientVersion = '';
         CONFIG.wxClientVersion = '';
-        assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.1.20_20261210');
+        assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.2.25_20261218');
         for (const platform of ['qq', 'wx', 'wechat']) {
             CONFIG.platform = platform;
             assert.equal(getClientVersion(), platform === 'qq' ? DEFAULT_CLIENT_VERSION : DEFAULT_WX_CLIENT_VERSION);
@@ -41,7 +41,7 @@ test('decoded WeChat login uses configured device fields and does not invent a l
         CONFIG.deviceInfo = { sysSoftware: 'Windows test', network: 'wifi', memory: '8192', deviceId: 'test-device' };
         const decode = () => types.PlayerLoginRequest.toObject(types.PlayerLoginRequest.decode(buildLoginBody()), { longs: String });
         const wx = decode();
-        assert.deepEqual(wx.device_info, { client_version: DEFAULT_CLIENT_VERSION, sys_software: 'Windows test', network: 'wifi', memory: '8192', device_id: 'test-device' });
+        assert.deepEqual(wx.device_info, { client_version: DEFAULT_WX_CLIENT_VERSION, sys_software: 'Windows test', network: 'wifi', memory: '8192', device_id: 'test-device' });
         assert.equal(wx.share_key, '');
         assert.equal(wx.game_scene_id, 1);
         assert.deepEqual(Object.keys(wx.report_data).sort(), ['minigame_channel', 'minigame_platid']);

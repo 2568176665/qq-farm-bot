@@ -25,9 +25,9 @@ const {
 
 // 漂移基准，不是官方对拍结果：同一合成输入下确定性输出，换 TSDK 版本时尾部整段会变（前 40 字节稳定）。
 // 官方凭据一致性见 docs/tsdk-runtime.md 与 docs/wechat-connection.md 的当日复核记录，本地只负责抓住「非预期的输入变化」。
-// 2026-12-13 重算：QQ 端 TSDK 换到 v3.9.0.1797075610（161048 B，对应客户端 1.18.1.20_20261210）后，
+// 2026-12-18 重算：QQ 端 TSDK 换到 v3.9.0.1797539261（160821 B，对应客户端 1.18.2.24_20261218）后，
 // version 字符串会进入 wasm 输出，凭据向量尾部随之变化。连续两次运行结果一致，与时间无关，可稳定固化。
-const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from('001292e53ecbc23771eaf71cbff7d33b4a593f8a80a7d22616fa6be3aee3c02ddff16b7ef5f25d5b8cda75417d3f08b70ff9acec494a2160fc1759b9a434acc524439501c2a4db3bd2ca4b6271ae0a869449f6f529b2748029b9ad8eeac11c6a86abcd', 'hex');
+const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from('001292e53ecbc23771eaf71cbff7d33b4a593f8a80a7d22616fa6be3aee3c02ddff16b7efef1609ba18d035ad7cc5b07a9b64d3ce7a85af554d5892eeb926a4f74a8e00983982c10faf0d4d21633f2abde84ccf527cac3a87ff5f05750f5651786abcd', 'hex');
 
 test('TSDK selects the mini-program host profile by account platform', () => {
     assert.deepEqual(resolveTsdkHostProfile('qq'), {
@@ -59,7 +59,7 @@ test('bundled TSDK matches the audited official QQ build', () => {
     const wasmPath = path.join(__dirname, '..', 'src', 'utils', 'tsdk.wasm');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(wasmPath)).digest('hex');
 
-    assert.equal(TSDK_VERSION, 'v3.9.0.1797075610');
+    assert.equal(TSDK_VERSION, 'v3.9.0.1797539261');
     assert.equal(hash, TSDK_SHA256);
 });
 
@@ -101,10 +101,10 @@ test('QQ host inputs reproduce the synthetic credential regression vector', asyn
 });
 
 test('WeChat normalizes the configured platform and matches the synthetic host regression vector', async () => {
-    // Deterministic synthetic vector for WeChat package 95 (v3.9.0.1797074874), not a live session.
-    // 2026-12-13 重算：微信 TSDK 换到 v3.9.0.1797074874（160949 B）后前 40 字节不变、尾部整段变化，
+    // Deterministic synthetic vector for WeChat package 97 (v3.9.0.1797585237), not a live session.
+    // 2026-12-18 重算：微信 TSDK 换到 v3.9.0.1797585237（161019 B，对应客户端 1.18.2.25_20261218）后前 36 字节不变、尾部变化，
     // 连续两次运行结果一致。
-    const expected = Buffer.from('8949fd272935978066465dde4b2bd8e846cf87227514c28a738243d822a541349169308ee8ab9d3a60b2d8dd04e4c55462e88732195dfe48e163f55bca7bec26d2e4eb532b567993c16c609d4f50cecc5ff2c03820ff630ab18ada06217817c4927431a19a618116db1f554d5eea99d509e9702d6a9b02', 'hex');
+    const expected = Buffer.from('8949fd272935978066465dde4b2bd8e846cf87227514c28a738243d822a541349169308ea77a9dfa31a1d65c8371b6766cdf03f2bf3de92648db60b9b4443306d1c5e3b57fee59222866c9c83c999e438aef31b6011294e62a016e33b55a303d207e752403319cc99af5a10e7504040bfb2322936a9b02', 'hex');
     const { CONFIG } = require('../dist/config/config');
     const originalOs = CONFIG.os;
     const originalDevice = CONFIG.deviceInfo;
@@ -137,7 +137,7 @@ test('WeChat normalizes the configured platform and matches the synthetic host r
 
 test('WeChat loads its audited WASM and reports unsupported host calls without user data', async () => {
     const build = TSDK_BUILDS.wx;
-    assert.equal(build.version, 'v3.9.0.1797074874');
+    assert.equal(build.version, 'v3.9.0.1797585237');
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../src/utils', build.file))).digest('hex'), build.sha256);
     const originalGet = https.get;
     const originalRequest = https.request;
