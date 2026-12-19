@@ -1039,3 +1039,25 @@ test('选狗策略支持 fastest / smart / random，smart 仅在最高速度档�
         Math.random = origRandom;
     }
 });
+
+test('旅行食物最优补满与特殊玩具优先（绣花优先于高稀有普通玩具）', () => {
+    const plan = auto.planTravelFood({
+        foods: [food(1, { level: 3, owned: 4, placeMax: 9, currency: '金币', shop: { goodsId: 'g1', currency_id: '1001' } })],
+    }, { travel_auto_buy_food: true, travel_auto_buy_allow_gold: true });
+    assert.equal(plan.useCount, 9);
+    assert.equal(plan.buyCount, 5);
+
+    const noBuy = auto.planTravelFood({
+        foods: [food(1, { level: 3, owned: 4, placeMax: 9, currency: '金币', shop: { goodsId: 'g1', currency_id: '1001' } })],
+    }, { travel_auto_buy_food: false });
+    assert.equal(noBuy.useCount, 4);
+    assert.equal(noBuy.buyCount, 0);
+
+    const toy = pickTravelToy({
+        toys: [
+            { id: '201', name: '茶杯', rarity: 4, count: 2 },
+            { id: '70110000', name: '绣花', rarity: 1, count: 1 },
+        ],
+    });
+    assert.equal(toy.id, '70110000');
+});
