@@ -1,14 +1,16 @@
 <script setup lang="ts">
+import type { Account } from '@/stores/account'
 import { useDateFormat, useIntervalFn, useMediaQuery, useNow } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NTooltip } from 'naive-ui/es/tooltip'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
 import RemarkModal from '@/components/RemarkModal.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
+import { useModalA11y } from '@/composables/use-modal-a11y'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getSpaceMenu } from '@/router/menu'
@@ -42,9 +44,20 @@ const sidebarTooltipTheme = {
   padding: '8px 10px',
 }
 
-const showAccountDropdown = ref(false)
-const showUserDropdown = ref(false)
-const showTokenDropdown = ref(false)
+type Flyout = 'account' | 'user' | 'token'
+const flyout = ref<Flyout | null>(null)
+const sidebar = ref<HTMLElement | null>(null)
+const accountSearch = ref<HTMLInputElement | null>(null)
+const accountQuery = ref('')
+const matches = computed(() => {
+  const query = accountQuery.value.trim().toLowerCase()
+  if (!query)
+    return accounts.value
+  return accounts.value.filter(acc => [acc.nick, acc.name, acc.uin, acc.id]
+    .some(field => String(field ?? '').toLowerCase().includes(query)))
+})
+const mobileOpen = computed(() => !isDesktop.value && sidebarOpen.value)
+const mobileNav = useModalA11y(sidebar, () => mobileOpen.value, appStore.closeSidebar)
 const showAccountModal = ref(false)
 const showRemarkModal = ref(false)
 useUnsavedEditGuard(computed(() => showAccountModal.value || showRemarkModal.value))
@@ -112,7 +125,7 @@ async function handleAccountSaved() {
 function openRemarkModal(acc: any) {
   accountToEdit.value = acc
   showRemarkModal.value = true
-  showAccountDropdown.value = false
+  closeFlyouts()
 }
 
 onMounted(() => {
@@ -139,34 +152,46 @@ function getAccountAvatar(account: any) {
   return liveAvatar || String(account.avatar || '').trim()
 }
 
-function toggleUserDropdown() {
-  showUserDropdown.value = !showUserDropdown.value
-  if (showUserDropdown.value) {
-    showAccountDropdown.value = false
-    showTokenDropdown.value = false
-  }
-}
-
-function toggleAccountDropdown() {
-  showAccountDropdown.value = !showAccountDropdown.value
-  if (showAccountDropdown.value) {
-    showUserDropdown.value = false
-    showTokenDropdown.value = false
-  }
-}
-
-function toggleTokenDropdown() {
-  showTokenDropdown.value = !showTokenDropdown.value
-  if (showTokenDropdown.value) {
-    showUserDropdown.value = false
-    showAccountDropdown.value = false
-  }
-}
-
 function closeFlyouts() {
-  showUserDropdown.value = false
-  showAccountDropdown.value = false
-  showTokenDropdown.value = false
+  flyout.value = null
+  tokenVisible.value = false
+  accountQuery.value = ''
+}
+
+async function toggleFlyout(name: Flyout) {
+  const closing = flyout.value === name
+  closeFlyouts()
+  if (!closing) {
+    flyout.value = name
+    if (name === 'account') {
+      await nextTick()
+      accountSearch.value?.focus()
+    }
+  }
+}
+
+function dismissFlyout() {
+  sidebar.value?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus()
+  closeFlyouts()
+}
+
+function onSidebarKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing)
+    return
+  if (event.key === 'Escape' && flyout.value) {
+    event.preventDefault()
+    dismissFlyout()
+  }
+  else if (mobileOpen.value) {
+    mobileNav.onKeydown(event)
+  }
+}
+
+function selectMatch(event: KeyboardEvent) {
+  if (event.isComposing || matches.value.length !== 1 || !matches.value[0])
+    return
+  event.preventDefault()
+  selectAccount(matches.value[0])
 }
 
 function canShowAccountAvatar(account: any) {
@@ -313,9 +338,11 @@ const navItems = computed(() => {
     }))
 })
 
-function selectAccount(acc: any) {
+function selectAccount(acc: Account) {
   accountStore.setCurrentAccount(acc)
-  showAccountDropdown.value = false
+  dismissFlyout()
+  if (mobileOpen.value)
+    appStore.closeSidebar()
 }
 
 const version = __APP_VERSION__
@@ -329,7 +356,7 @@ watch(
   },
 )
 
-watch(isSidebarCollapsed, closeFlyouts)
+watch([isSidebarCollapsed, sidebarOpen, isDesktop, () => route.path], closeFlyouts)
 
 async function handleLogout() {
   await userStore.logout()
@@ -357,9 +384,13 @@ async function copyToken() {
 <template>
   <aside
     id="app-sidebar"
+    ref="sidebar"
+    tabindex="-1"
+    :inert="!isDesktop && !sidebarOpen"
     class="app-sidebar fixed inset-y-0 left-0 z-50 h-full w-[var(--sidebar-w)] flex shrink-0 flex-col lg:static lg:translate-x-0"
     :class="[ sidebarOpen ? 'translate-x-0' : '-translate-x-full', { 'is-collapsed': isSidebarCollapsed }, ]"
     aria-label="主导航"
+    @keydown="onSidebarKey"
   >
     <!-- Brand -->
     <div class="sidebar-brand h-15 flex items-center justify-between px-4">
@@ -390,7 +421,7 @@ async function copyToken() {
     <div class="sidebar-section border-b border-line p-4">
       <div class="group relative">
         <NTooltip
-          :disabled="!isSidebarCollapsed || showUserDropdown"
+          :disabled="!isSidebarCollapsed || flyout === 'user'"
           placement="right"
           :show-arrow="false"
           :theme-overrides="sidebarTooltipTheme"
@@ -400,10 +431,9 @@ async function copyToken() {
               type="button"
               class="sidebar-control w-full flex items-center justify-between px-3 py-2.5 outline-none transition-colors duration-150"
               style="--focus-ring: var(--theme-primary)"
-              aria-haspopup="menu"
-              :aria-expanded="showUserDropdown"
+              :aria-expanded="flyout === 'user'"
               :aria-label="isSidebarCollapsed ? `管理员：${userStore.username || '未登录'}` : undefined"
-              @click="toggleUserDropdown"
+              @click="toggleFlyout('user')"
             >
               <div class="flex items-center gap-3 overflow-hidden">
                 <div class="farm-avatar-ring relative h-9 w-9 shrink-0 overflow-hidden rounded-full shadow-2" style="background: var(--ui-primary-fill); padding: 2px;">
@@ -438,7 +468,7 @@ async function copyToken() {
               <div
                 v-show="!isSidebarCollapsed"
                 class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
-                :class="{ 'rotate-180': showUserDropdown }"
+                :class="{ 'rotate-180': flyout === 'user' }"
               />
             </button>
           </template>
@@ -450,7 +480,7 @@ async function copyToken() {
 
         <!-- User Dropdown Menu -->
         <div
-          v-if="showUserDropdown"
+          v-if="flyout === 'user'"
           class="sidebar-dropdown absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden py-1"
         >
           <div class="border-b border-line px-4 py-2">
@@ -481,7 +511,7 @@ async function copyToken() {
     <div class="sidebar-section border-b border-line p-4">
       <div class="group relative">
         <NTooltip
-          :disabled="!isSidebarCollapsed || showAccountDropdown"
+          :disabled="!isSidebarCollapsed || flyout === 'account'"
           placement="right"
           :show-arrow="false"
           :theme-overrides="sidebarTooltipTheme"
@@ -490,10 +520,9 @@ async function copyToken() {
             <button
               type="button"
               class="sidebar-control w-full flex items-center justify-between px-3 py-2.5 outline-none transition-colors duration-150"
-              aria-haspopup="menu"
-              :aria-expanded="showAccountDropdown"
+              :aria-expanded="flyout === 'account'"
               :aria-label="isSidebarCollapsed ? `农场账号：${displayName}` : undefined"
-              @click="toggleAccountDropdown"
+              @click="toggleFlyout('account')"
             >
               <div class="flex items-center gap-3 overflow-hidden">
                 <div class="h-8 w-8 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 shadow-1 ring-2 ring-success/50">
@@ -526,7 +555,7 @@ async function copyToken() {
               <div
                 v-show="!isSidebarCollapsed"
                 class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
-                :class="{ 'rotate-180': showAccountDropdown }"
+                :class="{ 'rotate-180': flyout === 'account' }"
               />
             </button>
           </template>
@@ -538,19 +567,30 @@ async function copyToken() {
 
         <!-- Dropdown Menu -->
         <div
-          v-if="showAccountDropdown"
+          v-if="flyout === 'account'"
           class="sidebar-dropdown absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden py-1"
         >
+          <div v-if="accounts.length > 1" class="px-2 py-1">
+            <input
+              ref="accountSearch"
+              v-model="accountQuery"
+              type="search"
+              aria-label="搜索账号"
+              placeholder="昵称、备注或账号"
+              class="w-full border border-line rounded-lg bg-surface1 px-2 py-2 text-sm text-ink"
+              @keydown.enter="selectMatch"
+            >
+          </div>
           <div class="custom-scrollbar max-h-60 overflow-y-auto px-1">
-            <template v-if="accounts.length > 0">
+            <template v-if="matches.length">
               <div
-                v-for="acc in accounts"
+                v-for="acc in matches"
                 :key="acc.id || acc.uin"
                 class="flex items-center rounded-xl pr-1 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
                 :class="{ 'bg-success-soft ': currentAccount?.id === acc.id }"
                 :style="{ backgroundColor: currentAccount?.id === acc.id ? 'color-mix(in srgb, var(--theme-primary) 10%, transparent)' : undefined }"
               >
-                <button class="min-w-0 flex flex-1 items-center gap-3 px-3 py-2" @click="selectAccount(acc)">
+                <button type="button" class="min-w-0 flex flex-1 items-center gap-3 px-3 py-2" :aria-current="currentAccount?.id === acc.id" @click="selectAccount(acc)">
                   <div class="h-6 w-6 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface3 shadow-1">
                     <img
                       v-if="canShowAccountAvatar(acc)"
@@ -577,13 +617,13 @@ async function copyToken() {
                   </div>
                   <div v-if="currentAccount?.id === acc.id" class="i-carbon-checkmark" :style="{ color: 'var(--theme-primary)' }" />
                 </button>
-                <NButton quaternary circle size="tiny" title="修改备注" aria-label="修改备注" @click="openRemarkModal(acc)">
+                <NButton quaternary circle size="tiny" title="修改备注" :aria-label="`修改备注 ${acc.name || acc.nick || acc.uin || acc.id}`" @click="openRemarkModal(acc)">
                   <div :class="editIconClass" />
                 </NButton>
               </div>
             </template>
             <div v-else class="px-4 py-3 text-center text-sm text-ink-3">
-              暂无账号
+              {{ accounts.length ? '没有匹配的账号' : '暂无账号' }}
             </div>
           </div>
           <div class="mt-1 border-t border-line px-1 pt-1">
@@ -592,7 +632,7 @@ async function copyToken() {
 
               quaternary block
               type="primary"
-              @click="showAccountModal = true; showAccountDropdown = false"
+              @click="showAccountModal = true; closeFlyouts()"
             >
               <div class="i-carbon-add" />
               <span>添加账号</span>
@@ -600,7 +640,7 @@ async function copyToken() {
             <router-link
               :to="{ path: '/settings', query: { tab: 'account' } }"
               class="account-dropdown-action"
-              @click="showAccountDropdown = false"
+              @click="closeFlyouts()"
             >
               <div class="i-carbon-add-alt" />
               <span>管理账号</span>
@@ -613,8 +653,9 @@ async function copyToken() {
       <button
         v-if="connectionStatus.text === '未连接'"
         type="button"
+        aria-label="重新登录"
         class="sidebar-relogin-btn mt-2 w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors font-medium"
-        @click="accountToEdit = currentAccount; showAccountModal = true; showAccountDropdown = false"
+        @click="accountToEdit = currentAccount; showAccountModal = true; closeFlyouts()"
       >
         <div class="i-carbon-renew shrink-0 text-base" />
         <span v-show="!isSidebarCollapsed">重新登录</span>
@@ -654,7 +695,7 @@ async function copyToken() {
     <!-- Token Display (All Users) -->
     <div v-if="userStore.token" class="sidebar-token relative border-t border-line px-3 py-2">
       <NTooltip
-        :disabled="!isSidebarCollapsed || showTokenDropdown"
+        :disabled="!isSidebarCollapsed || flyout === 'token'"
         placement="right"
         :show-arrow="false"
         :theme-overrides="sidebarTooltipTheme"
@@ -663,10 +704,9 @@ async function copyToken() {
           <button
             type="button"
             class="sidebar-token__trigger w-full flex items-center justify-between rounded-xl px-3 py-2 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
-            aria-haspopup="true"
-            :aria-expanded="showTokenDropdown"
+            :aria-expanded="flyout === 'token'"
             :aria-label="isSidebarCollapsed ? '我的 Token' : undefined"
-            @click="toggleTokenDropdown"
+            @click="toggleFlyout('token')"
           >
             <div class="flex items-center gap-2">
               <div class="i-carbon-password text-base" :style="{ color: 'var(--theme-primary)' }" />
@@ -675,14 +715,14 @@ async function copyToken() {
             <div
               v-show="!isSidebarCollapsed"
               class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
-              :class="{ 'rotate-180': showTokenDropdown }"
+              :class="{ 'rotate-180': flyout === 'token' }"
             />
           </button>
         </template>
         我的 Token · 点击查看
       </NTooltip>
       <div
-        v-show="showTokenDropdown"
+        v-show="flyout === 'token'"
         class="sidebar-token__details px-1 pt-2"
       >
         <div class="token-field" :class="{ 'is-revealed': tokenVisible }">
@@ -798,7 +838,7 @@ async function copyToken() {
 
   <!-- Overlay for mobile when sidebar is open -->
   <div
-    v-if="showAccountDropdown || showUserDropdown || showTokenDropdown"
+    v-if="flyout"
     class="fixed inset-0 z-40 bg-transparent"
     @click="closeFlyouts"
   />

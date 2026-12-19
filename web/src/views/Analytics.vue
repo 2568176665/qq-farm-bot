@@ -218,23 +218,23 @@ function formatLv(level: any) {
               />
             </div>
           </div>
-          <table class="w-full text-sm">
+          <table class="w-full text-xs sm:text-sm">
             <caption class="sr-only">各策略在参考等级下的最佳作物与收益</caption>
             <tbody class="divide-y divide-line">
               <tr v-for="row in summary.results" :key="row.key" :class="{ 'bg-info-soft': currentStrategy === row.key }">
-                <th scope="row" class="py-2 pl-3 text-left font-medium sm:pl-4">
+                <th scope="row" class="whitespace-nowrap py-2 pl-2 text-left font-medium sm:pl-4">
                   {{ row.label }}
-                  <span v-if="currentStrategy === row.key" class="text-xs text-info">当前</span>
+                  <span v-if="currentStrategy === row.key" class="block text-xs text-info sm:inline">当前</span>
                 </th>
                 <template v-if="row.best">
-                  <td class="px-2 py-2">
-                    <div class="flex items-center gap-2">
-                      <img v-if="row.best.image && !imageErrors[row.best.seedId]" :src="row.best.image" alt="" class="h-7 w-7 object-contain" @error="imageErrors[row.best.seedId] = true">
-                      <span>{{ row.best.name }} <small class="text-ink-3">Lv{{ formatLv(row.best.level) }}</small></span>
+                  <td class="px-1 py-2 sm:px-2">
+                    <div class="flex items-center gap-1 sm:gap-2">
+                      <img v-if="row.best.image && !imageErrors[row.best.seedId]" :src="row.best.image" alt="" class="hidden h-7 w-7 object-contain min-[370px]:block" @error="imageErrors[row.best.seedId] = true">
+                      <span>{{ row.best.name }} <small class="whitespace-nowrap text-ink-3">Lv{{ formatLv(row.best.level) }}</small></span>
                     </div>
                   </td>
-                  <td class="py-2 pr-3 text-right tabular-nums sm:pr-4">
-                    {{ row.best[row.metric] ?? '—' }} <small class="text-ink-3">{{ row.unit }}</small>
+                  <td class="whitespace-nowrap py-2 pr-2 text-right tabular-nums sm:pr-4">
+                    {{ row.best[row.metric] ?? '—' }} <small class="block text-ink-3 sm:inline">{{ row.unit }}</small>
                   </td>
                 </template>
                 <td v-else colspan="2" class="p-2 text-ink-3">暂无可种植作物</td>

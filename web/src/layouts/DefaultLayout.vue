@@ -55,9 +55,10 @@ useResizeObserver(scrollEl, measureScrollbar)
       @click="appStore.closeSidebar"
     />
 
+    <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-60 focus:rounded-lg focus:bg-surface1 focus:p-3 focus:text-ink">跳到主要内容</a>
     <Sidebar />
 
-    <main class="app-main relative h-full min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
+    <main id="main-content" tabindex="-1" class="app-main relative h-full min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
       <div class="app-content min-h-0 flex flex-1 flex-col overflow-hidden" :class="{ 'is-scrolled': scrolled }">
         <div v-if="showPageHeader" class="page-header-bar">
           <div class="page-header-content">
