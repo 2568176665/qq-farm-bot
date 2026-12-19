@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref } from 'vue'
+import CropScatterChart from './CropScatterChart.vue'
 
 interface CropRow {
   id: number | string
@@ -35,6 +36,7 @@ const keyword = ref('')
 const selectedIds = ref<string[]>([])
 const sortAnnouncement = ref('')
 const imageErrors = ref<Record<string, boolean>>({})
+const showScatter = ref(true)
 
 const COLUMNS: Array<{ key: SortField, label: string, unit?: string }> = [
   { key: 'level', label: '等级' },
@@ -163,6 +165,9 @@ function formatNum(value: unknown): string {
             aria-label="搜索作物"
             class="w-40 border border-line rounded-lg bg-surface1 px-2.5 py-1 text-xs text-ink outline-none focus:border-info"
           >
+          <NButton size="tiny" secondary @click="showScatter = !showScatter">
+            {{ showScatter ? '隐藏散点图' : '散点图' }}
+          </NButton>
         </div>
       </div>
 
@@ -214,6 +219,15 @@ function formatNum(value: unknown): string {
         </div>
       </div>
     </div>
+
+    <CropScatterChart
+      v-if="showScatter && props.crops.length"
+      :crops="filteredCrops"
+      :level="props.level"
+      :selected-ids="selectedIds"
+      class="border-b border-line"
+      @toggle="row => toggleCompare(row as CropRow)"
+    />
 
     <div role="status" class="sr-only">
       {{ sortAnnouncement }}
