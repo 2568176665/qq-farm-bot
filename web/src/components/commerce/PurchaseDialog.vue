@@ -2,6 +2,7 @@
 import type { MallGoodsDto } from '@/stores/commerce'
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
+import { useModalA11y } from '@/composables/use-modal-a11y'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 import CommerceItemImage from './CommerceItemImage.vue'
 
@@ -17,6 +18,12 @@ const emit = defineEmits<{
   close: []
   confirm: [count: number]
 }>()
+
+const dialog = ref<HTMLElement | null>(null)
+const { onKeydown } = useModalA11y(dialog, () => props.open && !!props.goods, () => {
+  if (!props.pending)
+    emit('close')
+})
 
 const actionVerb = computed(() => props.verb || '购买')
 const goodsDescription = computed(() => props.goods?.description || (props.goods?.rewards.length === 1 ? props.goods.rewards[0]?.description : '') || '')
@@ -47,7 +54,7 @@ function inputCount(event: Event) {
 
 <template>
   <div v-if="open && goods" class="purchase-mask" @click.self="!pending && emit('close')">
-    <section class="purchase-dialog" role="dialog" aria-modal="true" :aria-label="`${actionVerb}${goods.name}`">
+    <section ref="dialog" class="purchase-dialog" role="dialog" tabindex="-1" aria-modal="true" :aria-label="`${actionVerb}${goods.name}`" @keydown="onKeydown">
       <!-- 头部：小图 + 名称 + 单价，主图不再单独占据大块面积 -->
       <header class="purchase-head">
         <CommerceItemImage :src="goods.rewards[0]?.image" :alt="goods.rewards[0]?.name" size="md" />

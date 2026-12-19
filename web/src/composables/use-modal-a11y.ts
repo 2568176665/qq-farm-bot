@@ -5,14 +5,22 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 
 /** 自建弹层的最小键盘支持：打开时聚焦容器，Esc 关闭，Tab 在层内循环。 */
 export function useModalA11y(rootRef: Ref<HTMLElement | null>, isOpen: () => boolean, onClose: () => void) {
-  watch(isOpen, async (open) => {
+  watch(isOpen, async (open, _, onCleanup) => {
     if (!open)
       return
+    const trigger = document.activeElement
+    onCleanup(() => {
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true })
+    })
     await nextTick()
-    rootRef.value?.focus()
-  })
+    if (isOpen())
+      rootRef.value?.focus({ preventScroll: true })
+  }, { immediate: true })
 
   function onKeydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing)
+      return
     if (event.key === 'Escape') {
       event.preventDefault()
       onClose()
@@ -24,11 +32,15 @@ export function useModalA11y(rootRef: Ref<HTMLElement | null>, isOpen: () => boo
     if (!root)
       return
     const focusables = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE))
-    if (!focusables.length)
-      return
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest('[inert]'))
     const first = focusables[0]
-    const last = focusables[focusables.length - 1]
-    if (event.shiftKey && document.activeElement === first) {
+    const last = focusables.at(-1)
+    if (!first || !last) {
+      event.preventDefault()
+      root.focus()
+      return
+    }
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === root)) {
       event.preventDefault()
       last.focus()
     }

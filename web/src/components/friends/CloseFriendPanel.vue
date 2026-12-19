@@ -652,6 +652,9 @@ onMounted(() => load(false))
     <div
       v-if="relationModal.show"
       ref="relationModalRef"
+      role="dialog"
+      aria-modal="true"
+      aria-label="建立密友关系"
       tabindex="-1"
       class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 outline-none backdrop-blur-[2px]"
       @click.self="relationModal = { ...relationModal, show: false }"
@@ -709,6 +712,9 @@ onMounted(() => load(false))
     <div
       v-if="remarkModal.show"
       ref="remarkModalRef"
+      role="dialog"
+      aria-modal="true"
+      aria-label="修改称谓"
       tabindex="-1"
       class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 outline-none backdrop-blur-[2px]"
       @click.self="remarkModal = { ...remarkModal, show: false }"
