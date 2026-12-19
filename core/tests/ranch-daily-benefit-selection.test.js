@@ -100,3 +100,12 @@ test('2001 已购买时识别为今日已领取，不再兜底购买其它商品
     assert.equal(state.goodsId, '2001');
     assert.equal(state.reason, '今日已领取');
 });
+
+test('同优先级的候选不依赖商品顺序，无法唯一识别时跳过', () => {
+    const benefit = load(async () => ({ goods_list: [] }));
+    for (const id of ['1001', '80001']) {
+        const list = ['2002', '2003'].map(goods_id => good({ goods_id, reward_items: [{ id, count: '1' }] }));
+        assert.equal(benefit.selectDailyBenefitGood(list), null);
+        assert.equal(benefit.selectDailyBenefitGood(list.reverse()), null);
+    }
+});

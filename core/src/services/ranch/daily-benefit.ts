@@ -57,15 +57,16 @@ function isFertilizerReward(item: any): boolean {
 
 /**
  * 在无法找到历史 goods_id=2001 时，从列表里识别每日免费福利。
- * 优先奖励里含化肥的商品，其次取第一个满足免费/每日限购 1 的商品。
+ * 优先奖励里含化肥的商品，同一优先级存在多个候选时跳过，避免误领。
  */
 function selectDailyBenefitGood(list: any[]): any {
     const candidates = (Array.isArray(list) ? list : []).filter(isDailyBenefitCandidate);
     if (candidates.length === 0) return null;
     const exact = candidates.find((entry: any) => quantity(entry.goods_id) === GOODS_ID);
     if (exact) return exact;
-    const fertilizer = candidates.find((entry: any) => (entry.reward_items || []).some(isFertilizerReward));
-    return fertilizer || candidates[0];
+    const fertilizer = candidates.filter((entry: any) => entry.reward_items.some(isFertilizerReward));
+    const preferred = fertilizer.length ? fertilizer : candidates;
+    return preferred.length === 1 ? preferred[0] : null;
 }
 
 function describeUnavailable(good: any, attempts: any[]): string {

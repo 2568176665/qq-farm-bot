@@ -50,6 +50,7 @@ test('牧场福利只领取免费每日罐头并核对返回商品', async () =>
     };
     const model = { quantity: v => String(v ?? 0), itemDto: v => v, signature: v => JSON.stringify(v), error: (_c, m) => Error(m) };
     const box = { module: { exports: {} }, exports: {}, require: name => ({
+        '../../config/gameConfig': { getItemById: () => undefined },
         './transport': { rpc, inScene: fn => fn() }, './model': model,
         './daily-share': { getState: () => ({ dateKey: 'today' }) },
         '../operation-ledger': { recordLedger: () => {} },
@@ -58,15 +59,15 @@ test('牧场福利只领取免费每日罐头并核对返回商品', async () =>
     vm.runInNewContext(source, box);
     const service = box.module.exports;
     assert.equal((await service.claim()).claimed, true);
-    assert.equal(calls[1][1].goods_id, '2002');
+    assert.deepEqual(calls.filter(([method]) => method === 'buyCan').map(([, input]) => input.goods_id), ['2002']);
     calls.length = 0;
     goods = [{ ...good, price: { count: 1 } }];
     assert.equal((await service.claim()).skipped, true);
-    assert.equal(calls.length, 1);
+    assert.ok(calls.length && calls.every(([method]) => method === 'canShop'));
     calls.length = 0;
     goods = [good, { ...good, goods_id: '2003' }];
     assert.equal((await service.claim()).skipped, true);
-    assert.equal(calls.length, 1);
+    assert.ok(calls.length && calls.every(([method]) => method === 'canShop'));
 });
 
 test('藏品未获得时未解锁，已激活且数量为零仍保持解锁', () => {
