@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 // This repository runs its tests with Node's built-in runner.
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
 const require = createRequire(import.meta.url)
 const { createPinia, disposePinia, setActivePinia } = require('pinia')
-const ts = require('typescript')
 const { reactive, ref } = require('vue')
 
 // Run the real stores with Vue/Pinia; only external I/O and browser storage are replaced.
@@ -21,13 +20,8 @@ function harness(t, name, api) {
     '@/stores/account': { useAccountStore: () => account },
     '@vueuse/core': { useStorage: (_key, initial) => ref(initial) },
   }
-  const source = readFileSync(new URL(`../src/stores/${name}.ts`, import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
-  const module = { exports: {} }
-  // Execute the real transpiled store with test I/O, without adding a browser or bundler dependency.
-  // eslint-disable-next-line no-new-func
-  new Function('require', 'module', 'exports', outputText)(id => imports[id] || require(id), module, module.exports)
-  const useStore = module.exports[`use${name[0].toUpperCase()}${name.slice(1)}Store`]
+  const loaded = loadSource(`stores/${name}.ts`, imports)
+  const useStore = loaded[`use${name[0].toUpperCase()}${name.slice(1)}Store`]
   return { store: useStore(pinia), account }
 }
 

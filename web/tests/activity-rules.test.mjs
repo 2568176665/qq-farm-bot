@@ -1,28 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-// This repository runs its tests with Node's built-in runner.
-// eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-
-// 只测纯函数 normalizeActivitySnapshot，不实例化 store、不发请求。
-// activity-center.ts 顶部的 defineStore 在模块加载期不会副作用，可以安全引入。
-function loadSnapshotNormalizer() {
-  const imports = { '@/api': { __esModule: true, default: {} } }
-  const source = readFileSync(new URL('../src/stores/activity-center.ts', import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  })
-  const module = { exports: {} }
-  // eslint-disable-next-line no-new-func
-  new Function('require', 'module', 'exports', outputText)(id => imports[id] || require(id), module, module.exports)
-  return module.exports
-}
-
-const { normalizeActivitySnapshot, normalizeActivityDirectory } = loadSnapshotNormalizer()
+const { normalizeActivitySnapshot, normalizeActivityDirectory } = loadSource('stores/activity-center.ts', {
+  '@/api': { __esModule: true, default: {} },
+})
 
 const SNAPSHOT_KEYS = ['constellation', 'qixi', 'qingMei', 'charity']
 

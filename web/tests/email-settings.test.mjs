@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
 const require = createRequire(import.meta.url)
 const { createPinia, disposePinia } = require('pinia')
-const ts = require('typescript')
 
 test('邮箱时刻可读取和保存，午夜与旧配置默认值正确，账号切换不串值', async (t) => {
   const pinia = createPinia()
@@ -23,14 +22,8 @@ test('邮箱时刻可读取和保存，午夜与旧配置默认值正确，账�
       return { data: { ok: true, data: body } }
     },
   }
-  const source = readFileSync(new URL('../src/stores/setting.ts', import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
-  const module = { exports: {} }
-  // eslint-disable-next-line no-new-func
-  new Function('require', 'module', 'exports', outputText)(id => id === '@/api'
-    ? { __esModule: true, default: api, getApiErrorMessage: value => value.error }
-    : require(id), module, module.exports)
-  const store = module.exports.useSettingStore(pinia)
+  const loaded = loadSource('stores/setting.ts', { '@/api': { __esModule: true, default: api, getApiErrorMessage: value => value.error } })
+  const store = loaded.useSettingStore(pinia)
 
   await store.fetchSettings('a')
   assert.equal(store.settings.emailClaimHour, 0)

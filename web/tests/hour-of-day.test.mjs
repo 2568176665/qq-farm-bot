@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-// eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-
-const source = readFileSync(new URL('../src/utils/hour-of-day.ts', import.meta.url), 'utf8')
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-const exports = {}
-// eslint-disable-next-line no-new-func
-new Function('exports', outputText)(exports)
-const { parseHourOfDay } = exports
+const { parseHourOfDay } = loadSource('utils/hour-of-day.ts')
 
 test('hours accept midnight and 23 but reject empty, decimal, nonnumeric and out-of-range drafts', () => {
   for (const hour of [0, 10, 23, '0', '10', '23'])

@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import test from 'node:test'
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-const source = readFileSync(new URL('../src/utils/illustrated-purchase.ts', import.meta.url), 'utf8')
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-const module = { exports: {} }
-new Function('require', 'module', 'exports', outputText)(require, module, module.exports)
-const { planMissingSeeds, purchaseMissingSeeds } = module.exports
+import { loadSource } from './load-source.mjs'
+
+const { planMissingSeeds, purchaseMissingSeeds } = loadSource('utils/illustrated-purchase.ts')
 
 test('plans missing seeds by price, preserving order for ties and explaining unavailable items', () => {
   const seed = (name, price, extra = {}) => ({ name, shopSeed: { goodsId: 1, price, ...extra } })

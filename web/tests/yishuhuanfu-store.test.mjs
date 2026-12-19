@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 // This repository runs its tests with Node's built-in runner.
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
 const require = createRequire(import.meta.url)
-const ts = require('typescript')
 const { createPinia, setActivePinia } = require('pinia')
 
 // 加载真实的以薯换福 store，只替换 HTTP 层与账号 store。
@@ -54,14 +53,8 @@ function loadStoreModule() {
     '@/api': { __esModule: true, default: api },
     '@/stores/account': { useAccountStore: () => ({ currentAccount: { id: currentAccountId } }) },
   }
-  const source = readFileSync(new URL('../src/stores/yishuhuanfu.ts', import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-  })
-  const module = { exports: {} }
-  // eslint-disable-next-line no-new-func
-  new Function('require', 'module', 'exports', outputText)(id => imports[id] || require(id), module, module.exports)
-  return module.exports
+  const loaded = loadSource('stores/yishuhuanfu.ts', imports)
+  return loaded
 }
 
 const { useYishuHuanfuStore } = loadStoreModule()

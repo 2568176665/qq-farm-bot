@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 const require = createRequire(import.meta.url)
 const { createPinia, disposePinia } = require('pinia')
-const ts = require('typescript')
 function store(t, name, api, account = 'a') {
   const pinia = createPinia()
   t.after(() => disposePinia(pinia))
@@ -12,11 +11,8 @@ function store(t, name, api, account = 'a') {
   const previous = globalThis.localStorage
   globalThis.localStorage = { getItem: () => current }
   t.after(() => { globalThis.localStorage = previous })
-  const source = readFileSync(new URL(`../src/stores/${name}.ts`, import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(id => id === '@/api' ? { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' } : require(id), module, module.exports)
-  return { value: module.exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
+  const loaded = loadSource(`stores/${name}.ts`, { '@/api': { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' } })
+  return { value: loaded[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
 }
 test('new activity directory bindings survive normalization as independent pages', async (t) => {
   const { value } = store(t, 'activity-center', { get: async () => ({ data: { ok: true, data: { activities: ['wish', 'happy'].map((key, i) => ({ id: String(2026092400 + i * 100), name: key, gameplayKey: key, detailTarget: key, gameplayTargets: [key] })) } } }) })
@@ -81,16 +77,8 @@ test('merchant clears previous account goods and invalidates pending loads on re
   assert.equal(value.mystery, null)
 })
 
-function purchaseAction() {
-  const source = readFileSync(new URL('../src/utils/mall-purchase.ts', import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(require, module, module.exports)
-  return module.exports.getMallPurchaseAction
-}
-
 test('mall actions distinguish stock, entitlement and current currency balances', () => {
-  const action = purchaseAction()
+  const action = loadSource('utils/mall-purchase.ts').getMallPurchaseAction
   const goods = { purchasable: true, purchaseStatus: 'available', isFree: false, price: { id: 1004, name: '钻石', count: 5, balance: 87 }, limit: null }
   assert.equal(action(goods).label, '购买')
   assert.equal(action(goods).enabled, true)

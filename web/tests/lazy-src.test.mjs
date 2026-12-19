@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-// eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-
-const source = readFileSync(new URL('../src/directives/lazy-src.ts', import.meta.url), 'utf8')
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-const exports = {}
-// eslint-disable-next-line no-new-func
-new Function('exports', outputText)(exports)
-const { vLazySrc } = exports
+const { vLazySrc } = loadSource('directives/lazy-src.ts')
 
 test('images wait for visibility, share an observer and release it after loading or unmounting', (t) => {
   const observers = []

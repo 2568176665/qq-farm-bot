@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
 const require = createRequire(import.meta.url)
-const ts = require('typescript')
 const { createPinia, disposePinia } = require('pinia')
 
 function makeStore(replies) {
@@ -12,12 +11,9 @@ function makeStore(replies) {
   const account = { currentAccountId: '1' }
   let calls = 0
   const api = { get: async () => ({ data: replies[Math.min(calls++, replies.length - 1)] }) }
-  const source = readFileSync(new URL('../src/stores/bag.ts', import.meta.url), 'utf8')
-  const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText
-  const module = { exports: {} }
   const imports = { '@/api': { __esModule: true, default: api }, '@/stores/account': { useAccountStore: () => account } }
-  new Function('require', 'module', 'exports', output)(id => imports[id] || require(id), module, module.exports)
-  return { store: module.exports.useBagStore(pinia), account, calls: () => calls, close: () => disposePinia(pinia) }
+  const loaded = loadSource('stores/bag.ts', imports)
+  return { store: loaded.useBagStore(pinia), account, calls: () => calls, close: () => disposePinia(pinia) }
 }
 
 test('背包繁忙时重试一次并读取成功', async () => {

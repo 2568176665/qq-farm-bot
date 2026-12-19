@@ -1,17 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-// This repository runs its tests with Node's built-in runner.
-// eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
+import { loadSource } from './load-source.mjs'
 
-const source = readFileSync(new URL('../src/utils/purchase-count.ts', import.meta.url), 'utf8')
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-const module = { exports: {} }
-new Function('require', 'module', 'exports', outputText)(require, module, module.exports)
-const { affordableCount, purchaseMaxCount } = module.exports
+const { affordableCount, purchaseMaxCount } = loadSource('utils/purchase-count.ts')
 
 test('affordableCount takes the minimum across costs as floor(balance/price)', () => {
   // 券 100 张、喇叭 3 个：min(100/10, 3/1) = 3

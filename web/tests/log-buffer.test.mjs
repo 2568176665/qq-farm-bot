@@ -1,18 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-// eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
+import { loadSource } from './load-source.mjs'
 
-const require = createRequire(import.meta.url)
-const ts = require('typescript')
-
-const source = readFileSync(new URL('../src/utils/log-buffer.ts', import.meta.url), 'utf8')
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-const exports = {}
-// eslint-disable-next-line no-new-func
-new Function('exports', 'module', outputText)(exports, { exports })
-const { appendLogs, replaceLogs, trimLogs, LOG_BUFFER_LIMIT } = exports
+const { appendLogs, replaceLogs, trimLogs, LOG_BUFFER_LIMIT } = loadSource('utils/log-buffer.ts')
 
 test('appendLogs 保持数组引用不变', () => {
   const target = [{ msg: 'a' }]
