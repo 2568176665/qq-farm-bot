@@ -93,6 +93,8 @@ export interface AutomationConfig {
   travel_auto_claim_book_progress?: boolean
   /** 文创藏品收集到后自动激活（0→1 星，只激活不升星） */
   travel_auto_activate_collection?: boolean
+  /** 藏品评分达标后自动领取档位奖励（一次打包领所有达标档） */
+  travel_auto_claim_collection_score?: boolean
   travel_auto_invite?: boolean
   travel_auto_accept_invite?: boolean
   travel_auto_invite_uids?: string[]

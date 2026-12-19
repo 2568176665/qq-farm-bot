@@ -670,6 +670,9 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_activate_collection" class="automation-setting-item" label="自动激活收集到的文创藏品" />
             </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_collection_score" class="automation-setting-item" label="自动领取藏品评分奖励" />
+            </div>
           </div>
 
           <div v-if="settings.automation.travel_auto_enabled" class="mt-3 space-y-3 border-t border-info-border pt-3">

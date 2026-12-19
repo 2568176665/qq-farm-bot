@@ -107,6 +107,8 @@ function harness(initial, hooks = {}) {
         claimBookProgressReward: async (target) => record('claim-book-progress', { ok: true, target, items: [], alreadyClaimed: false }),
         getCollectionActivationCandidates: async () => record('read-collection-candidates', hooks.collectionCandidates ? hooks.collectionCandidates() : []),
         activateCollection: async (input) => record('activate-collection', { ok: true, ...input }),
+        getScoreRewardCandidates: async () => record('read-score-reward', hooks.scoreRewardCandidates ? hooks.scoreRewardCandidates() : []),
+        claimCollectionRewards: async () => record('claim-score-reward', hooks.scoreRewardResult || { rewards: [{ id: 1001, name: '金币', count: 500 }] }),
         getTravelInvites: async () => record('read-invites', hooks.invites ? hooks.invites() : {
             sent: cur.sentInvites || [], received: cur.receivedInvites || [], degraded: false,
         }),
@@ -978,4 +980,38 @@ test('图鉴/藏品低频检查：collectCheckState 未到间隔时整块跳过'
     assert.ok(!h.names().includes('read-collection-candidates'), '节流期内不读藏品');
     assert.equal(result.bookProgress, 0);
     assert.equal(result.collections, 0);
+});
+
+// ===== 藏品评分奖励自动领取 =====
+
+test('藏品评分奖励：达标未领时打包领取，skipped 或开关关闭不报错', async () => {
+    const h = harness(baseState(), {
+        scoreRewardCandidates: () => [{ level: 1, score: 100 }, { level: 2, score: 200 }],
+    });
+    const result = await runTravelAutomation({
+        ...ONLY_TRAVEL_FLAGS,
+        travel_auto_claim_collection_score: true,
+    }, h.deps);
+    assert.deepEqual(
+        h.names().filter(name => name === 'read-score-reward' || name === 'claim-score-reward'),
+        ['read-score-reward', 'claim-score-reward'],
+    );
+    assert.equal(result.collectionScore, 1);
+
+    const skipped = harness(baseState(), {
+        scoreRewardCandidates: () => [{ level: 1, score: 100 }],
+        scoreRewardResult: { skipped: true },
+    });
+    const skippedResult = await runTravelAutomation({
+        ...ONLY_TRAVEL_FLAGS,
+        travel_auto_claim_collection_score: true,
+    }, skipped.deps);
+    assert.equal(skippedResult.collectionScore, 0);
+    assert.equal(skippedResult.errors, 0);
+
+    const off = harness(baseState(), {
+        scoreRewardCandidates: () => [{ level: 1, score: 100 }],
+    });
+    await runTravelAutomation({ ...ONLY_TRAVEL_FLAGS }, off.deps);
+    assert.ok(!off.names().includes('read-score-reward'));
 });
