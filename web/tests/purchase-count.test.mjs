@@ -72,16 +72,38 @@ test('purchaseMaxCount caps by limit remaining, balance and hard cap', () => {
       { id: 1042, count: 3, balance: 20 },
     ],
   }), 6)
-  // 余额不足一份时下限为 1（提交时有余额校验兜底）
+  // 余额不足时不能提交
   assert.equal(purchaseMaxCount({
     limitRemaining: 10,
     costs: [{ id: 1041, count: 100, balance: 5 }],
-  }), 1)
+  }), 0)
   // 自定义硬上限
   assert.equal(purchaseMaxCount({ limitRemaining: 50, costs: [], cap: 20 }), 20)
-  // 限购剩余为 0（售罄兜底）也不低于 1
+  // 售罄时不能提交
   assert.equal(purchaseMaxCount({
     limitRemaining: 0,
     costs: [{ id: 1041, count: 1, balance: 100 }],
-  }), 1)
+  }), 0)
+})
+
+test('购买上限对非法价格、未知余额和非整数输入关闭提交，保留大整数精度', () => {
+  for (const invalid of [null, undefined, '', 'abc', -1, 1.25, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(purchaseMaxCount({ costs: [{ count: invalid, balance: 100 }] }), 0)
+    assert.equal(purchaseMaxCount({ costs: [{ count: 1, balance: invalid }] }), 0)
+  }
+  assert.equal(purchaseMaxCount({ cap: Infinity }), 0)
+  assert.equal(purchaseMaxCount({ limitRemaining: Number.NaN }), 0)
+  assert.equal(purchaseMaxCount({ costs: [{ count: '9007199254740993', balance: '18014398509481985' }] }), 1)
+})
+
+test('枚举小额交易，结果可支付且再加一份必越过某项约束', () => {
+  for (let price = 1; price <= 8; price++) {
+    for (let balance = 0; balance <= 80; balance++) {
+      for (const limitRemaining of [0, 1, 4, 10, null]) {
+        const count = purchaseMaxCount({ limitRemaining, cap: 9, costs: [{ count: price, balance }] })
+        const valid = n => n <= 9 && n <= (limitRemaining ?? 9) && n * price <= balance
+        assert.ok(valid(count) && !valid(count + 1))
+      }
+    }
+  }
 })

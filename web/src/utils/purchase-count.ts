@@ -22,19 +22,26 @@ export function affordableCount(costs: PurchaseCost[]): number {
   return max
 }
 
+function quantity(value: PurchaseCost['balance']): bigint {
+  if (typeof value === 'string' && /^\d+$/.test(value.trim()))
+    return BigInt(value)
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? BigInt(value) : 0n
+}
+
 export function purchaseMaxCount(options: { limitRemaining?: number | null, costs?: PurchaseCost[], cap?: number }): number {
   const cap = options.cap ?? 9999
   const limit = options.limitRemaining
-  let maximum = BigInt(Math.max(0, Math.floor(Math.min(cap, limit ?? cap))))
+  const bound = Math.floor(Math.min(cap, limit ?? cap))
+  if (!Number.isSafeInteger(bound) || bound <= 0)
+    return 0
+  let maximum = BigInt(bound)
   for (const cost of options.costs || []) {
-    if (cost.count == null || cost.balance == null)
-      return 0
-    const unitPrice = BigInt(cost.count)
+    const unitPrice = quantity(cost.count)
     if (unitPrice <= 0n)
       return 0
-    const affordable = BigInt(cost.balance) / unitPrice
+    const affordable = quantity(cost.balance) / unitPrice
     if (affordable < maximum)
       maximum = affordable
   }
-  return Number(maximum < 0n ? 0n : maximum)
+  return Number(maximum)
 }
