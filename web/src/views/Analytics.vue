@@ -7,6 +7,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import api from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
+import CropRankCompare from '@/components/analytics/CropRankCompare.vue'
 import { useAccountStore } from '@/stores/account'
 import { usePlantBlacklistStore } from '@/stores/plant-blacklist'
 import { useSettingStore } from '@/stores/setting'
@@ -377,7 +378,7 @@ function getSeedNameById(seedId: number) {
                   v-model:value="strategyLevel"
                   class="w-24"
                   :min="1"
-                  :max="200"
+                  :max="220"
                   :show-button="false"
                   size="small"
                 />
@@ -454,6 +455,8 @@ function getSeedNameById(seedId: number) {
             </div>
           </div>
         </div>
+
+        <CropRankCompare v-model:level="strategyLevel" :crops="list" />
       </div>
 
       <div v-if="activeTab === 'blacklist'" class="overflow-hidden border farm-card border-line rounded-2xl bg-surface1 shadow-2">
