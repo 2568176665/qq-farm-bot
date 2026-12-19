@@ -171,6 +171,8 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             } else if (k === 'rare_shop_execute_time' || k === 'rare_shop_stagger_minutes') {
                 // setAccountConfigSnapshot normalizes these values before saving.
                 (next.automation as any)[k] = v;
+            } else if (k === 'travel_auto_dog_strategy') {
+                (next.automation as any)[k] = v === 'smart' || v === 'random' || v === 'fastest' ? v : 'fastest';
             } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
                 // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
                 (next.automation as any)[k] = Array.isArray(v)

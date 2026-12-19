@@ -1015,3 +1015,27 @@ test('藏品评分奖励：达标未领时打包领取，skipped 或开关关闭
     await runTravelAutomation({ ...ONLY_TRAVEL_FLAGS }, off.deps);
     assert.ok(!off.names().includes('read-score-reward'));
 });
+
+test('选狗策略支持 fastest / smart / random，smart 仅在最高速度档内随机', () => {
+    const dogs = [
+        dog(1, { speedBonus: 1, speed: 100 }),
+        dog(2, { speedBonus: 3, speed: 120 }),
+        dog(3, { speedBonus: 3, speed: 120 }),
+        dog(4, { speedBonus: 2, speed: 110 }),
+    ];
+    assert.deepEqual(rankTravelDogs(dogs, 'fastest').map(item => item.id), ['3', '2', '4', '1']);
+    assert.equal(auto.normalizeTravelDogStrategy('unknown'), 'fastest');
+
+    const origRandom = Math.random;
+    try {
+        Math.random = () => 0;
+        const smartOrder = rankTravelDogs(dogs, 'smart').map(item => item.id);
+        assert.deepEqual(smartOrder.slice(0, 2).sort(), ['2', '3']);
+        assert.deepEqual(smartOrder.slice(2), ['4', '1']);
+
+        const randomOrder = rankTravelDogs(dogs, 'random').map(item => item.id);
+        assert.deepEqual(randomOrder.slice().sort(), ['1', '2', '3', '4']);
+    } finally {
+        Math.random = origRandom;
+    }
+});

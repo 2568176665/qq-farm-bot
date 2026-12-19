@@ -64,6 +64,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_buy_allow_coupon: boolean;
   travel_auto_buy_allow_diamond: boolean;
   travel_auto_guard_swap: boolean;
+  /** 宠物旅行选狗策略：smart=最快一档随机、random=随机、fastest=固定最快 */
+  travel_auto_dog_strategy?: 'smart' | 'random' | 'fastest';
   /** 自动收取好友赠来的明信片（重复卡会由服务端折成碎片，一并收下） */
   travel_auto_claim_card: boolean;
   /** 自动领取四川图鉴（卡册）进度达标但还没领的档位奖励 */

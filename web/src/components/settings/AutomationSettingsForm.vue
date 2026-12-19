@@ -699,6 +699,17 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation.travel_auto_buy_food" class="automation-setting-item" label="食物库存为 0 时自动购买" />
               </div>
             </div>
+            <div class="max-w-xs">
+              <BaseSelect
+                v-model="settings.automation.travel_auto_dog_strategy"
+                label="选狗策略"
+                :options="[
+                  { label: '固定最快（速度最高优先）', value: 'fastest' },
+                  { label: '智能（最快一档里随机）', value: 'smart' },
+                  { label: '全随机（任意可出行犬只）', value: 'random' },
+                ]"
+              />
+            </div>
 
             <div v-if="settings.automation.travel_auto_buy_food" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div class="automation-setting-item">

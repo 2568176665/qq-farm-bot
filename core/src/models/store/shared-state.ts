@@ -96,6 +96,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_buy_allow_diamond: false,
         /** 高加点狗在看守时先收回，出发后让另一条狗接替看护 */
         travel_auto_guard_swap: true,
+        travel_auto_dog_strategy: 'fastest',
         /** 收件箱里的好友赠卡（含重复卡折成的碎片）默认自动收下 */
         travel_auto_claim_card: true,
         /** 图鉴进度达标就自动领取对应档位奖励（幂等，已领的不会重复发） */
@@ -529,6 +530,8 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
                     ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : '';
             } else if (k === 'rare_shop_stagger_minutes') {
                 cfg.automation.rare_shop_stagger_minutes = Math.max(0, Math.min(59, Math.floor(Number(v) || 0)));
+            } else if (k === 'travel_auto_dog_strategy') {
+                (cfg.automation as any)[k] = v === 'smart' || v === 'random' || v === 'fastest' ? v : 'fastest';
             } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
                 // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
                 (cfg.automation as any)[k] = Array.isArray(v)

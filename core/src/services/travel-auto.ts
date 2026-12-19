@@ -113,15 +113,47 @@ function isTraveling(state: any): boolean {
         || number(state?.trip?.remainingSec) > 0;
 }
 
+export type TravelDogStrategy = 'smart' | 'random' | 'fastest';
+
+export function normalizeTravelDogStrategy(value: unknown): TravelDogStrategy {
+    if (value === 'smart' || value === 'random' || value === 'fastest') return value;
+    return 'fastest';
+}
+
+function shuffleArray<T>(list: T[]): T[] {
+    const out = list.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
+
 /** 按旅行加点降序（同分按 id 降序，与配置表里越靠后的狗越高级一致）。 */
-export function rankTravelDogs(dogs: any[]): any[] {
-    return (Array.isArray(dogs) ? dogs : [])
+export function rankTravelDogs(dogs: any[], strategy: unknown = 'fastest'): any[] {
+    const mode = normalizeTravelDogStrategy(strategy);
+    const sorted = (Array.isArray(dogs) ? dogs : [])
         .filter(dog => dog && dog.unlocked === true)
         .slice()
         .sort((a: any, b: any) =>
             number(b.speedBonus) - number(a.speedBonus)
             || number(b.speed) - number(a.speed)
             || number(b.id) - number(a.id));
+    if (mode === 'random') return shuffleArray(sorted);
+    if (mode === 'smart') {
+        const result: any[] = [];
+        let i = 0;
+        while (i < sorted.length) {
+            const tierSpeedBonus = number(sorted[i].speedBonus);
+            const tierSpeed = number(sorted[i].speed);
+            let j = i + 1;
+            while (j < sorted.length && number(sorted[j].speedBonus) === tierSpeedBonus && number(sorted[j].speed) === tierSpeed) j++;
+            result.push(...shuffleArray(sorted.slice(i, j)));
+            i = j;
+        }
+        return result;
+    }
+    return sorted;
 }
 
 function isRestingDog(dog: any): boolean {
@@ -690,11 +722,12 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
      */
     const pickTripDog = async (): Promise<any | null> => {
         const allowSwap = automation.travel_auto_guard_swap === true;
+        const dogStrategy = normalizeTravelDogStrategy(automation.travel_auto_dog_strategy);
         const triedWithdraw = new Set<string>();
         // 狗的数量不多；每成功收回一次就重置一轮重扫，最多 8 轮足够覆盖满编
         for (let round = 0; round < 8; round++) {
             let withdrew = false;
-            for (const row of rankTravelDogs(state?.dogs)) {
+            for (const row of rankTravelDogs(state?.dogs, dogStrategy)) {
                 if (!canTravelIgnoringGuard(row)) continue;
                 if (row.guarding !== true) return row;
                 if (!allowSwap || triedWithdraw.has(String(row.id))) continue;
@@ -926,6 +959,7 @@ module.exports = {
     startTravelTimer,
     isTravelAutomationEnabled,
     rankTravelDogs,
+    normalizeTravelDogStrategy,
     canTravel,
     canTravelIgnoringGuard,
     canGuard,

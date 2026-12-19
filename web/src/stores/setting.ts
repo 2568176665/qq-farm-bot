@@ -91,6 +91,7 @@ export interface AutomationConfig {
   travel_auto_buy_allow_coupon?: boolean
   travel_auto_buy_allow_diamond?: boolean
   travel_auto_guard_swap?: boolean
+  travel_auto_dog_strategy?: 'smart' | 'random' | 'fastest'
   travel_auto_claim_card?: boolean
   /** 自动领取四川图鉴进度达标档位的奖励 */
   travel_auto_claim_book_progress?: boolean
