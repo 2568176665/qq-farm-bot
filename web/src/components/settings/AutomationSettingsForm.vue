@@ -352,6 +352,19 @@ const ranchFeedStages = [
         </section>
 
         <section class="farm-card rounded-2xl p-4">
+          <h4 class="mb-3 font-bold">
+            琼酿换万金
+          </h4>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每天自动领取黑布林种子" />
+            <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动三轮酿造并在分享后出售" />
+          </div>
+          <p class="mt-3 text-xs text-[var(--ui-muted)]">
+            默认关闭，需手动开启。开启后每 10 分钟检查一次：领种子按天去重；有黑布林时自动全选投入、逐轮酿造至第 3 轮并分享按 1.5 倍出售。
+          </p>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
               <span class="i-carbon-chemistry text-xl" />

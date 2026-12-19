@@ -59,6 +59,9 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         solar_calendar_claim_events: true,
         solar_calendar_claim_seasons: true,
         solar_calendar_answer_quiz: true,
+        /** 琼酿换万金自动任务默认关闭，避免未确认时自动动用背包黑布林酿造出售 */
+        qingmei_auto_claim_seed: false,
+        qingmei_auto_brew_sell: false,
         land_upgrade: true,
         friend: true,
         friend_auto_accept: true,

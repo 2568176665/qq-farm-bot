@@ -24,6 +24,10 @@ export interface AutomationConfig extends RanchAutomationConfig {
   solar_calendar_claim_events: boolean;
   solar_calendar_claim_seasons: boolean;
   solar_calendar_answer_quiz: boolean;
+  /** 琼酿换万金：自动领取每日黑布林种子（默认关） */
+  qingmei_auto_claim_seed: boolean;
+  /** 琼酿换万金：自动酿造并分享出售（默认关） */
+  qingmei_auto_brew_sell: boolean;
   land_upgrade: boolean;
   friend: boolean;
   friend_auto_accept: boolean;

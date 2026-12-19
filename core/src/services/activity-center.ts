@@ -8,7 +8,7 @@ import { withDirectoryDetails } from './activity-center/rules';
 import { withSupplementalRules } from './activity-center/supplement';
 
 const LongModule = require('long');
-const { sendMsgAsync, GatewayError } = require('../utils/network');
+const { sendMsgAsync, GatewayError, getUserState } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds } = require('../config/gameConfig');
 const { getServerTimeSec, getSystemDateKey, toTimeSec } = require('../utils/utils');
@@ -342,6 +342,7 @@ const {
     getMutantEffectsByIds,
     getActivityWindows,
     getSystemDateKey,
+    getUserState,
     reportActivityShare,
     int64String,
     int64Number,
