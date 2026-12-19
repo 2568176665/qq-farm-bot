@@ -6,10 +6,21 @@ export {};
 
 const { inScene, rpc } = require('./transport');
 const { animalMap, mutationMap, itemMap, itemDto, quantity, sumItems, signature, error } = require('./model');
+const { normalizeGiantBookState } = require('./giant-book-target');
 const illustratedSort = new Map(illustratedConfig.map(row => [row.param, row.sort]));
 const giantProducts = new Map<number, number>();
+const giantBookTargets: Array<{ animalId: number; fruitId: number; sort: number; name: string }> = [];
 for (const [animalId, mutation] of mutationMap) {
-    giantProducts.set(animalMap.get(animalId).product_item.id, mutation.giant_product_item);
+    const animal = animalMap.get(animalId);
+    if (!animal) continue;
+    const fruitId = Number(animal.product_item.id);
+    giantProducts.set(fruitId, mutation.giant_product_item);
+    giantBookTargets.push({
+        animalId: Number(animalId),
+        fruitId,
+        sort: illustratedSort.get(fruitId) ?? fruitId,
+        name: String(animal.name || itemDto({ id: fruitId, count: 1 }).name || `动物${animalId}`),
+    });
 }
 // 图鉴条目按产物 ID 排列，这里反查动物配置，给图鉴补成长节奏与巨大体重区间。
 const animalByProduct = new Map<number, any>();
@@ -54,6 +65,25 @@ async function readNormalBook(): Promise<any> {
     const normal = await rpc('book', { type: 101 });
     if (normal.type !== 101) throw error('RANCH_RESPONSE_MISMATCH', '牧场图鉴类型不匹配');
     return normal;
+}
+
+async function readGiantBookEntries(): Promise<any[]> {
+    const normal = await readNormalBook();
+    if (!Array.isArray(normal.list)) throw error('RANCH_RESPONSE_MISMATCH', '牧场图鉴列表格式无效，无法确认巨大图鉴进度');
+    if (!normal.list.length) throw error('RANCH_RESPONSE_MISMATCH', '牧场图鉴列表为空，无法确认巨大图鉴进度');
+    const byFruit = new Map<number, any>();
+    for (const entry of normal.list) {
+        const fruitId = Number(entry?.fruit_id) || 0;
+        if (fruitId) byFruit.set(fruitId, entry);
+    }
+    const entries = giantBookTargets.flatMap(target => {
+        const row = byFruit.get(target.fruitId);
+        if (!row) return [];
+        const giant = normalizeGiantBookState(row.giant);
+        return [{ ...target, giantUnlocked: giant.unlocked, giantTier: giant.tier, complete: giant.complete }];
+    }).sort((a: any, b: any) => a.sort - b.sort || a.fruitId - b.fruitId || a.animalId - b.animalId);
+    if (!entries.length) throw error('RANCH_RESPONSE_MISMATCH', '牧场巨大图鉴条目缺失，无法确认巨大图鉴进度');
+    return entries;
 }
 
 const SHINE_COLORS: Record<number, string> = { 1: '黄金', 2: '紫晶', 3: '蓝晶', 4: '白晶', 5: '黑晶' };
@@ -290,4 +320,4 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
     return { rewards, completed: plan.count };
 }
 
-module.exports = { getBook, prepareBookClaim, claimBook, clearGiantBookNew };
+module.exports = { getBook, getGiantBookEntries: readGiantBookEntries, prepareBookClaim, claimBook, clearGiantBookNew };

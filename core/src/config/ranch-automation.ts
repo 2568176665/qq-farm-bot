@@ -4,6 +4,11 @@ const RANCH_FEED_STAGES = ['any', 'longest', 'to_production', 'near_harvest'] as
 export type RanchFeedStage = typeof RANCH_FEED_STAGES[number];
 export const RANCH_NEAR_HARVEST_MS = 10 * 60_000;
 
+export const RANCH_STRATEGIES = ['level', 'preferred', 'bag_priority', 'giant_book'] as const;
+export type RanchStrategy = typeof RANCH_STRATEGIES[number];
+export const RANCH_FALLBACK_STRATEGIES = ['level', 'preferred'] as const;
+export type RanchFallbackStrategy = typeof RANCH_FALLBACK_STRATEGIES[number];
+
 export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_harvest: true,
     ranch_produce: true,
@@ -36,8 +41,10 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_share: true,
     ranch_daily_benefit: true,
     ranch_check_minutes: 5,
-    ranch_strategy: 'level' as 'level' | 'preferred' | 'bag_priority',
-    ranch_bag_fallback: 'level' as 'level' | 'preferred',
+    ranch_strategy: 'level' as RanchStrategy,
+    ranch_bag_fallback: 'level' as RanchFallbackStrategy,
+    // 自动点亮巨大图鉴没有当前可购买目标时使用的回退策略，独立于背包缺货回退。
+    ranch_giant_book_fallback: 'level' as RanchFallbackStrategy,
     ranch_coop_animal: 0,
     ranch_shed_animal: 0,
     ranch_coop_cub_priority: [] as number[],
@@ -76,10 +83,13 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
         }
         return value;
     }
-    if (key === 'ranch_strategy' || key === 'ranch_bag_fallback') {
-        const allowed = key === 'ranch_strategy' ? ['level', 'preferred', 'bag_priority'] : ['level', 'preferred'];
-        if (!allowed.includes(String(value))) throw Object.assign(new Error('请选择有效的养殖策略'), { code: 'INVALID_CONFIG' });
-        return String(value);
+    if (key === 'ranch_strategy') {
+        if (!RANCH_STRATEGIES.includes(String(value) as RanchStrategy)) throw Object.assign(new Error('请选择有效的养殖策略'), { code: 'INVALID_CONFIG' });
+        return String(value) as RanchStrategy;
+    }
+    if (key === 'ranch_bag_fallback' || key === 'ranch_giant_book_fallback') {
+        if (!RANCH_FALLBACK_STRATEGIES.includes(String(value) as RanchFallbackStrategy)) throw Object.assign(new Error('请选择有效的养殖策略'), { code: 'INVALID_CONFIG' });
+        return String(value) as RanchFallbackStrategy;
     }
     if (key === 'ranch_coop_animal' || key === 'ranch_shed_animal') {
         const id = Number(value);

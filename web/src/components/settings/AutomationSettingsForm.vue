@@ -152,6 +152,7 @@ const ranchStrategies = [
   { label: '按已解锁等级', value: 'level' },
   { label: '指定动物', value: 'preferred' },
   { label: '优先背包幼崽', value: 'bag_priority' },
+  { label: '自动点亮巨大图鉴', value: 'giant_book' },
 ]
 const ranchFeedStages = [
   { label: '可喂养时就用', value: 'any' },
@@ -242,7 +243,8 @@ const ranchFeedStages = [
           <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <BaseSelect v-model="settings.automation.ranch_strategy" label="养殖策略" :options="ranchStrategies" />
             <BaseSelect v-if="settings.automation.ranch_strategy === 'bag_priority'" v-model="settings.automation.ranch_bag_fallback" label="同类幼崽用完后" :options="ranchStrategies.slice(0, 2)" />
-            <template v-if="settings.automation.ranch_strategy === 'preferred' || settings.automation.ranch_strategy === 'bag_priority' && settings.automation.ranch_bag_fallback === 'preferred'">
+            <BaseSelect v-if="settings.automation.ranch_strategy === 'giant_book'" v-model="settings.automation.ranch_giant_book_fallback" label="无可购未点亮目标时" :options="ranchStrategies.slice(0, 2)" />
+            <template v-if="settings.automation.ranch_strategy === 'preferred' || settings.automation.ranch_strategy === 'bag_priority' && settings.automation.ranch_bag_fallback === 'preferred' || settings.automation.ranch_strategy === 'giant_book' && settings.automation.ranch_giant_book_fallback === 'preferred'">
               <p v-if="ranchAnimalOptionsLoading" class="col-span-full text-sm text-ink-3" role="status">
                 正在读取牧场动物选项…
               </p>

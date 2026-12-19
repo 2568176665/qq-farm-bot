@@ -36,6 +36,7 @@ export interface AutomationConfig {
   ranch_check_minutes?: number
   ranch_strategy?: string
   ranch_bag_fallback?: string
+  ranch_giant_book_fallback?: string
   ranch_coop_animal?: number
   ranch_shed_animal?: number
   ranch_coop_cub_priority?: number[]

@@ -11,6 +11,8 @@ const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
 const { cubMap, quantity } = require('./model');
 const { prepareAction, operate } = require('./actions');
+const { getGiantBookEntries } = require('./book');
+const { selectGiantBookTarget, resolveRanchAnimalStrategy } = require('./giant-book-target');
 const { getServerTimeSec, log, randomDelay } = require('../../utils/utils');
 const { getShopGoodsById } = require('../../config/gameConfig');
 const reservations = require('./operation-state');
@@ -166,7 +168,7 @@ function getRoutineState(): any {
 }
 
 function selectAnimal(goods: any[], settings: RanchAutomationConfig, kind: number): any {
-    const strategy = settings.ranch_strategy === 'bag_priority' ? settings.ranch_bag_fallback : settings.ranch_strategy;
+    const strategy = resolveRanchAnimalStrategy(settings);
     const preferred = kind === 1 ? settings.ranch_coop_animal : settings.ranch_shed_animal;
     const candidates = goods.filter(good => good.available && good.animal?.enable_flag
         && good.animal.husbandry_type === (kind === 1 ? '窝' : '棚') && good.price.id === 1007 && BigInt(good.price.count) > 0n);
@@ -271,7 +273,7 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                 const count = money > 0n ? money / BigInt(good.price.count) : 0n;
                 return Number(count < BigInt(wanted) ? count : BigInt(wanted));
             };
-            async function act(key: string, action: string, input: any = {}, currency?: number, progress?: string, expectedRewardId?: number): Promise<boolean> {
+            async function act(key: string, action: string, input: any = {}, currency?: number, progress?: string, expectedRewardId?: number, stillValid?: () => boolean): Promise<boolean> {
                 const feedStageKey = action === 'feed'
                     ? input.bucketType === 2 ? 'ranch_feed_normal_stage' : 'ranch_feed_organic_stage'
                     : undefined;
@@ -279,7 +281,8 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                 const canLabel = key === 'ranch_feed_organic' ? '有机罐头'
                     : key === 'ranch_feed_normal' ? (feedStage === 'longest' ? '普通罐头（仅最长阶段）' : '普通罐头') : '';
                 const isEnabled = () => enabled(key) && (key !== 'ranch_grass_buy' || enabled('ranch_grass'))
-                    && (!feedStageKey || getAutomation()[feedStageKey] === feedStage);
+                    && (!feedStageKey || getAutomation()[feedStageKey] === feedStage)
+                    && (!stillValid || stillValid());
                 if (!isEnabled()) return false;
                 const step = `${action}:${JSON.stringify(input)}${progress === undefined ? '' : `:${progress}`}`;
                 if (completedSteps.has(step)) return false;
@@ -420,13 +423,19 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
             }
 
             if (enabled('ranch_buy')) {
-                const bagFirst = auto.ranch_strategy === 'bag_priority';
+                const buyStrategy = auto.ranch_strategy;
+                const giantBookFallback = auto.ranch_giant_book_fallback;
+                const stillGiantBookBuy = () => {
+                    const current = getAutomation();
+                    return current.ranch_strategy === 'giant_book' && current.ranch_giant_book_fallback === giantBookFallback;
+                };
+                const bagFirst = buyStrategy === 'bag_priority';
                 const pens: any[] = raw.cells.facilities.filter((f: any) => f.state === 1 && f.ranch?.animal_count < f.ranch?.capacity);
                 const vacancies = (id: string) => {
                     const ranch = raw.cells.facilities.find((f: any) => quantity(f.instance_id) === id)?.ranch;
                     return ranch ? Math.max(0, ranch.capacity - ranch.animal_count) : 0;
                 };
-                async function placeCubs(pen: any, animalId?: number): Promise<boolean> {
+                async function placeCubs(pen: any, animalId?: number, stillValid?: () => boolean): Promise<boolean> {
                     const ranchId = quantity(pen.instance_id);
                     const isCoop = pen.ranch.husbandry_type === 1;
                     const ordered = isCoop ? auto.ranch_coop_cub_priority : auto.ranch_shed_cub_priority;
@@ -436,12 +445,13 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                     stock.sort((a: any, b: any) => (bagFirst ? (ranks.get(a.id) ?? ordered.length) - (ranks.get(b.id) ?? ordered.length) : 0)
                         || b.animalId - a.animalId || a.id - b.id);
                     for (const item of stock) {
+                        if (stillValid && !stillValid()) return false;
                         const room = BigInt(vacancies(ranchId));
                         if (room === 0n) break;
                         const usable = available(item.id);
                         const count = Number(room < usable ? room : usable);
                         // 库存和空位重新确认后才能续放；已有未决操作时不转去购买同一栏位。
-                        if (count > 0 && !await act('ranch_buy', 'place', { ranchId, itemId: item.id, count }, undefined, `${usable}:${room}`)) return false;
+                        if (count > 0 && !await act('ranch_buy', 'place', { ranchId, itemId: item.id, count }, undefined, `${usable}:${room}`, undefined, stillValid)) return false;
                     }
                     return true;
                 }
@@ -454,12 +464,60 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                 if (purchasePens.length) await phase('buy', async () => {
                     checkpoint();
                     const shop = await catalog(raw, 5);
+                    let giantBookEntries: any[] | null = null;
+                    if (buyStrategy === 'giant_book') {
+                        if (!stillGiantBookBuy()) {
+                            log('牧场', '自动点亮巨大图鉴设置已变化，放弃本轮补栏目标', { module: 'ranch', event: 'ranch_giant_book_target', result: 'skipped' });
+                            return;
+                        }
+                        try {
+                            giantBookEntries = await getGiantBookEntries();
+                        } catch (cause: any) {
+                            // 图鉴读取或结构校验失败时不得回退购买，避免按不完整信息消耗金券。
+                            log('牧场', `自动点亮巨大图鉴读取失败，本轮跳过补栏：${cause.message}`, { module: 'ranch', event: 'ranch_giant_book_read', result: 'error' });
+                            return;
+                        }
+                        checkpoint();
+                        if (!stillGiantBookBuy()) {
+                            log('牧场', '自动点亮巨大图鉴设置已变化，放弃本轮补栏目标', { module: 'ranch', event: 'ranch_giant_book_target', result: 'skipped' });
+                            return;
+                        }
+                    }
+                    const targetsByKind = new Map<number, any>();
+                    const loggedKinds = new Set<number>();
                     for (const pen of purchasePens) {
-                        const selected = selectAnimal(shop.goods, auto, pen.ranch.husbandry_type);
-                        if (!selected || !bagFirst && !await placeCubs(pen, selected.animal.id)) continue;
+                        const kind = Number(pen.ranch.husbandry_type);
+                        const stillValid = buyStrategy === 'giant_book' ? stillGiantBookBuy : undefined;
+                        if (stillValid && !stillValid()) return;
+                        let selected: any;
+                        if (giantBookEntries) {
+                            if (!targetsByKind.has(kind)) targetsByKind.set(kind, selectGiantBookTarget(giantBookEntries, shop.goods, kind));
+                            const target = targetsByKind.get(kind);
+                            selected = target ? target.good : selectAnimal(shop.goods, auto, kind);
+                            if (!loggedKinds.has(kind)) {
+                                loggedKinds.add(kind);
+                                const kindName = kind === 1 ? '窝' : '棚';
+                                if (target) {
+                                    const targetName = target.good.animal?.name || target.entry?.name || target.good.reward?.name || '目标动物';
+                                    log('牧场', `自动点亮巨大图鉴：${kindName}补栏目标为${targetName}`, { module: 'ranch', event: 'ranch_giant_book_target', result: 'ok' });
+                                } else {
+                                    const fallbackName = giantBookFallback === 'preferred' ? '按指定动物' : '按等级优先';
+                                    log('牧场', `自动点亮巨大图鉴：${kindName}没有当前可购买的未点亮目标，回退为${fallbackName}`, { module: 'ranch', event: 'ranch_giant_book_target', result: 'skipped' });
+                                }
+                            }
+                        } else {
+                            selected = selectAnimal(shop.goods, auto, kind);
+                        }
+                        if (!selected || (!bagFirst && !await placeCubs(pen, selected.animal.id, stillValid))) {
+                            if (stillValid && !stillValid()) return;
+                            continue;
+                        }
                         const id = quantity(pen.instance_id);
                         const count = affordable(selected, Math.min(vacancies(id), selected.maxCount, selected.remaining ?? Infinity));
-                        if (count > 0) await act('ranch_buy', 'buy', { shopId: 5, goodsId: selected.id, count, autoPlace: true }, 1007, `${id}:${available(1007)}`);
+                        if (count > 0) {
+                            const acted = await act('ranch_buy', 'buy', { shopId: 5, goodsId: selected.id, count, autoPlace: true }, 1007, `${id}:${available(1007)}`, undefined, stillValid);
+                            if (stillValid && !acted && !stillValid()) return;
+                        }
                     }
                 });
             }
