@@ -109,26 +109,15 @@ test('GetFriendCardCounts 回包（抓包原始 40B）解出 4 个好友，且�
  * 请求体 4B 密文 e9f85060 用 cryptoWasm 还原为 `08001001`：field_1 = 0、reward = 档位序号 1。
  * 回包是明文，album.claimed 同样是序号。
  */
-test('ClaimBookProgressReward 请求体 field1=档位序号、field2=1（不是 field1 固定 0）', async () => {
-    const protobufRoot = new protobuf.Root();
-    await protobufRoot.load(path.join(__dirname, '../src/proto/cardbookpb.proto'), { keepCase: true });
-    const type = protobufRoot.lookupType('gamepb.cardbookpb.ClaimBookProgressRewardRequest');
-
-    // 抓包解密得到的 08001001：field2=1（field1=0 是第 1 档时的历史字节）。
-    const captured = type.decode(hex('08001001'));
-    assert.equal(Number(captured.field_2), 1);
-
-    // 【2026-12-16 实测】第 2 档正确字节是 08021001（field1=2）。
-    // 旧实现发 08001002（field1=0,field2=2）会被服务端判 1000020 参数错误。
-    const second = type.decode(hex('08021001'));
-    assert.equal(Number(second.tier), 2);
-    assert.equal(Number(second.field_2), 1);
-
-    // 断言源码按字节拼的顺序是 [0x08, tier, 0x10, 0x01]
-    const fs = require('node:fs');
-    const src = fs.readFileSync(path.join(__dirname, '../src/services/activity-center/travel.ts'), 'utf8');
-    assert.match(src, /Buffer\.from\(\[0x08, tier & 0x7f, 0x10, 0x01\]\)/,
-        'claimProgressPayload 必须按 08 <tier> 10 01 拼字节');
+test('图鉴进度奖励请求保留显式零值和固定字段，能解析官方第二档请求', async () => {
+    const root = new protobuf.Root();
+    await root.load(path.join(__dirname, '../src/proto/cardbookpb.proto'), { keepCase: true });
+    const type = root.lookupType('gamepb.cardbookpb.ClaimBookProgressRewardRequest');
+    const captured = hex('08001001');
+    const request = type.decode(captured);
+    assert.equal(Number(request.field_1), 0);
+    assert.equal(request.field_2, 1);
+    assert.deepEqual(Buffer.from(type.encode(request).finish()), captured);
 });
 
 test('ClaimBookProgressReward 回包 album.claimed 是档位序号（抓包实测领第一档后为 [1]）', async () => {

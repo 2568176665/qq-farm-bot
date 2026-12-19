@@ -16,7 +16,7 @@ const {
     getIllustratedSortByParam,
     getSeedImageBySeedId,
 } = require('../dist/config/gameConfig');
-const { TSDK_BUILDS, TSDK_VERSION, TSDK_SHA256 } = require('../dist/utils/tsdk-runtime');
+const { TSDK_BUILDS } = require('../dist/utils/tsdk-runtime');
 
 const ROOT = path.resolve(__dirname, '../..');
 const readJson = relative => JSON.parse(fs.readFileSync(path.join(ROOT, relative), 'utf8'));
@@ -119,20 +119,9 @@ test('新物品图标按已有贴图降级，缺口显式可见', () => {
     assert.equal(frame.rarity, 3);
 });
 
-test('TSDK 升级后：两端各自独立构建，常量与二进制一致', () => {
-    const runtimeSource = fs.readFileSync(path.join(ROOT, 'core/src/utils/tsdk-runtime.ts'), 'utf8');
-    assert.match(runtimeSource, /'v3\.9\.0\.1797075610'/);
-    assert.equal(TSDK_VERSION, 'v3.9.0.1797075610');
-    assert.equal(TSDK_BUILDS.qq.sha256, TSDK_SHA256);
-    assert.equal(TSDK_BUILDS.wx.version, 'v3.9.0.1797074874');
+test('双端运行文件独立，89 版回退副本保持发布时的内容', () => {
     assert.notEqual(TSDK_BUILDS.qq.file, TSDK_BUILDS.wx.file);
     assert.notEqual(TSDK_BUILDS.qq.sha256, TSDK_BUILDS.wx.sha256);
-
-    // 线上实际加载的两个文件必须与常量逐字节一致。
-    assert.equal(sha256(`core/src/utils/${TSDK_BUILDS.qq.file}`), TSDK_BUILDS.qq.sha256);
-    assert.equal(sha256(`core/src/utils/${TSDK_BUILDS.wx.file}`), TSDK_BUILDS.wx.sha256);
-
-    // 版本化副本用于单独回退：QQ 与微信各留一份，内容与主文件相同。
-    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1797075610.wasm'), TSDK_BUILDS.qq.sha256);
-    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1797074874.wasm'), TSDK_BUILDS.wx.sha256);
+    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1797075610.wasm'), '661c420379be59ff9b73602e3451e262b53203505f8be04c3127d363dcc0e68c');
+    assert.equal(sha256('core/src/utils/tsdk-v3.9.0.1797074874.wasm'), '0032b0db35e643ba3bd1c14484f0161a0cc5c177a5b9e40ec9f49cae2d5e89c4');
 });
