@@ -7,6 +7,12 @@ const { tmpdir } = require('node:os');
 process.env.FARM_DATA_DIR = join(tmpdir(), randomUUID());
 const config = require('../core/dist/config/gameConfig');
 const { getPlantRankings, getPlantRankingsJson } = require('../core/dist/services/analytics');
+const account = require('../core/dist/models/store/account-config');
+const accounts = ['one', 'two'];
+accounts.forEach((id, index) => account.setAccountConfigSnapshot(id, {
+    automation: { farm: !index, travel_auto_invite_uids: ['12345'] },
+    friendBlacklist: [123, 456],
+}, false));
 const sorts = ['exp', 'fert', 'gold', 'profit', 'fert_profit', 'level', 'unknown'];
 const plantIds = config.getAllPlants().map(p => p.id);
 const workloads = [
@@ -16,6 +22,8 @@ const workloads = [
     ['装扮和宠物分类', [18, 30, 8], config.getItemsByType],
     ['生长阶段', plantIds, config.getPlantGrowPhases],
     ['生长时长', plantIds, config.getPlantGrowTime],
+    ['巡查开关', accounts, id => Number(account.isAutomationOn('farm', id))],
+    ['好友黑名单', accounts, account.getFriendBlacklist],
 ];
 
 for (const [name, keys, read] of workloads) {

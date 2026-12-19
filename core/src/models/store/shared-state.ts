@@ -423,10 +423,6 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeFertilizerLandTypes(srcAutomation[key], DEFAULT_FERTILIZER_LAND_TYPES);
             continue;
         }
-        if (key === 'ranch_coop_cub_priority' || key === 'ranch_shed_cub_priority') {
-            automation[key] = [...(srcAutomation[key] ?? automation[key])];
-            continue;
-        }
         if (key === 'close_friend_auto_gids') {
             automation.close_friend_auto_gids = normalizeKnownFriendGids(srcAutomation.close_friend_auto_gids, []);
             continue;
@@ -435,7 +431,11 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation.close_friend_auto_interval_minutes = Math.max(5, Math.min(1440, Math.floor(Number(srcAutomation.close_friend_auto_interval_minutes) || automation.close_friend_auto_interval_minutes)));
             continue;
         }
-        if (srcAutomation[key] !== undefined) (automation as any)[key] = (srcAutomation as any)[key];
+        if (Array.isArray(automation[key])) {
+            const value = srcAutomation[key];
+            (automation as any)[key] = Array.isArray(value) ? [...value] : [...automation[key]];
+        }
+        else if (srcAutomation[key] !== undefined) (automation as any)[key] = srcAutomation[key];
     }
 
     const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
@@ -752,7 +752,7 @@ accountFallbackConfig = {
 };
 
 const globalConfig: GlobalConfig = {
-    accountConfigs: {},
+    accountConfigs: Object.create(null),
     defaultAccountConfig: cloneAccountConfig(DEFAULT_ACCOUNT_CONFIG),
     ui: {
         theme: 'light',

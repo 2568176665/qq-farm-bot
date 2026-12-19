@@ -89,57 +89,27 @@ function ensureAccountConfig(accountId: unknown, options: { persist?: boolean } 
     return cloneAccountConfig(globalConfig.accountConfigs[id]);
 }
 
+// 配置在加载和写入时已经归一化。这里只借用当前引用，向调用方返回的集合必须独立。
+function readAccount(accountId?: unknown): Readonly<AccountConfig> {
+    const id = sharedState.resolveAccountId(accountId);
+    return (id && globalConfig.accountConfigs[id]) || sharedState.accountFallbackConfig;
+}
+
 function getAutomation(accountId?: unknown): AutomationConfig {
-    const automation = { ...getAccountConfigSnapshot(accountId).automation };
-    automation.fertilizer_land_types = normalizeFertilizerLandTypes(automation.fertilizer_land_types);
-    return automation;
+    const { automation } = readAccount(accountId);
+    return {
+        ...automation,
+        fertilizer_land_types: [...automation.fertilizer_land_types],
+        close_friend_auto_gids: [...automation.close_friend_auto_gids],
+        travel_auto_invite_uids: [...automation.travel_auto_invite_uids],
+        travel_auto_accept_uids: [...automation.travel_auto_accept_uids],
+        ranch_coop_cub_priority: [...automation.ranch_coop_cub_priority],
+        ranch_shed_cub_priority: [...automation.ranch_shed_cub_priority],
+    };
 }
 
 function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof globalConfig.ui } {
-    const cfg = getAccountConfigSnapshot(accountId);
-    return {
-        automation: { ...cfg.automation },
-        plantingStrategy: cfg.plantingStrategy,
-        preferredSeedId: cfg.preferredSeedId,
-        intervals: { ...cfg.intervals },
-        friendQuietHours: { ...cfg.friendQuietHours },
-        friendStealQuietHours: { ...cfg.friendStealQuietHours },
-        knownFriendGids: [...(cfg.knownFriendGids || [])],
-        knownFriendGidSyncCooldownSec: cfg.knownFriendGidSyncCooldownSec,
-        friendsListCacheTtlSec: cfg.friendsListCacheTtlSec,
-        friendBlacklist: [...(cfg.friendBlacklist || [])],
-        friendItemAutoPlaceGids: [...(cfg.friendItemAutoPlaceGids || [])],
-        friendItemAutoPlaceItemIds: [...(cfg.friendItemAutoPlaceItemIds || [])],
-        friendItemAutoPlaceIntervalMinutes: cfg.friendItemAutoPlaceIntervalMinutes,
-        ranchFriendBlacklist: [...(cfg.ranchFriendBlacklist || [])],
-        plantBlacklist: [...(cfg.plantBlacklist || [])],
-        stealDelaySeconds: Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0)),
-        stealBlacklist: [...(cfg.stealBlacklist || [])],
-        stealMatureDelayMinutes: Math.max(0, Math.min(1440, Number(cfg.stealMatureDelayMinutes) || 0)),
-        plantOrderRandom: !!cfg.plantOrderRandom,
-        plantDelaySeconds: Math.max(0, Math.min(60, Number(cfg.plantDelaySeconds) || 0)),
-        fertilizerBuyOrganicCount: Math.max(0, Math.min(10000, Number(cfg.fertilizerBuyOrganicCount) || 0)),
-        fertilizerBuyOrganicThresholdHours: Math.max(0, Math.min(990, Number(cfg.fertilizerBuyOrganicThresholdHours) || 0)),
-        fertilizerBuyNormalCount: Math.max(0, Math.min(10000, Number(cfg.fertilizerBuyNormalCount) || 0)),
-        fertilizerBuyNormalThresholdHours: Math.max(0, Math.min(990, Number(cfg.fertilizerBuyNormalThresholdHours) || 0)),
-        fertilizerBuyCheckIntervalMinutes: Math.max(1, Math.min(1440, Number(cfg.fertilizerBuyCheckIntervalMinutes) || 30)),
-        emailClaimHour: normalizeEmailClaimHour(cfg.emailClaimHour, sharedState.DEFAULT_ACCOUNT_CONFIG.emailClaimHour),
-        bagSeedPriority: [...(cfg.bagSeedPriority || [])],
-        bagSeedMultiLandReservationEnabled: !!cfg.bagSeedMultiLandReservationEnabled,
-        bagSeedLandTypes: cloneBagSeedLandTypes(cfg.bagSeedLandTypes),
-        bagSeedDefaultLandTypes: [...(cfg.bagSeedDefaultLandTypes || [])],
-        bagSeedFallbackStrategy: cfg.bagSeedFallbackStrategy,
-        plantingLandOverrides: normalizePlantingLandOverrides(cfg.plantingLandOverrides),
-        twoByTwoRegion: normalizeTwoByTwoRegion(cfg.twoByTwoRegion),
-        autoAcceptFriendMinLevel: cfg.autoAcceptFriendMinLevel,
-        autoAcceptRequireOwnLevel: !!cfg.autoAcceptRequireOwnLevel,
-        autoAcceptHarvestStealEnabled: !!cfg.autoAcceptHarvestStealEnabled,
-        autoAcceptHarvestStealHarvest: cfg.autoAcceptHarvestStealHarvest,
-        autoAcceptHarvestStealSteal: cfg.autoAcceptHarvestStealSteal,
-        kickoutRelogin: normalizeKickoutRelogin(cfg.kickoutRelogin),
-        kickoutDelayMinutes: normalizeKickoutDelayMinutes(cfg.kickoutDelayMinutes),
-        ui: { ...globalConfig.ui },
-    } as any;
+    return { ...getAccountConfigSnapshot(accountId), ui: { ...globalConfig.ui } };
 }
 
 interface ApplyConfigSnapshotOptions {
@@ -154,8 +124,7 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     const accountId = options.accountId;
     if (persist) require('./global-config');
 
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    const next = getAccountConfigSnapshot(accountId);
 
     if (cfg.automation && typeof cfg.automation === 'object') {
         for (const [k, v] of Object.entries(migrateRanchMarketAutomation(cfg.automation))) {
@@ -208,7 +177,7 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     }
 
     if (cfg.friendQuietHours && typeof cfg.friendQuietHours === 'object') {
-        const old = next.friendQuietHours || {};
+        const old = next.friendQuietHours;
         next.friendQuietHours = {
             enabled: cfg.friendQuietHours.enabled !== undefined ? !!cfg.friendQuietHours.enabled : !!old.enabled,
             start: normalizeTimeString(cfg.friendQuietHours.start, old.start || '23:00'),
@@ -220,7 +189,7 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     }
 
     if (cfg.friendStealQuietHours && typeof cfg.friendStealQuietHours === 'object') {
-        const oldSteal = next.friendStealQuietHours || {};
+        const oldSteal = next.friendStealQuietHours;
         next.friendStealQuietHours = {
             enabled: cfg.friendStealQuietHours.enabled !== undefined ? !!cfg.friendStealQuietHours.enabled : !!oldSteal.enabled,
             start: normalizeTimeString(cfg.friendStealQuietHours.start, oldSteal.start || '23:00'),
@@ -395,67 +364,67 @@ function setAutomation(key: string, value: unknown, accountId?: unknown): Return
 }
 
 function isAutomationOn(key: string, accountId?: unknown): boolean {
-    return !!(getAccountConfigSnapshot(accountId).automation as any)[key];
+    return !!(readAccount(accountId).automation as any)[key];
 }
 
 function getPreferredSeed(accountId?: unknown): number {
-    return getAccountConfigSnapshot(accountId).preferredSeedId;
+    return readAccount(accountId).preferredSeedId;
 }
 
 function getPlantingStrategy(accountId?: unknown): PlantingStrategy {
-    return getAccountConfigSnapshot(accountId).plantingStrategy;
+    return readAccount(accountId).plantingStrategy;
 }
 
 function getBagSeedPriority(accountId?: unknown): number[] {
-    return [...(getAccountConfigSnapshot(accountId).bagSeedPriority || [])];
+    return [...(readAccount(accountId).bagSeedPriority || [])];
 }
 
 function getBagSeedMultiLandReservationEnabled(accountId?: unknown): boolean {
-    return !!getAccountConfigSnapshot(accountId).bagSeedMultiLandReservationEnabled;
+    return !!readAccount(accountId).bagSeedMultiLandReservationEnabled;
 }
 
 function getBagSeedLandTypes(accountId?: unknown): Record<string, FertilizerLandType[]> {
-    return cloneBagSeedLandTypes(getAccountConfigSnapshot(accountId).bagSeedLandTypes);
+    return cloneBagSeedLandTypes(readAccount(accountId).bagSeedLandTypes);
 }
 
 function getBagSeedDefaultLandTypes(accountId?: unknown): FertilizerLandType[] {
-    return [...(getAccountConfigSnapshot(accountId).bagSeedDefaultLandTypes || [])];
+    return [...(readAccount(accountId).bagSeedDefaultLandTypes || [])];
 }
 
 function getBagSeedFallbackStrategy(accountId?: unknown): BagSeedFallbackStrategy {
-    return normalizeBagSeedFallbackStrategy(getAccountConfigSnapshot(accountId).bagSeedFallbackStrategy);
+    return normalizeBagSeedFallbackStrategy(readAccount(accountId).bagSeedFallbackStrategy);
 }
 
 function getPlantingLandOverrides(accountId?: unknown) {
-    return normalizePlantingLandOverrides(getAccountConfigSnapshot(accountId).plantingLandOverrides);
+    return normalizePlantingLandOverrides(readAccount(accountId).plantingLandOverrides);
 }
 
 function getTwoByTwoRegion(accountId?: unknown) {
-    return normalizeTwoByTwoRegion(getAccountConfigSnapshot(accountId).twoByTwoRegion);
+    return normalizeTwoByTwoRegion(readAccount(accountId).twoByTwoRegion);
 }
 
 function getKickoutRelogin(accountId?: unknown): boolean {
-    return normalizeKickoutRelogin(getAccountConfigSnapshot(accountId).kickoutRelogin);
+    return normalizeKickoutRelogin(readAccount(accountId).kickoutRelogin);
 }
 
 function getKickoutDelayMinutes(accountId?: unknown): number | null {
-    return normalizeKickoutDelayMinutes(getAccountConfigSnapshot(accountId).kickoutDelayMinutes);
+    return normalizeKickoutDelayMinutes(readAccount(accountId).kickoutDelayMinutes);
 }
 
 function getIntervals(accountId?: unknown): IntervalConfig {
-    return { ...getAccountConfigSnapshot(accountId).intervals };
+    return { ...readAccount(accountId).intervals };
 }
 
 function getFriendQuietHours(accountId?: unknown): QuietHoursConfig {
-    return { ...getAccountConfigSnapshot(accountId).friendQuietHours };
+    return { ...readAccount(accountId).friendQuietHours };
 }
 
 function getFriendStealQuietHours(accountId?: unknown): QuietHoursConfig {
-    return { ...getAccountConfigSnapshot(accountId).friendStealQuietHours };
+    return { ...readAccount(accountId).friendStealQuietHours };
 }
 
 function getKnownFriendGids(accountId?: unknown): number[] {
-    const config = getAccountConfigSnapshot(accountId);
+    const config = readAccount(accountId);
     const configGids = config.knownFriendGids || [];
 
     if (configGids.length > 0) {
@@ -471,8 +440,7 @@ function getKnownFriendGids(accountId?: unknown): number[] {
 }
 
 function setKnownFriendGids(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    const next = getAccountConfigSnapshot(accountId);
     const normalizedGids = normalizeKnownFriendGids(list, next.knownFriendGids);
     next.knownFriendGids = normalizedGids;
     setAccountConfigSnapshot(accountId, next);
@@ -483,7 +451,7 @@ function setKnownFriendGids(accountId: unknown, list: unknown[]): number[] {
 }
 
 function getKnownFriendGidSyncCooldownSec(accountId?: unknown): number {
-    return normalizeKnownFriendGidSyncCooldownSec(getAccountConfigSnapshot(accountId).knownFriendGidSyncCooldownSec);
+    return normalizeKnownFriendGidSyncCooldownSec(readAccount(accountId).knownFriendGidSyncCooldownSec);
 }
 
 function setKnownFriendGidSyncCooldownSec(accountId: unknown, sec: unknown): number {
@@ -498,7 +466,7 @@ function setKnownFriendGidSyncCooldownSec(accountId: unknown, sec: unknown): num
 }
 
 function getFriendsListCacheTtlSec(accountId?: unknown): number {
-    return normalizeFriendsListCacheTtlSec(getAccountConfigSnapshot(accountId).friendsListCacheTtlSec);
+    return normalizeFriendsListCacheTtlSec(readAccount(accountId).friendsListCacheTtlSec);
 }
 
 function setFriendsListCacheTtlSec(accountId: unknown, sec: unknown): number {
@@ -513,12 +481,11 @@ function setFriendsListCacheTtlSec(accountId: unknown, sec: unknown): number {
 }
 
 function getFriendBlacklist(accountId?: unknown): number[] {
-    return [...(getAccountConfigSnapshot(accountId).friendBlacklist || [])];
+    return [...(readAccount(accountId).friendBlacklist || [])];
 }
 
 function setFriendBlacklist(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    const next = getAccountConfigSnapshot(accountId);
     next.friendBlacklist = Array.isArray(list) ? list.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
     setAccountConfigSnapshot(accountId, next);
     return [...next.friendBlacklist];
@@ -539,7 +506,7 @@ function getFriendItemAutoPlaceConfig(accountId?: unknown): {
     itemIds: number[];
     intervalMinutes: number;
 } {
-    const cfg = getAccountConfigSnapshot(accountId);
+    const cfg = readAccount(accountId);
     return {
         gids: [...(cfg.friendItemAutoPlaceGids || [])],
         itemIds: [...(cfg.friendItemAutoPlaceItemIds || [])],
@@ -548,12 +515,11 @@ function getFriendItemAutoPlaceConfig(accountId?: unknown): {
 }
 
 function getRanchFriendBlacklist(accountId?: unknown): number[] {
-    return [...(getAccountConfigSnapshot(accountId).ranchFriendBlacklist || [])];
+    return [...(readAccount(accountId).ranchFriendBlacklist || [])];
 }
 
 function setRanchFriendBlacklist(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    const next = getAccountConfigSnapshot(accountId);
     next.ranchFriendBlacklist = Array.isArray(list) ? list.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
     setAccountConfigSnapshot(accountId, next);
     return [...next.ranchFriendBlacklist];
@@ -569,16 +535,15 @@ function addRanchFriendToBlacklist(accountId: unknown, gid: unknown): boolean {
 }
 
 function getStealDelaySeconds(accountId?: unknown): number {
-    return Math.max(0, Math.min(300, Number(getAccountConfigSnapshot(accountId).stealDelaySeconds) || 0));
+    return Math.max(0, Math.min(300, Number(readAccount(accountId).stealDelaySeconds) || 0));
 }
 
 function getStealBlacklist(accountId?: unknown): number[] {
-    return [...(getAccountConfigSnapshot(accountId).stealBlacklist || [])];
+    return [...(readAccount(accountId).stealBlacklist || [])];
 }
 
 function setStealBlacklist(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    const next = getAccountConfigSnapshot(accountId);
     next.stealBlacklist = Array.isArray(list)
         ? [...new Set(list.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))]
         : [];
@@ -587,64 +552,63 @@ function setStealBlacklist(accountId: unknown, list: unknown[]): number[] {
 }
 
 function getStealMatureDelayMinutes(accountId?: unknown): number {
-    return Math.max(0, Math.min(1440, Number(getAccountConfigSnapshot(accountId).stealMatureDelayMinutes) || 0));
+    return Math.max(0, Math.min(1440, Number(readAccount(accountId).stealMatureDelayMinutes) || 0));
 }
 
 function getPlantOrderRandom(accountId?: unknown): boolean {
-    return !!getAccountConfigSnapshot(accountId).plantOrderRandom;
+    return !!readAccount(accountId).plantOrderRandom;
 }
 
 function getPlantDelaySeconds(accountId?: unknown): number {
-    return Math.max(0, Math.min(60, Number(getAccountConfigSnapshot(accountId).plantDelaySeconds) || 0));
+    return Math.max(0, Math.min(60, Number(readAccount(accountId).plantDelaySeconds) || 0));
 }
 
 function getFertilizerBuyOrganicCount(accountId?: unknown): number {
-    return Math.max(0, Math.min(10000, Number(getAccountConfigSnapshot(accountId).fertilizerBuyOrganicCount) || 0));
+    return Math.max(0, Math.min(10000, Number(readAccount(accountId).fertilizerBuyOrganicCount) || 0));
 }
 
 function getFertilizerBuyOrganicThresholdHours(accountId?: unknown): number {
-    return Math.max(0, Math.min(990, Number(getAccountConfigSnapshot(accountId).fertilizerBuyOrganicThresholdHours) || 0));
+    return Math.max(0, Math.min(990, Number(readAccount(accountId).fertilizerBuyOrganicThresholdHours) || 0));
 }
 
 function getFertilizerBuyNormalCount(accountId?: unknown): number {
-    return Math.max(0, Math.min(10000, Number(getAccountConfigSnapshot(accountId).fertilizerBuyNormalCount) || 0));
+    return Math.max(0, Math.min(10000, Number(readAccount(accountId).fertilizerBuyNormalCount) || 0));
 }
 
 function getFertilizerBuyNormalThresholdHours(accountId?: unknown): number {
-    return Math.max(0, Math.min(990, Number(getAccountConfigSnapshot(accountId).fertilizerBuyNormalThresholdHours) || 0));
+    return Math.max(0, Math.min(990, Number(readAccount(accountId).fertilizerBuyNormalThresholdHours) || 0));
 }
 
 function getFertilizerBuyCheckIntervalMinutes(accountId?: unknown): number {
-    return Math.max(1, Math.min(1440, Number(getAccountConfigSnapshot(accountId).fertilizerBuyCheckIntervalMinutes) || 30));
+    return Math.max(1, Math.min(1440, Number(readAccount(accountId).fertilizerBuyCheckIntervalMinutes) || 30));
 }
 
 function getAutoAcceptFriendMinLevel(accountId?: unknown): number {
-    return normalizeAutoAcceptFriendMinLevel(getAccountConfigSnapshot(accountId).autoAcceptFriendMinLevel);
+    return normalizeAutoAcceptFriendMinLevel(readAccount(accountId).autoAcceptFriendMinLevel);
 }
 
 function getAutoAcceptRequireOwnLevel(accountId?: unknown): boolean {
-    return !!getAccountConfigSnapshot(accountId).autoAcceptRequireOwnLevel;
+    return !!readAccount(accountId).autoAcceptRequireOwnLevel;
 }
 
 function getAutoAcceptHarvestStealEnabled(accountId?: unknown): boolean {
-    return !!getAccountConfigSnapshot(accountId).autoAcceptHarvestStealEnabled;
+    return !!readAccount(accountId).autoAcceptHarvestStealEnabled;
 }
 
 function getAutoAcceptHarvestStealHarvest(accountId?: unknown): number {
-    return normalizeAutoAcceptHarvestStealHarvest(getAccountConfigSnapshot(accountId).autoAcceptHarvestStealHarvest);
+    return normalizeAutoAcceptHarvestStealHarvest(readAccount(accountId).autoAcceptHarvestStealHarvest);
 }
 
 function getAutoAcceptHarvestStealSteal(accountId?: unknown): number {
-    return normalizeAutoAcceptHarvestStealSteal(getAccountConfigSnapshot(accountId).autoAcceptHarvestStealSteal);
+    return normalizeAutoAcceptHarvestStealSteal(readAccount(accountId).autoAcceptHarvestStealSteal);
 }
 
 function getPlantBlacklist(accountId?: unknown): number[] {
-    return [...(getAccountConfigSnapshot(accountId).plantBlacklist || [])];
+    return [...(readAccount(accountId).plantBlacklist || [])];
 }
 
 function setPlantBlacklist(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
+    const next = getAccountConfigSnapshot(accountId);
     next.plantBlacklist = Array.isArray(list) ? list.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
     setAccountConfigSnapshot(accountId, next);
     return [...next.plantBlacklist];
