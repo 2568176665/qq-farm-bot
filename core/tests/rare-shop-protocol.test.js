@@ -4,25 +4,68 @@ const network = require('../src/utils/network');
 const { loadProto, types } = require('../src/utils/proto');
 const calls = [];
 let stock = 4;
-network.sendMsgAsync = async (_service, method) => {
-    calls.push(method);
-    if (method === 'RefreshShopInfo') return { body: types.RefreshShopInfoReply.encode({ goods_list: [{ index: 1, item_id: 20304, item_count: stock, bought_count: 4, price_id: 1001, price: 40000 }], ad_remaining: 1 }).finish() };
-    if (method === 'RequestAd') return { body: types.RequestAdReply.encode({ token: 'token' }).finish() };
-    if (method === 'ReportAd') return { body: types.ReportAdReply.encode({ success: true }).finish() };
+let status = 1;
+let adError = null;
+network.sendMsgAsync = async (_service, method, body) => {
+    calls.push({ method, body });
+    if (method === 'RefreshShopInfo') return { body: types.RefreshShopInfoReply.encode({ status, goods_list: [{ index: 1, item_id: 20304, item_count: stock, bought_count: 4, price_id: 1001, price: 40000 }], ad_remaining: 1 }).finish() };
+    if (method === 'RequestAd') {
+        if (adError) throw adError;
+        return { body: types.RequestAdReply.encode({ token: 'token-123' }).finish() };
+    }
+    if (method === 'ReportAd') {
+        status = 2;
+        stock = 4;
+        return { body: types.ReportAdReply.encode({ success: true }).finish() };
+    }
+    if (method === 'RefreshShopBuy') {
+        return { body: types.RefreshShopBuyReply.encode({ goods: { index: 1, item_id: 20304, item_count: 3, bought_count: 4, price_id: 1001, price: 40000 }, get_item: { id: 20304, count: 1 }, cost_item: { id: 1001, count: 40000 } }).finish() };
+    }
     throw new Error(`unexpected ${method}`);
 };
 const shop = require('../src/services/rare-shop');
 
 test('稀有商店协议解析库存及价格，超过库存不下单', async () => {
     await loadProto();
+    calls.length = 0;
+    status = 1;
+    stock = 4;
     const info = await shop.getShopInfo();
     assert.deepEqual([info.goods[0].itemId, info.goods[0].remaining, info.goods[0].price], [20304, 4, 40000]);
     await assert.rejects(shop.buySlot(1, 5), { code: 'RARE_SHOP_LIMIT_EXCEEDED' });
-    assert.equal(calls.includes('RefreshShopBuy'), false);
+    assert.equal(calls.some(call => call.method === 'RefreshShopBuy'), false);
 });
 
-test('广告刷新不可用时不向服务端提交广告请求', async () => {
+test('广告刷新走 scene=1 上报并等待换架，1004019 映射为周期已用完', async () => {
+    await loadProto();
     calls.length = 0;
-    await assert.rejects(shop.refreshWithAd(), { code: 'RARE_SHOP_AD_UNAVAILABLE' });
-    assert.deepEqual(calls, []);
+    status = 1;
+    adError = null;
+    const refreshed = await shop.refreshWithAd({ timeoutMs: 200, pollIntervalMs: 10 });
+    assert.equal(refreshed.status, 2);
+    const reqAd = types.RequestAdRequest.decode(calls.find(c => c.method === 'RequestAd').body);
+    assert.equal(Number(reqAd.scene), 1);
+    const reportAd = types.ReportAdRequest.decode(calls.find(c => c.method === 'ReportAd').body);
+    assert.equal(reportAd.token, 'token-123');
+
+    calls.length = 0;
+    adError = Object.assign(new Error('used'), { code: 1004019 });
+    await assert.rejects(shop.refreshWithAd({ timeoutMs: 100, pollIntervalMs: 10 }), { code: 'RARE_SHOP_AD_PERIOD_USED' });
+    adError = null;
+});
+
+test('广告刷新后的货架 status=2，购买请求 source 跟随货架 status', async () => {
+    await loadProto();
+    calls.length = 0;
+    status = 2;
+    stock = 4;
+    assert.equal(shop.resolveBuySource({ status: 1 }), 1);
+    assert.equal(shop.resolveBuySource({ status: 2 }), 2);
+    await shop.buySlot(1, 1);
+    const buy = calls.find(c => c.method === 'RefreshShopBuy');
+    assert.ok(buy);
+    const req = types.RefreshShopBuyRequest.decode(buy.body);
+    assert.equal(Number(req.source), 2);
+    assert.equal(Number(req.index), 1);
+    assert.equal(Number(req.count), 1);
 });

@@ -28,6 +28,7 @@ const RARE_SHOP_AUTOMATION_KEYS = [
 
 interface RareShopState {
     date: string;
+    cycleKey: string;
     refreshed: boolean;
     refreshedAt: number;
     bought: string[];
@@ -38,6 +39,7 @@ interface RareShopDecision {
     shouldRefresh: boolean;
     buyCandidates: any[];
     dateKey: string;
+    cycleKey: string;
 }
 
 interface TickOptions {
@@ -45,6 +47,8 @@ interface TickOptions {
     nowMinutes?: number;
     /** 图鉴已解锁的种子 ID 集合；未知时禁止按图鉴自动购买。 */
     unlockedIllustratedSeedIds?: Set<number> | null;
+    /** 货架轮次键；不传时由 shop.nextRefreshTime（缺失则 dateKey）推导。 */
+    cycleKey?: string;
 }
 
 interface StateOptions {
@@ -53,7 +57,14 @@ interface StateOptions {
 }
 
 function emptyState(): RareShopState {
-    return { date: '', refreshed: false, refreshedAt: 0, bought: [] };
+    return { date: '', cycleKey: '', refreshed: false, refreshedAt: 0, bought: [] };
+}
+
+/** 货架轮次键：优先用服务端 nextRefreshTime（秒或毫秒均可，统一取秒），缺失时退回自然日。 */
+function resolveCycleKey(shop: any, dateKey: string): string {
+    const next = Number(shop?.nextRefreshTime) || 0;
+    if (next > 0) return `next:${Math.floor(next > 1e12 ? next / 1000 : next)}`;
+    return `day:${dateKey}`;
 }
 
 function slotKey(slot: any): string {
@@ -107,30 +118,36 @@ function isCurrencyAllowed(currencyId: number, automation: any = {}): boolean {
     return false;
 }
 
-function normalizeState(raw: any, dateKey: string): RareShopState {
+function normalizeState(raw: any, dateKey: string, cycleKey?: string): RareShopState {
+    const key = String(cycleKey || `day:${dateKey}`);
     const base = emptyState();
-    if (!raw || typeof raw !== 'object') return { ...base, date: dateKey };
-    const sameDay = raw.date === dateKey;
+    if (!raw || typeof raw !== 'object') return { ...base, date: dateKey, cycleKey: key };
+    // 旧状态只有 date，没有 cycleKey：按自然日兼容，避免升级后误判。
+    const sameCycle = raw.cycleKey
+        ? raw.cycleKey === key
+        : (!key.startsWith('next:') && raw.date === dateKey);
     const bought: string[] = Array.isArray(raw.bought)
         ? (raw.bought as unknown[]).filter((item): item is string => typeof item === 'string')
         : [];
     return {
         date: dateKey,
-        refreshed: sameDay && raw.refreshed === true,
-        refreshedAt: sameDay && Number(raw.refreshedAt) > 0 ? Number(raw.refreshedAt) : 0,
-        bought: sameDay ? [...new Set(bought)] : [],
+        cycleKey: key,
+        refreshed: sameCycle && raw.refreshed === true,
+        refreshedAt: sameCycle && Number(raw.refreshedAt) > 0 ? Number(raw.refreshedAt) : 0,
+        bought: sameCycle ? [...new Set(bought)] : [],
     };
 }
 
-/** 纯决策函数：便于单测覆盖「一天一次」「执行时刻」「币种/图鉴开关」「已买过不再重复买」。 */
+/** 纯决策函数：便于单测覆盖「每轮次一次」「执行时刻」「币种/图鉴开关」「已买过不再重复买」。 */
 function decideRareShopTick(shop: any, automation: any = {}, state: RareShopState = emptyState(), dateKey: string = getSystemDateKey(), options: TickOptions = {}): RareShopDecision {
-    if (!isRareShopAutomationEnabled(automation)) return { skipped: 'disabled', shouldRefresh: false, buyCandidates: [], dateKey };
+    const cycleKey = String(options.cycleKey || resolveCycleKey(shop, dateKey));
+    if (!isRareShopAutomationEnabled(automation)) return { skipped: 'disabled', shouldRefresh: false, buyCandidates: [], dateKey, cycleKey };
     const executeMinutes = resolveExecuteMinutes(automation, String(options.accountId || 'default'));
     const nowMinutes = Number.isFinite(options.nowMinutes) ? Number(options.nowMinutes) : currentMinutesOfDay();
     if (executeMinutes > 0 && nowMinutes < executeMinutes) {
-        return { skipped: 'waiting', shouldRefresh: false, buyCandidates: [], dateKey };
+        return { skipped: 'waiting', shouldRefresh: false, buyCandidates: [], dateKey, cycleKey };
     }
-    const normalized = normalizeState(state, dateKey);
+    const normalized = normalizeState(state, dateKey, cycleKey);
     const bought = new Set(normalized.bought);
     const onlyMissing = automation.rare_shop_only_missing_illustrated === true;
     const unlockedIllustrated = options.unlockedIllustratedSeedIds;
@@ -140,7 +157,7 @@ function decideRareShopTick(shop: any, automation: any = {}, state: RareShopStat
         if (onlyMissing && (!(unlockedIllustrated instanceof Set) || unlockedIllustrated.has(Math.max(0, Number(slot?.reward?.id) || 0)))) return false;
         return !bought.has(slotKey(slot));
     });
-    return { shouldRefresh: false, buyCandidates, dateKey };
+    return { shouldRefresh: false, buyCandidates, dateKey, cycleKey };
 }
 
 function readState(options: StateOptions = {}): Record<string, any> {
@@ -151,8 +168,8 @@ function readState(options: StateOptions = {}): Record<string, any> {
     return raw;
 }
 
-function loadAccountState(accountId: string, dateKey: string, options: StateOptions = {}): RareShopState {
-    return normalizeState(readState({ ...options, accountId })[accountId], dateKey);
+function loadAccountState(accountId: string, dateKey: string, options: StateOptions = {}, cycleKey?: string): RareShopState {
+    return normalizeState(readState({ ...options, accountId })[accountId], dateKey, cycleKey);
 }
 
 function saveAccountState(accountId: string, state: RareShopState, options: StateOptions = {}): void {
@@ -234,7 +251,8 @@ async function checkRareShopTick(options: StateOptions & {
 
     const accountId = String(options.accountId || process.env.FARM_ACCOUNT_ID || 'default');
     const dateKey = getSystemDateKey();
-    const state = loadAccountState(accountId, dateKey, options);
+    // 提前校验状态文件，避免损坏时仍向网关发查询请求。
+    readState({ ...options, accountId });
     // 到点前直接返回，省掉每 30 分钟一次的商店/图鉴读取。
     const executeMinutes = resolveExecuteMinutes(automation, accountId);
     if (executeMinutes > 0 && currentMinutesOfDay() < executeMinutes) {
@@ -259,6 +277,9 @@ async function checkRareShopTick(options: StateOptions & {
         });
         return { skipped: 'error', bought: [], notifications: [] };
     }
+    const cycleKey = resolveCycleKey(shop, dateKey);
+    tickOptions.cycleKey = cycleKey;
+    const state = loadAccountState(accountId, dateKey, options, cycleKey);
 
     const decision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
     if (decision.skipped === 'waiting') {
@@ -290,6 +311,7 @@ module.exports = {
     GOLD_ITEM_ID,
     DIAMOND_ITEM_ID,
     emptyState,
+    resolveCycleKey,
     slotKey,
     normalizeState,
     isRareShopAutomationEnabled,

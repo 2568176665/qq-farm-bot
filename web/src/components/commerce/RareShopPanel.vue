@@ -16,7 +16,7 @@ const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { rare, rareLoading, rarePurchasingIndex, error, notice } = storeToRefs(commerceStore)
+const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error, notice } = storeToRefs(commerceStore)
 
 const selected = ref<RareShopSlotDto | null>(null)
 const count = ref(1)
@@ -108,6 +108,17 @@ function choose(slot: RareShopSlotDto) {
   count.value = maxCount.value
 }
 
+async function refreshByAd() {
+  const id = String(currentAccountId.value || '')
+  if (!id || rareRefreshing.value)
+    return
+  const ok = await commerceStore.refreshRare(id)
+  if (ok)
+    toast.success(notice.value || '稀有货架已刷新')
+  else
+    toast.error(error.value || '看广告刷新失败')
+}
+
 async function confirmPurchase() {
   const slot = selected.value
   if (!slot)
@@ -166,7 +177,10 @@ onBeforeUnmount(() => {
         type="primary"
         secondary
         size="small"
-        disabled
+        :loading="rareRefreshing"
+        :disabled="!currentAccountId || !rare || rareRefreshing || adRemaining <= 0"
+        :title="adRemaining <= 0 ? '本周期看广告刷新次数已用完' : '看广告刷新稀有货架，每轮货架仅一次'"
+        @click="refreshByAd"
       >
         <template #icon>
           <span class="i-carbon-video" />
@@ -177,8 +191,8 @@ onBeforeUnmount(() => {
 
     <ul class="rare-notes">
       <li>
-        <span class="i-carbon-mobile" />
-        <span>广告刷新暂不可用。请在<strong>游戏内看完广告</strong>，再点上方“重新读取”同步货架。</span>
+        <span class="i-carbon-video" />
+        <span>看广告刷新每轮货架<strong>仅一次</strong>，成功后货架重新补满；本周期次数用完不再重试。</span>
       </li>
       <li>
         <span class="i-carbon-information" />
@@ -186,7 +200,7 @@ onBeforeUnmount(() => {
       </li>
       <li>
         <span class="i-carbon-repeat" />
-        <span>自动购买会定时检查当前货架，不会自动观看广告。</span>
+        <span>自动购买会定时检查当前货架，不会自动发起广告刷新。</span>
       </li>
     </ul>
 
@@ -206,7 +220,7 @@ onBeforeUnmount(() => {
         重新读取
       </NButton>
     </EmptyState>
-    <EmptyState v-else-if="!rare?.goods.length" title="当前没有稀有种子" description="可在游戏内看广告换架后重新读取" icon="i-carbon-flash" />
+    <EmptyState v-else-if="!rare?.goods.length" title="当前没有稀有种子" description="可点击上方「看广告刷新」换架后再来购买" icon="i-carbon-flash" />
     <section v-else class="rare-grid" aria-live="polite">
       <article
         v-for="slot in rare.goods"
