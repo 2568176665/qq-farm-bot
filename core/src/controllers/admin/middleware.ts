@@ -88,8 +88,10 @@ function handleApiError(res: Response, err: any): void {
         error: protocolMessage || (typeof err === 'string' ? err : err?.message) || 'Unknown error',
     };
     if (protocolMessage) payload.errorMessage = protocolMessage;
+    if (err?.code !== undefined && err?.code !== null && err?.code !== '') payload.code = err.code;
     const errorCode = Number(err?.code);
     if (Number.isFinite(errorCode) && errorCode !== 0) payload.errorCode = errorCode;
+    if (err?.outcomeUnknown === true) payload.outcomeUnknown = true;
     if (isSoftRuntimeError(err) || isGatewayProtocolError(err)) {
         res.json(payload);
         return;

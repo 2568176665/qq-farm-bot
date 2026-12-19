@@ -412,11 +412,11 @@ function animalsInResults(ranches: any[], rows: any[]): any[] {
 
 async function operate(action: string, input: any = {}, feedStage?: RanchFeedStage): Promise<any> {
     if (FRIEND_INTERACTIONS.has(action)) return require('./friends').interact(action, input);
-    if (action === 'acknowledge') return inScene(async () => {
+    if (action === 'acknowledge') {
         reservations.forCurrentAccount().acknowledge(String(input.id));
         require('./automation').resetSchedule();
         return { status: 'confirmed', refreshRequired: true, costs: [], rewards: [] };
-    });
+    }
     if (action === 'steal') return require('./friends').steal(input);
 
     async function run(action: string, input: any, before: any, produceTargets?: any[]): Promise<any> {

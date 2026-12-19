@@ -1257,7 +1257,7 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
 async function handleApiCall(msg: any): Promise<void> {
     const { id, method, args } = msg;
     let result: any = null;
-    let error: { message: string; code?: string | number; errorMessage?: string; name?: string } | string | null = null;
+    let error: { message: string; code?: string | number; errorMessage?: string; name?: string; outcomeUnknown?: boolean } | string | null = null;
 
     try {
         if (method === 'applyRuntimeConfigSnapshot') {
@@ -1872,6 +1872,7 @@ async function handleApiCall(msg: any): Promise<void> {
             code: e?.code,
             errorMessage: e?.errorMessage ?? e?.error_message,
             name: String(e?.name || 'Error'),
+            ...(e?.outcomeUnknown ? { outcomeUnknown: true } : {}),
         };
     }
 
