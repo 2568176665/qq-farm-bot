@@ -1691,6 +1691,9 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'settleQingMeiBrew':
                     result = await require('../services/activity-center').settleQingMeiBrew();
                     break;
+                case 'purchaseQingMeiMallOffer':
+                    result = await require('../services/activity-center').purchaseQingMeiMallOffer(args[0]);
+                    break;
                 case 'claimQixiBridgeRewards':
                     result = await require('../services/activity-center').claimQixiBridgeRewards();
                     break;

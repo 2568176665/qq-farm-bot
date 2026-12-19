@@ -7,4 +7,5 @@ export function mountQingMeiActivityRoutes({ app, ctx, withAccount, mountGet }: 
     app.post('/api/activity-center/qingmei/brew/start', withAccount((accountId, req: Request) => ctx.provider.startQingMeiBrew(accountId, req.body?.ingredients ?? req.body?.count)));
     app.post('/api/activity-center/qingmei/brew/continue', withAccount(accountId => ctx.provider.continueQingMeiBrew(accountId)));
     app.post('/api/activity-center/qingmei/brew/settle', withAccount(accountId => ctx.provider.settleQingMeiBrew(accountId)));
+    app.post('/api/activity-center/qingmei/mall/purchase', withAccount((accountId, req: Request) => ctx.provider.purchaseQingMeiMallOffer(accountId, req.body?.kind)));
 }

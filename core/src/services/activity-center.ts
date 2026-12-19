@@ -10,7 +10,7 @@ import { withSupplementalRules } from './activity-center/supplement';
 const LongModule = require('long');
 const { sendMsgAsync, GatewayError, getUserState } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds } = require('../config/gameConfig');
+const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds, getMutantEffectById } = require('../config/gameConfig');
 const { getServerTimeSec, getSystemDateKey, toTimeSec } = require('../utils/utils');
 const { getBag, getBagItems } = require('./warehouse');
 const { getActivityWindows, getActivityListEntries, getSellConditionContext } = require('./activity-windows');
@@ -333,6 +333,7 @@ const {
     startQingMeiBrew,
     continueQingMeiBrew,
     settleQingMeiBrew,
+    purchaseQingMeiMallOffer,
 } = createQingMeiActivityService({
     types,
     sendMsgAsync,
@@ -340,6 +341,7 @@ const {
     getBag,
     getBagItems,
     getMutantEffectsByIds,
+    getMutantEffectById,
     getActivityWindows,
     getSystemDateKey,
     getUserState,
@@ -755,6 +757,7 @@ module.exports = {
     startQingMeiBrew,
     continueQingMeiBrew,
     settleQingMeiBrew,
+    purchaseQingMeiMallOffer,
     claimQixiBridgeRewards,
     giftQixiSachet,
     claimCharityRedFlowerSeeds,

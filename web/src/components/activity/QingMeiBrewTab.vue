@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import type { QingMeiActivityDto } from '@/stores/activity-center'
+import api, { getApiErrorMessage } from '@/api'
+import { useAccountStore } from '@/stores/account'
+import { useToastStore } from '@/stores/toast'
 import { computed, ref, watch } from 'vue'
 
 const props = defineProps<{
@@ -25,6 +28,35 @@ const selectedIngredients = computed(() => ingredients.value
   .map(item => ({ uid: item.uid, count: ingredientCounts.value[item.uid] || 1 })))
 const allSelected = computed(() => ingredients.value.length > 0 && selectedUids.value.size === ingredients.value.length)
 const selectedTotal = computed(() => selectedIngredients.value.reduce((sum, item) => sum + item.count, 0))
+const estimatedSelectedGold = computed(() => {
+  const rate = Number(props.activity?.quoteRate) || 1.1
+  const base = selectedIngredients.value.reduce((sum, picked) => {
+    const row = ingredients.value.find(entry => entry.uid === picked.uid)
+    return sum + picked.count * (Number(row?.qingMeiUnitGold) || 1)
+  }, 0)
+  return Math.round(base * rate)
+})
+const mallOffers = computed(() => Array.isArray(props.activity?.mallOffers) ? props.activity.mallOffers : [])
+const buyingKind = ref('')
+const accountStore = useAccountStore()
+const toast = useToastStore()
+
+async function buyOffer(kind: string) {
+  const accountId = String(accountStore.currentAccountId || '')
+  if (!accountId || buyingKind.value) return
+  buyingKind.value = kind
+  try {
+    const { data } = await api.post('/api/activity-center/qingmei/mall/purchase', { kind }, { headers: { 'x-account-id': accountId } })
+    if (!data?.ok) throw new Error(data?.error || '购买失败')
+    toast.success(data.data?.message || '礼包购买成功')
+  }
+  catch (err) {
+    toast.error(getApiErrorMessage(err, '礼包购买失败'))
+  }
+  finally {
+    buyingKind.value = ''
+  }
+}
 const busy = computed(() => props.pendingSeed || props.pendingStart || props.pendingContinue || props.pendingSell)
 const quotes = computed(() => (props.activity?.quoteTotals || []).map((total, index) => ({
   index: index + 1,
@@ -144,7 +176,7 @@ function itemCount(uid: string) {
           <div v-for="item in ingredients" :key="item.key" class="ingredient-choice" :class="{ selected: selectedUids.has(item.uid) }">
             <button type="button" class="ingredient-toggle" :disabled="busy" :aria-pressed="selectedUids.has(item.uid)" @click="toggleIngredient(item.uid)">
               <img v-if="item.image" :src="item.image" alt="">
-              <span><strong>{{ item.name || '黑布林' }}</strong><small>UID {{ item.uid }} · 背包拥有 x{{ item.count }}<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
+              <span><strong>{{ item.name || '黑布林' }}</strong><small>UID {{ item.uid }} · 背包拥有 x{{ item.count }} · 单价 {{ item.qingMeiUnitGold || 1 }} 金豆<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
               <span class="selection-mark"><span v-if="selectedUids.has(item.uid)" class="i-carbon-checkmark" /></span>
             </button>
             <div class="count-control">
@@ -162,7 +194,7 @@ function itemCount(uid: string) {
           </div>
         </div>
         <div class="start-controls">
-          <span>已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个</span>
+          <span>已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个 · 预计可卖约 <strong>{{ estimatedSelectedGold.toLocaleString() }}</strong> 金豆</span>
           <button type="button" :disabled="busy || selectedIngredients.length === 0 || !activity.actions.start.enabled" @click="emit('start', selectedIngredients)">
             开始酿造
           </button>
@@ -198,6 +230,34 @@ function itemCount(uid: string) {
           黑布林已投入，点击继续酿造生成首轮报价。
         </p>
       </template>
+    </section>
+
+    <section v-if="activity && mallOffers.length" class="qingmei-panel">
+      <div class="section-heading">
+        <div>
+          <span>特惠商城</span>
+          <strong>黑布林礼包</strong>
+        </div>
+      </div>
+      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div v-for="offer in mallOffers" :key="offer.goodsId" class="flex items-center justify-between gap-3 border border-line rounded-xl bg-surface2 p-3">
+          <div class="min-w-0">
+            <div class="truncate text-sm font-semibold text-ink">{{ offer.name }}</div>
+            <div class="mt-0.5 text-xs text-ink-3">
+              {{ offer.price.count }} {{ offer.price.name }}
+              <template v-if="offer.limit"> · {{ offer.limit.typeName }} {{ offer.limit.bought }}/{{ offer.limit.max }}</template>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+            :disabled="busy || buyingKind !== '' || !offer.purchasable"
+            @click="buyOffer(offer.kind)"
+          >
+            {{ buyingKind === offer.kind ? '购买中…' : (offer.limit && offer.limit.remaining <= 0 ? '已售罄' : '购买') }}
+          </button>
+        </div>
+      </div>
     </section>
 
     <section v-if="activity?.rules.paragraphs.length" class="qingmei-rules">

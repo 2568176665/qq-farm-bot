@@ -8,6 +8,7 @@ function createQingMeiActivityService(deps: any) {
         getBag,
         getBagItems,
         getMutantEffectsByIds,
+        getMutantEffectById,
         getActivityWindows,
         reportActivityShare,
         int64String,
@@ -34,6 +35,13 @@ function createQingMeiActivityService(deps: any) {
     const QINGMEI_REWARD_ITEM_ID = 1005;
     const QINGMEI_DAILY_GRANT_ID = 5;
     const QINGMEI_DAILY_SEED_COUNT = '24';
+    const QINGMEI_MALL_SLOT_TYPE = 5;
+    const QINGMEI_MALL_COUPON_CURRENCY_ID = '1002';
+    const QINGMEI_MALL_DIAMOND_CURRENCY_ID = '1004';
+    const getMallCatalog = deps.getMallCatalog || ((slotType: number, subSlotType: number) => require('../commerce').getMallCatalog(slotType, subSlotType));
+    const purchaseMallProduct = deps.purchaseMallProduct || ((goodsId: unknown, count: unknown, slotType: unknown, expectedPrice: unknown) => (
+        require('../commerce').purchaseMallProduct(goodsId, count, slotType, expectedPrice)
+    ));
     const QUERY_QINGMEI_OPERATE_TYPE = 7;
     const CLAIM_QINGMEI_SEED_OPERATE_TYPE = 4;
     const START_QINGMEI_BREW_OPERATE_TYPE = 14;
@@ -122,6 +130,20 @@ function createQingMeiActivityService(deps: any) {
         return daily?.qingmei_daily_seed || null;
     }
 
+    // 官方口径：售价变异（effectType === 3）倍率连乘，数量变异收获时已计入背包数量。
+    function qingMeiUnitGold(mutantTypes: string[]): number {
+        let unit = 1;
+        for (const id of mutantTypes) {
+            const raw = getMutantEffectById ? getMutantEffectById(id) : undefined;
+            if (!raw) continue;
+            const [effectType, effectValue] = String(raw?.actions || '').split(':').map(Number);
+            if (effectType === 3 && Number.isFinite(effectValue) && effectValue > 0) {
+                unit *= effectValue;
+            }
+        }
+        return unit;
+    }
+
     function qingMeiIngredients(bagReply: any): any[] {
         return getBagItems(bagReply)
             .filter((item: any) => int64Number(item?.id) === QINGMEI_ITEM_ID && BigInt(int64String(item?.count)) > 0n)
@@ -137,6 +159,8 @@ function createQingMeiActivityService(deps: any) {
                     mutantTypes,
                     mutantEffects,
                     mutantTypeNames: mutantEffects.map((effect: any) => effect.name),
+                    qingMeiUnitGold: qingMeiUnitGold(mutantTypes),
+                    qingMeiMutantCount: mutantTypes.length,
                     key: `${uid}:${mutantTypes.join(',')}`,
                 };
             });
@@ -159,6 +183,14 @@ function createQingMeiActivityService(deps: any) {
         const maxRounds = Math.max(1, int64Number(brew.max_rounds) || 3);
         const quotePrices = (Array.isArray(brew.quote_prices) ? brew.quote_prices : []).map(int64String);
         const quoteTotals = (Array.isArray(brew.quote_totals) ? brew.quote_totals : []).map(int64String);
+        const basePriceInternal = int64Number(brew.base_price);
+        const quoteRate = quotePrices.length > 0 && basePriceInternal > 0
+            ? Math.round((int64Number(quotePrices[0]) / basePriceInternal) * 1000) / 1000
+            : null;
+        const estimatedBaseGold = (ingredients || []).reduce((sum: number, item: any) => (
+            sum + (Number(item?.count) || 0) * (Number(item?.qingMeiUnitGold) || 1)
+        ), 0);
+        const estimatedSellGold = Math.round(estimatedBaseGold * (quoteRate || 1.1));
         const rules = textContent(activity?.extra);
         const dailySeedClaimed = !!dailySeed?.claimed || isSeedClaimedToday();
         const rewardItemId = int64String(brew.reward_item_id) === '0' ? QINGMEI_REWARD_ITEM_ID : int64String(brew.reward_item_id);
@@ -184,6 +216,9 @@ function createQingMeiActivityService(deps: any) {
             finished: !!brew.finished,
             quotePrices,
             quoteTotals,
+            quoteRate,
+            estimatedBaseGold,
+            estimatedSellGold,
             quote: quote ? {
                 round: int64Number(quote.round),
                 unitPrice: int64String(quote.unit_price),
@@ -207,13 +242,73 @@ function createQingMeiActivityService(deps: any) {
         };
     }
 
-    async function getCurrentQingMeiActivity() {
+    function mallOfferLimitTypeName(limitType: number, hasLimit: boolean): string {
+        if (!hasLimit) return '不限购';
+        if (limitType === 1) return '每日限购';
+        if (limitType === 2) return '每周限购';
+        if (limitType === 3) return '每月限购';
+        if (limitType === 4) return '永久限购';
+        return '限购';
+    }
+
+    function mallOfferDto(goods: any): any {
+        const price = goods?.price || {};
+        const currencyId = int64String(price.id);
+        const kind = currencyId === QINGMEI_MALL_COUPON_CURRENCY_ID ? 'coupon'
+            : currencyId === QINGMEI_MALL_DIAMOND_CURRENCY_ID ? 'diamond' : '';
+        const limit = goods?.limit || null;
+        const limitType = limit ? int64Number(limit.type) : 0;
+        return {
+            goodsId: int64String(goods?.id),
+            kind,
+            name: String(goods?.name || ''),
+            rewards: (Array.isArray(goods?.rewards) ? goods.rewards : []).map((item: any) => ({
+                id: int64String(item.id),
+                count: int64String(item.count),
+                name: String(item.name || ''),
+                image: String(item.image || ''),
+                rarity: Number(item.rarity) || 0,
+            })),
+            price: {
+                id: currencyId,
+                name: String(price.name || ''),
+                count: int64String(price.count),
+                balance: price.balance === null || price.balance === undefined ? null : int64String(price.balance),
+            },
+            limit: limit ? {
+                type: limitType,
+                typeName: mallOfferLimitTypeName(limitType, true),
+                bought: Math.max(0, int64Number(limit.bought)),
+                max: Math.max(0, int64Number(limit.max)),
+                remaining: Math.max(0, int64Number(limit.remaining)),
+            } : null,
+            purchasable: goods?.purchasable === true,
+            unavailableReason: String(goods?.unavailableReason || ''),
+            discountText: String(goods?.discountText || ''),
+            isDiscounted: goods?.isDiscounted === true,
+        };
+    }
+
+    async function getQingMeiMallOffers(): Promise<any[]> {
+        const catalog = await getMallCatalog(QINGMEI_MALL_SLOT_TYPE, 0);
+        const goods = Array.isArray(catalog?.goods) ? catalog.goods : [];
+        return goods
+            .filter((entry: any) => (Array.isArray(entry?.rewards) ? entry.rewards : [])
+                .some((reward: any) => int64String(reward?.id) === String(QINGMEI_SEED_ITEM_ID)))
+            .map((entry: any) => mallOfferDto(entry))
+            .filter((offer: any) => offer.kind);
+    }
+
+    async function findActiveQingMeiWindow(): Promise<boolean> {
         const activityWindows = await getActivityWindows();
-        const qingMeiWindow = activityWindows.find((activity: any) => (
+        return activityWindows.some((activity: any) => (
             [QINGMEI_DAILY_ACTIVITY_ID, QINGMEI_BREW_ACTIVITY_ID, QINGMEI_GROUP_ACTIVITY_ID].includes(String(activity?.id || ''))
             && activityWindowIsActive(activity)
         ));
-        if (!qingMeiWindow) return null;
+    }
+
+    async function getCurrentQingMeiActivity() {
+        if (!(await findActiveQingMeiWindow())) return null;
 
         const reply = await queryQingMeiReply();
         let dailySeed = reply?.data?.qingmei_daily_seed || null;
@@ -232,7 +327,54 @@ function createQingMeiActivityService(deps: any) {
             ingredients = qingMeiIngredients(bagReply);
             rewardBalance = bagItemBalance(bagReply, QINGMEI_REWARD_ITEM_ID);
         } catch {}
-        return qingMeiDto(reply, ingredients, rewardBalance, dailySeed);
+        let mallOffers: any[] = [];
+        let mallError = '';
+        try {
+            mallOffers = await getQingMeiMallOffers();
+        } catch (error: any) {
+            mallError = String(error?.message || error || '');
+        }
+        return { ...qingMeiDto(reply, ingredients, rewardBalance, dailySeed), mallOffers, mallError };
+    }
+
+    async function purchaseQingMeiMallOffer(kindInput: unknown) {
+        const kind = String(kindInput || '').trim();
+        if (kind !== 'coupon' && kind !== 'diamond') {
+            throw businessError('INVALID_QINGMEI_MALL_KIND', '特惠礼包类型无效');
+        }
+        return serializeMutation(async () => {
+            if (!(await findActiveQingMeiWindow())) {
+                throw businessError('QINGMEI_INACTIVE', '当前不在琼酿换万金活动期间');
+            }
+            const offers = await getQingMeiMallOffers();
+            const offer = offers.find((row: any) => row.kind === kind);
+            if (!offer) throw businessError('QINGMEI_MALL_OFFER_NOT_FOUND', '特惠商城中暂未找到对应的黑布林礼包');
+            if (offer.limit && offer.limit.remaining <= 0) {
+                throw businessError('QINGMEI_MALL_SOLD_OUT', offer.limit.type === 1 ? '今日礼包已达限购上限' : '礼包已达限购上限');
+            }
+            if (!offer.purchasable) {
+                throw businessError('QINGMEI_MALL_UNAVAILABLE', offer.unavailableReason || '该礼包当前不可购买');
+            }
+            const priceCount = Number(offer.price.count);
+            const balance = offer.price.balance === null || offer.price.balance === undefined ? null : Number(offer.price.balance);
+            if (!Number.isFinite(priceCount) || priceCount <= 0) {
+                throw businessError('QINGMEI_MALL_PRICE_UNKNOWN', '礼包价格未确认，请刷新后重试');
+            }
+            if (balance !== null && Number.isFinite(balance) && balance < priceCount) {
+                throw businessError('QINGMEI_MALL_INSUFFICIENT_BALANCE', `${offer.price.name || (kind === 'coupon' ? '点券' : '钻石')}余额不足，无法购买礼包`);
+            }
+            const result = await purchaseMallProduct(offer.goodsId, 1, QINGMEI_MALL_SLOT_TYPE, {
+                id: Number(offer.price.id),
+                count: Number(offer.price.count),
+                rewards: offer.rewards.map((reward: any) => ({ id: Number(reward.id), count: Number(reward.count) })),
+            });
+            return {
+                purchase: result?.purchase || null,
+                offer,
+                message: `购买成功：${offer.name || '黑布林礼包'}`,
+                snapshot: await getActivityCenterSnapshot(),
+            };
+        });
     }
 
     async function claimQingMeiDailySeed() {
@@ -353,6 +495,7 @@ function createQingMeiActivityService(deps: any) {
         startQingMeiBrew,
         continueQingMeiBrew,
         settleQingMeiBrew,
+        purchaseQingMeiMallOffer,
     };
 }
 
