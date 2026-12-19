@@ -1,6 +1,7 @@
-import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig } from '../../types/config';
+import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QqBotPushConfig, QuietHoursConfig } from '../../types/config';
 import { normalizeNotificationTypes } from '../../config/notification-types';
 import { PUSHOO_CHANNELS } from '../../config/push-channels';
+import { defaultQqBotPushConfig } from '../../config/qq-bot-push';
 export {};
 
 const { DEFAULT_TIME_ZONE, normalizeAutoCodeRefresh, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
@@ -41,6 +42,8 @@ const DEFAULT_OFFLINE_REMINDER: OfflineReminder = {
     msg: '账号下线',
     offlineDeleteSec: 0,
 };
+
+const DEFAULT_QQ_BOT_PUSH: QqBotPushConfig = defaultQqBotPushConfig();
 
 const DEFAULT_LOGIN_SETTINGS: LoginSettings = {
     wechatQrLogin: true,
@@ -765,6 +768,7 @@ const globalConfig: GlobalConfig = {
         pass: process.env.BOT_SMTP_PASS || '',
         fromName: process.env.BOT_SMTP_FROM_NAME || 'QQ农场 Bot',
     },
+    qqBotPush: { ...DEFAULT_QQ_BOT_PUSH, eventKeys: [...DEFAULT_QQ_BOT_PUSH.eventKeys] },
     systemConfig: null,
 };
 
@@ -796,9 +800,12 @@ function loadGlobalConfig(): void {
             const theme = String(globalConfig.ui.theme || '').toLowerCase();
             globalConfig.ui.theme = theme === 'light' ? 'light' : 'dark';
 
-            // offlineReminder normalization done in global-config
+            // offlineReminder / qqBotPush normalization done in global-config
             if (data.offlineReminder && typeof data.offlineReminder === 'object') {
                 globalConfig.offlineReminder = data.offlineReminder;
+            }
+            if (data.qqBotPush && typeof data.qqBotPush === 'object') {
+                globalConfig.qqBotPush = data.qqBotPush;
             }
             if (data.smtp && typeof data.smtp === 'object') {
                 globalConfig.smtp = {

@@ -18,6 +18,7 @@ import AccountKeepAliveCard from '@/components/settings/AccountKeepAliveCard.vue
 import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
 import LandTypeSeedSettings from '@/components/settings/LandTypeSeedSettings.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
+import QQBotPushSettings from '@/components/settings/QQBotPushSettings.vue'
 import SmtpSettings from '@/components/settings/SmtpSettings.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
 import TwoByTwoRegionSettings from '@/components/settings/TwoByTwoRegionSettings.vue'
@@ -29,6 +30,7 @@ import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
 import { saveBulkAccountSettings } from '@/utils/bulk-account-settings.mjs'
 import { useAppUpdateStore } from '@/stores/app-update'
+import { useQqBotPushStore } from '@/stores/qqBotPush'
 import { getPushChannelLabel, normalizeOfflineConfig, useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -52,6 +54,7 @@ const userStore = useUserStore()
 const settingStore = useSettingStore()
 const statusStore = useStatusStore()
 const appUpdateStore = useAppUpdateStore()
+const qqBotStore = useQqBotPushStore()
 const toast = useToastStore()
 
 type SettingsTab = 'account' | 'strategy' | 'automation' | 'system'
@@ -2668,6 +2671,10 @@ onBeforeUnmount(() => {
                 />
 
                 <SmtpSettings class="mt-3" />
+
+                <div v-if="qqBotStore.config.channelEnabled" id="settings-qqbot" class="mt-3">
+                  <QQBotPushSettings />
+                </div>
 
                 <div class="grid grid-cols-1 mt-3 gap-3 sm:grid-cols-2">
                   <BaseInput
