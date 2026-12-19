@@ -576,9 +576,9 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
             skip('invite-no-list', '已开启自动邀请同游，但白名单为空（不会邀请任何人）');
         } else if (!isTraveling(state)) {
             skip('invite-not-traveling', '当前没有宠物犬在旅行，暂无同游邀请窗口');
-        } else if (joinedCompanion) {
-            // 刚接受别人的邀请=自己成了同行方，这一趟不该再拉第三个人
-            skip('invite-joined', '本轮刚接受好友的同游邀请，不再邀请其他人');
+        } else if (joinedCompanion || number(state?.invites?.companionCount) > 0) {
+            // 已有同行者：本轮刚接受别人的邀请，或本趟行程服务端已下发 companionCount > 0。
+            skip('invite-joined', '本趟行程已有同行者，不再邀请其他人');
         } else if (state?.invites?.inviteOpen !== true) {
             skip('invite-closed', '同游邀请窗口未开启（出发已超过 60 分钟或已归来）');
         } else {

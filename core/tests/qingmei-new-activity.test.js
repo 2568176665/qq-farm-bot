@@ -15,10 +15,18 @@ function createHarness(overrides = {}) {
     let replyQueue = [];
     const types = {
         QueryActivityRequest: createRequestType(),
+        GetGroupRequest: createRequestType(),
         ClaimQingMeiDailySeedRequest: createRequestType(),
         StartQingMeiBrewRequest: createRequestType(),
         ContinueQingMeiBrewRequest: createRequestType(),
         SettleQingMeiBrewRequest: createRequestType(),
+        GetGroupReply: {
+            decode: buffer => {
+                const next = replyQueue.shift();
+                if (next !== undefined) return next;
+                return JSON.parse(buffer.toString('utf8'));
+            },
+        },
         ActivityOperateReply: {
             decode: buffer => {
                 const next = replyQueue.shift();
@@ -102,12 +110,16 @@ test('琼酿换万金读取 2026121702 状态并识别已领取种子', async ()
         qingmei_quote: { round: 1, unit_price: '11000', total_gold: '44' },
     });
     h.pushReply({
-        data: {
-            activity: { activity_id: '2026121701', name: Buffer.from('琼酿换万金', 'utf8') },
-            qingmei_daily_seed: {
-                claimed: true,
-                grant: { grant_id: '5', item: { item_id: '20017', count: '24' } },
-            },
+        group: {
+            children: [
+                {
+                    activity: { activity_id: '2026121701', name: Buffer.from('琼酿换万金', 'utf8') },
+                    qingmei_daily_seed: {
+                        claimed: true,
+                        grant: { grant_id: '5', item: { item_id: '20017', count: '24' } },
+                    },
+                },
+            ],
         },
     });
 
@@ -125,8 +137,10 @@ test('琼酿换万金读取 2026121702 状态并识别已领取种子', async ()
     assert.equal(snapshot.dailySeed.reward.count, '24');
     assert.equal(snapshot.actions.continue.enabled, true);
     assert.equal(h.calls[0].service, 'gamepb.activitypb.ActivityService');
+    assert.equal(h.calls[0].method, 'Operate');
     assert.deepEqual(h.calls[0].body, { activity_id: '2026121702', operate_type: 7 });
-    assert.deepEqual(h.calls[1].body, { activity_id: '2026121701', operate_type: 7 });
+    assert.equal(h.calls[1].method, 'GetGroup');
+    assert.deepEqual(h.calls[1].body, { group_id: '2026121700' });
 });
 
 test('琼酿换万金领种子使用 2026121701 / grant_id=5，出售使用分享 32/216 与 1.5 倍模式', async () => {
@@ -172,9 +186,13 @@ test('未领取账号读取日种子活动回包，不被主活动 field_22 误�
         },
     });
     h.pushReply({
-        data: {
-            activity: { activity_id: '2026121701' },
-            qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+        group: {
+            children: [
+                {
+                    activity: { activity_id: '2026121701' },
+                    qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+                },
+            ],
         },
     });
     const next = await h.service.getCurrentQingMeiActivity();
@@ -203,9 +221,13 @@ test('领取成功后当日内按账号记住已领取，日种子查询回 fals
         },
     });
     h.pushReply({
-        data: {
-            activity: { activity_id: '2026121701' },
-            qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+        group: {
+            children: [
+                {
+                    activity: { activity_id: '2026121701' },
+                    qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+                },
+            ],
         },
     });
     const next = await h.service.getCurrentQingMeiActivity();
@@ -218,9 +240,13 @@ test('领取成功后当日内按账号记住已领取，日种子查询回 fals
         data: { activity: { activity_id: '2026121702', field_21: '24', field_22: '1' }, qingmei_brew: {} },
     });
     h.pushReply({
-        data: {
-            activity: { activity_id: '2026121701' },
-            qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+        group: {
+            children: [
+                {
+                    activity: { activity_id: '2026121701' },
+                    qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+                },
+            ],
         },
     });
     const other = await h.service.getCurrentQingMeiActivity();
@@ -262,9 +288,13 @@ test('服务端返回重复领取 1034014 时回包快照与后续查询都显�
         data: { activity: { activity_id: '2026121702', field_21: '24', field_22: '1' }, qingmei_brew: {} },
     });
     h.pushReply({
-        data: {
-            activity: { activity_id: '2026121701' },
-            qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+        group: {
+            children: [
+                {
+                    activity: { activity_id: '2026121701' },
+                    qingmei_daily_seed: { claimed: false, grant: { grant_id: '5', item: { item_id: '20017', count: '24' } } },
+                },
+            ],
         },
     });
     const next = await h.service.getCurrentQingMeiActivity();

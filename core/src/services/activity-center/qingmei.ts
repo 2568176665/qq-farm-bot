@@ -98,12 +98,28 @@ function createQingMeiActivityService(deps: any) {
         });
     }
 
-    // 每日种子领取状态挂在日种子活动 2026121701 的 data.qingmei_daily_seed.claimed。
-    async function queryQingMeiDailySeedReply(): Promise<any> {
-        return operateQingMei(types.QueryActivityRequest, {
-            activity_id: QINGMEI_DAILY_ACTIVITY_ID,
-            operate_type: QUERY_QINGMEI_OPERATE_TYPE,
-        });
+    // 每日种子领取状态挂在日种子活动 2026121701 的 qingmei_daily_seed.claimed，
+    // 不能拿主活动 2026121702 的 activity.field_22 判断。
+    // GetGroup(2026121700) 的 children 中 2026121701 下发 qingmei_daily_seed（field 103），
+    // 不再对日种子活动发未证实的 Operate(type=7) 查询（服务端回 1034004）。
+    async function queryQingMeiGroupReply(): Promise<any> {
+        const body = Buffer.from(types.GetGroupRequest.encode(types.GetGroupRequest.create({
+            group_id: QINGMEI_GROUP_ACTIVITY_ID,
+        })).finish());
+        const { body: replyBody } = await sendMsgAsync(
+            'gamepb.activitypb.ActivityService',
+            'GetGroup',
+            body,
+        );
+        return types.GetGroupReply.decode(replyBody);
+    }
+
+    function qingMeiDailySeedFromGroup(groupReply: any): any | null {
+        const children = Array.isArray(groupReply?.group?.children) ? groupReply.group.children : [];
+        const daily = children.find((child: any) => (
+            int64String(child?.activity?.activity_id) === QINGMEI_DAILY_ACTIVITY_ID
+        ));
+        return daily?.qingmei_daily_seed || null;
     }
 
     function qingMeiIngredients(bagReply: any): any[] {
@@ -203,10 +219,10 @@ function createQingMeiActivityService(deps: any) {
         let dailySeed = reply?.data?.qingmei_daily_seed || null;
         if (!dailySeed) {
             try {
-                const dailyReply = await queryQingMeiDailySeedReply();
-                dailySeed = dailyReply?.data?.qingmei_daily_seed || null;
+                const groupReply = await queryQingMeiGroupReply();
+                dailySeed = qingMeiDailySeedFromGroup(groupReply);
             } catch {
-                // 日种子查询失败时按未领取展示；手动点击仍由服务端 1034014 兜底校验。
+                // GetGroup 失败时按未领取展示；手动点击仍由服务端 1034014 兜底校验。
             }
         }
         let ingredients: any[] | null = null;

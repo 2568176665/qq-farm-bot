@@ -77,6 +77,12 @@ const INVITE_WINDOW_SEC = 3600;
  */
 const INVITES_RETRY_DELAYS = [0, 800, 1600, 3200];
 
+/**
+ * 邀请列表短 TTL 缓存：服务端对同账号 ListSentInvites 有约 5 秒冷却窗口，
+ * 取 6000ms 确保每次真正发出的 RPC 都落在冷却窗口之外。
+ */
+const INVITES_CACHE_TTL_MS = 6000;
+
 /** 邀请列表降级告警节流：网关限流会连续多轮触发，5 分钟内只记一条。 */
 const INVITES_DEGRADED_LOG_GAP_MS = 5 * 60 * 1000;
 let lastInvitesDegradedLogAt = 0;
@@ -867,7 +873,36 @@ function createTravelService(deps: any) {
         return data;
     }
 
+    /** 邀请列表短 TTL 缓存与在途请求去重（worker 线程按账号隔离）。 */
+    let invitesCache: { at: number, value: { sent: any[], received: any[], degraded: boolean } } | null = null;
+    let invitesInFlight: Promise<{ sent: any[], received: any[], degraded: boolean }> | null = null;
+    const invalidateInvitesCache = () => { invitesCache = null; };
+
     async function readInvites() {
+        const ttl = Number.isFinite(deps?.invitesCacheTtlMs) ? Number(deps.invitesCacheTtlMs) : INVITES_CACHE_TTL_MS;
+        if (ttl > 0 && invitesCache && Date.now() - invitesCache.at < ttl) {
+            for (const row of invitesCache.value.sent) rememberFriendName(row.uid, row.nickname);
+            for (const row of invitesCache.value.received) rememberFriendName(row.uid, row.nickname);
+            return {
+                sent: invitesCache.value.sent.slice(),
+                received: invitesCache.value.received.slice(),
+                degraded: invitesCache.value.degraded,
+            };
+        }
+        if (invitesInFlight) return invitesInFlight;
+        const task = fetchInvites();
+        invitesInFlight = task;
+        try {
+            const value = await task;
+            // 降级结果不进缓存，避免把空名单扩散到 TTL 内的后续读取。
+            if (!value.degraded) invitesCache = { at: Date.now(), value };
+            return value;
+        } finally {
+            invitesInFlight = null;
+        }
+    }
+
+    async function fetchInvites() {
     /**
      * 读邀请列表要串行，失败后按 800 / 1600 / 3200ms 退避重试（本地补丁）。
      *
@@ -1294,6 +1329,11 @@ function createTravelService(deps: any) {
 
     /** 回读已发邀请列表里某 uid 的行（SendInvite 异常回包时核实邀请是否实际已建立）。 */
     async function findSentInvite(target: string): Promise<{ state: number, pending: boolean } | null> {
+        const cacheTtl = Number.isFinite(deps?.invitesCacheTtlMs) ? Number(deps.invitesCacheTtlMs) : INVITES_CACHE_TTL_MS;
+        if (cacheTtl > 0 && invitesCache && Date.now() - invitesCache.at < cacheTtl) {
+            const cached = (invitesCache.value.sent || []).find((item: any) => str(item?.uid) === target);
+            return cached ? { state: num(cached.state) || 0, pending: cached.pending === true } : null;
+        }
         try {
             const reply = await rpc('ListSentInvites', 'TravelListSentInvitesReply', 'TravelListSentInvitesReply');
             const row = (reply?.invites || []).find((item: any) => str(item?.friend?.uid) === target);
@@ -1311,6 +1351,7 @@ function createTravelService(deps: any) {
                 uid: encodeUidVarint(target),
             });
             const status = num(reply?.status);
+            invalidateInvitesCache();
             // status=1 是唯一抓包确认的成功样本（{1:1, 2:30, 3:uuid}）。
             // status=3/4 的语义没有实证，按 PlaceItem 的教训不能凭单一字段判死：
             // 回读邀请列表，用「待响应标记 pending」或「已同行 state=6」核实邀请是否实际已建立。
@@ -1354,6 +1395,7 @@ function createTravelService(deps: any) {
             const typeName = 'TravelSendInviteRequest';
             const replyName = 'TravelSendInviteReply';
             const reply = await rpc(ACCEPT_INVITE_METHOD, typeName, replyName, { uid: encodeUidVarint(target) });
+            invalidateInvitesCache();
             return { method: ACCEPT_INVITE_METHOD, status: num(reply?.status) || 0, inviteCode: String(reply?.invite_code || '') };
         });
     }
