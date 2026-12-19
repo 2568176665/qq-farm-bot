@@ -68,25 +68,35 @@ function toSellItem(item: any): any {
     return payload;
 }
 
+class SaleValidationError extends Error {}
+
 async function sellItems(items: any[]): Promise<any> {
     const requested: any[] = Array.isArray(items) ? items : [];
-    if (requested.length === 0) throw new Error('没有可出售的物品');
+    if (requested.length === 0) throw new SaleValidationError('没有可出售的物品');
     const baseContext: SellConditionContext = await getSellConditionContext();
     const bagItems: any[] = getBagItems(await getBag());
+    const byUid = new Map<number, any>();
+    if (requested.length > 1) {
+        for (const item of bagItems) {
+            const uid = toNum(item.uid);
+            if (uid > 0 && !byUid.has(uid)) byUid.set(uid, item);
+        }
+    }
     for (const item of requested) {
         const id: number = toNum(item && item.id);
         const count: number = toNum(item && item.count);
-        if (id <= 0 || count <= 0) throw new Error('出售物品参数无效');
+        if (id <= 0 || count <= 0) throw new SaleValidationError('出售物品参数无效');
         const info: any = getItemById(id);
-        const bagItem: any | null = findBagItem(bagItems, item);
-        if (!bagItem) throw new Error(`背包中未找到${info?.name || `物品${id}`}`);
-        if (isItemLocked(bagItem)) throw new Error(`${info?.name || `物品${id}`}已锁定，不能出售`);
+        const uid = toNum(item.uid);
+        const bagItem = uid > 0 && byUid.size ? byUid.get(uid) : findBagItem(bagItems, item);
+        if (!bagItem || toNum(bagItem.id) !== id) throw new SaleValidationError(`背包中未找到${info?.name || `物品${id}`}`);
+        if (isItemLocked(bagItem)) throw new SaleValidationError(`${info?.name || `物品${id}`}已锁定，不能出售`);
         const expireTime: number = hasExpireSellCondition(info)
             ? getItemExpireTime(bagItem)
             : getItemExpireTime(item);
         const sellInfo: any = getEffectiveSellInfo(info, { ...baseContext, expireTime });
         if (!sellInfo.sellable) {
-            throw new Error(`${info?.name || `物品${id}`}当前不可出售`);
+            throw new SaleValidationError(`${info?.name || `物品${id}`}当前不可出售`);
         }
     }
     const payload: any[] = requested.map(toSellItem);
@@ -684,7 +694,6 @@ async function sellAllFruits(): Promise<void> {
                 && !isItemLocked(item)
                 && getEffectiveSellInfo(id, { ...baseContext, expireTime }).sellable) {
                 toSell.push(item);
-                names.push(`${getFruitName(id)}x${count}`);
             }
         }
 
@@ -697,25 +706,31 @@ async function sellAllFruits(): Promise<void> {
         const goldBefore: number = totalsBefore.gold;
         let serverGoldTotal: number = 0;
         let knownGold: number = goldBefore;
-        for (let i = 0; i < toSell.length; i += SELL_BATCH_SIZE) {
+        async function sellBatch(batch: any[]): Promise<void> {
+            const reply = await sellItems(batch);
+            const inferred = deriveGoldGainFromSellReply(reply, knownGold);
+            knownGold = inferred.nextKnownGold;
+            serverGoldTotal += Math.max(0, inferred.gain);
+            for (const item of batch) names.push(`${getFruitName(toNum(item.id))}x${toNum(item.count)}`);
+        }
+        function unconfirmed(error: any): boolean {
+            if (error instanceof SaleValidationError || error?.name === 'GatewayError') return false;
+            logWarn('仓库', `出售结果未确认，停止本轮出售：${error?.message || error}`);
+            return true;
+        }
+        batches: for (let i = 0; i < toSell.length; i += SELL_BATCH_SIZE) {
             const batch: any[] = toSell.slice(i, i + SELL_BATCH_SIZE);
             try {
-                const reply: any = await sellItems(batch);
-                const inferred: { gain: number; nextKnownGold: number } = deriveGoldGainFromSellReply(reply, knownGold);
-                const gained: number = Math.max(0, toNum(inferred.gain));
-                knownGold = inferred.nextKnownGold;
-                if (gained > 0) serverGoldTotal += gained;
+                await sellBatch(batch);
             } catch (batchErr: any) {
-                // 某个条目可能参数非法，降级为逐个出售，跳过错误条目
+                // 发送后超时或解码失败时可能已经成交，不能把同一批再拆单提交。
+                if (unconfirmed(batchErr)) break;
                 logWarn('仓库', `批量出售失败，改为逐个重试: ${batchErr.message}`);
                 for (const it of batch) {
                     try {
-                        const singleReply: any = await sellItems([it]);
-                        const inferred: { gain: number; nextKnownGold: number } = deriveGoldGainFromSellReply(singleReply, knownGold);
-                        const gained: number = Math.max(0, toNum(inferred.gain));
-                        knownGold = inferred.nextKnownGold;
-                        if (gained > 0) serverGoldTotal += gained;
+                        await sellBatch([it]);
                     } catch (singleErr: any) {
+                        if (unconfirmed(singleErr)) break batches;
                         const sid: number = toNum(it.id);
                         const sc: number = toNum(it.count);
                         logWarn('仓库', `跳过不可售物品: ID=${sid} x${sc} (${singleErr.message})`, {
@@ -730,6 +745,7 @@ async function sellAllFruits(): Promise<void> {
             }
             if (i + SELL_BATCH_SIZE < toSell.length) await sleep(300);
         }
+        if (!names.length) return;
         // 等待金币通知更新（最多 2s）
         let goldAfter: number = goldBefore;
         const startWait: number = Date.now();
@@ -769,7 +785,7 @@ async function sellAllFruits(): Promise<void> {
             module: 'warehouse',
             event: totalGoldEarned > 0 ? 'sell_success' : 'sell_done',
             result: totalGoldEarned > 0 ? 'ok' : 'unknown_gain',
-            count: toSell.length,
+            count: names.length,
             gold: totalGoldEarned,
             totalsBefore,
             totalsAfter,
