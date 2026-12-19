@@ -4,7 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const protobuf = require('protobufjs');
 
-const { createTravelService } = require('../dist/services/activity-center/travel');
+const { createTravelService } = require(process.env.TRAVEL_TEST_SOURCE ? '../src/services/activity-center/travel.ts' : '../dist/services/activity-center/travel');
 
 const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/travel-capture.json'), 'utf8'));
 const hex = (value) => Buffer.from(String(value || ''), 'hex');
@@ -714,6 +714,25 @@ test('分区刷新：行程与明信片各自只发当前 tab 需要的 RPC', as
     assert.deepEqual(memoryMethods, ['GetTravelInfo', 'GetDailyQuota', 'GetDiaries', 'GetCardBook', 'GetMap', 'GetCardInbox']);
     assert.equal(memory.collection.total, 40);
     assert.equal(memory.diaries.length >= 0, true);
+});
+
+test('旅行面板读取依次执行，避免请求同时占用网关', async () => {
+    const types = await loadTypes();
+    let active = 0;
+    let maximum = 0;
+    const track = async (result) => {
+        active++;
+        maximum = Math.max(maximum, active);
+        await new Promise(resolve => setImmediate(resolve));
+        active--;
+        return result;
+    };
+    const { service } = buildHarness(types, replies, {}, {
+        getBag: () => track({ items: [] }),
+        sendMsgAsync: async (_service, method) => track({ body: hex(replies[method]), meta: { error_code: 0 } }),
+    });
+    await service.getTravelActivity();
+    assert.equal(maximum, 1);
 });
 
 test('地图：GetMap 的到访记录点亮对应城市并带出到访次数', async () => {
