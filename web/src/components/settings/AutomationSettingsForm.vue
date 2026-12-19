@@ -223,6 +223,18 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔（分钟）" type="number" min="1" max="60" step="1" />
             </div>
+            <div class="automation-setting-item">
+              <BaseInput v-model.number="settings.automation.ranch_market_poop_reserve" class="w-full" label="粑粑保留量（0 不限）" type="number" min="0" step="1" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseInput v-model.number="settings.automation.ranch_market_poop_daily" class="w-full" label="粑粑日兑换上限（0 不限）" type="number" min="0" step="1" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseInput v-model.number="settings.automation.ranch_market_pinecone_reserve" class="w-full" label="松果保留量（0 不限）" type="number" min="0" step="1" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseInput v-model.number="settings.automation.ranch_market_pinecone_daily" class="w-full" label="松果日兑换上限（0 不限）" type="number" min="0" step="1" />
+            </div>
           </div>
           <div v-if="panel === 'automation'" class="mt-4">
             <div class="mb-2 flex items-center justify-between gap-2">

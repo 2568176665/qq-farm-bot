@@ -13,6 +13,7 @@ const { cubMap, quantity } = require('./model');
 const { prepareAction, operate } = require('./actions');
 const { getGiantBookEntries } = require('./book');
 const { selectGiantBookTarget, resolveRanchAnimalStrategy } = require('./giant-book-target');
+const { automationBudget } = require('../automation-budget');
 const { getServerTimeSec, log, randomDelay } = require('../../utils/utils');
 const { getShopGoodsById } = require('../../config/gameConfig');
 const reservations = require('./operation-state');
@@ -45,8 +46,8 @@ const SCENE_REENTRY_MS = 20_000;
 const FRIEND_STATUS_FRESH_MS = 10_000;
 const FRIEND_ENTRY_RETRY_MS = 30 * 60_000;
 const MARKET_EXCHANGES = [
-    { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n },
-    { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n },
+    { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n, reserveKey: 'ranch_market_poop_reserve', dailyKey: 'ranch_market_poop_daily' },
+    { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n, reserveKey: 'ranch_market_pinecone_reserve', dailyKey: 'ranch_market_pinecone_daily' },
 ].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId] }));
 type MarketRotation = { periodDay: string; roundIndex: number; startsAt: number; endsAt: number; present: boolean };
 let marketCheckPending = true;
@@ -362,18 +363,37 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                     current = await market(raw);
                 }
                 if (current && marketIsOpen(rotation) && current.opened && current.present && sameMarketRound(current, rotation)) {
-                    for (const { key, currencyId, rewardPriority } of MARKET_EXCHANGES) {
+                    for (const { key, currencyId, rewardPriority, reserveKey, dailyKey } of MARKET_EXCHANGES) {
                         if (!enabled(key)) continue;
                         const goods = current.goods.filter((entry: any) => entry.available && Number(entry.price.id) === currencyId
                             && BigInt(entry.price.count) > 0n && rewardPriority.includes(Number(entry.reward.id)));
                         goods.sort((a: any, b: any) => rewardPriority.indexOf(Number(a.reward.id)) - rewardPriority.indexOf(Number(b.reward.id)));
                         for (const good of goods) {
                             while (enabled(key) && good.remaining !== 0 && marketIsOpen(rotation)) {
+                                const currentAuto = getAutomation();
                                 const stock = available(currencyId);
-                                const count = affordable(good, Math.min(good.remaining ?? 2147483647, 2147483647));
+                                const reserve = BigInt(Math.max(0, Number(currentAuto[reserveKey] || 0)));
+                                const dailyLimit = BigInt(Math.max(0, Number(currentAuto[dailyKey] || 0)));
+                                const unitPrice = BigInt(good.price.count);
+                                const budget = process.env.FARM_ACCOUNT_ID ? automationBudget(process.env.FARM_ACCOUNT_ID) : null;
+                                const byReserve = stock > reserve ? Number((stock - reserve) / unitPrice) : 0;
+                                const byDaily = dailyLimit > 0n && budget
+                                    ? Number(budget.remaining({ key: `ranch_exchange:${currencyId}`, limit: dailyLimit }) / unitPrice)
+                                    : Number.MAX_SAFE_INTEGER;
+                                const count = affordable(good, Math.min(good.remaining ?? 2147483647, byReserve, byDaily, 2147483647));
                                 if (count < 1) break;
-                                const exchanged = await act(key, 'exchange', { goodsId: good.id, count, marketRotation: rotation },
-                                    currencyId, `${runId}:${good.id}:${stock}`, Number(good.reward.id));
+                                const chargeAmount = BigInt(count) * unitPrice;
+                                const settle = dailyLimit > 0n && budget
+                                    ? budget.reserve([{ key: `ranch_exchange:${currencyId}`, limit: dailyLimit, amount: chargeAmount }])
+                                    : () => {};
+                                let exchanged = false;
+                                try {
+                                    exchanged = await act(key, 'exchange', { goodsId: good.id, count, marketRotation: rotation },
+                                        currencyId, `${runId}:${good.id}:${stock}`, Number(good.reward.id));
+                                } finally {
+                                    // act 吞掉异常返回 false 时不盲目退还（可能处于 PENDING_CONFIRMATION），保留预扣更安全。
+                                    if (exchanged) settle(chargeAmount);
+                                }
                                 if (!exchanged) break;
                                 if (good.remaining !== null) good.remaining = Math.max(0, good.remaining - count);
                             }

@@ -20,6 +20,11 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_market_organic: true,
     ranch_market_organic_poop: true,
     ranch_market_organic_pinecone: true,
+    // 集市自动兑换资源保护：0 表示不额外限制（向后兼容）。
+    ranch_market_poop_reserve: 0,
+    ranch_market_poop_daily: 0,
+    ranch_market_pinecone_reserve: 0,
+    ranch_market_pinecone_daily: 0,
     ranch_grass: true,
     ranch_grass_buy: true,
     ranch_grass_threshold_percent: 20,
@@ -116,6 +121,14 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
         const number = Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 100) {
             throw Object.assign(new Error('牧草补充阈值必须是 1–100 的整数百分比'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
+    if (key === 'ranch_market_poop_reserve' || key === 'ranch_market_poop_daily'
+        || key === 'ranch_market_pinecone_reserve' || key === 'ranch_market_pinecone_daily') {
+        const number = Number(value);
+        if (!Number.isInteger(number) || number < 0 || number > 1_000_000_000) {
+            throw Object.assign(new Error('集市兑换保留量与每日上限必须是 0–1000000000 的整数'), { code: 'INVALID_CONFIG' });
         }
         return number;
     }

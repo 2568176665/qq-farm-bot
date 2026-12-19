@@ -14,6 +14,10 @@ export interface AutomationConfig {
   ranch_market_organic?: boolean
   ranch_market_organic_poop?: boolean
   ranch_market_organic_pinecone?: boolean
+  ranch_market_poop_reserve?: number
+  ranch_market_poop_daily?: number
+  ranch_market_pinecone_reserve?: number
+  ranch_market_pinecone_daily?: number
   ranch_grass?: boolean
   ranch_grass_buy?: boolean
   ranch_grass_threshold_percent?: number
