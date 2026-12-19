@@ -189,7 +189,19 @@ function scanPngIds(dir: string, target: Set<number>): void {
     }
 }
 
+let configRevision = 0;
+let seedList: SeedInfo[] | undefined;
+const itemsByType = new Map<number, ItemInfo[]>();
+const growTimes = new Map<number, number>();
+const phasesByPlant = new Map<number, PlantGrowPhase[]>();
+
 function loadConfigs(): void {
+    // 同步覆盖层也会改变价格、等级和图片，即使作物 ID 没有变化。
+    configRevision++;
+    seedList = undefined;
+    itemsByType.clear();
+    growTimes.clear();
+    phasesByPlant.clear();
     const configDir = getResourcePath('gameConfig');
     const overlayDir = getGameConfigOverlayDir();
 
@@ -442,6 +454,8 @@ function getPlantGrowTime(plantId: number): number {
     const plant = plantMap.get(plantId);
     if (!plant || !plant.grow_phases) return 0;
 
+    const cached = growTimes.get(plantId);
+    if (cached !== undefined) return cached;
     const phases = plant.grow_phases.split(';').filter(p => p);
     let totalSeconds = 0;
     for (const phase of phases) {
@@ -450,6 +464,7 @@ function getPlantGrowTime(plantId: number): number {
             totalSeconds += Number.parseInt(match[1]);
         }
     }
+    growTimes.set(plantId, totalSeconds);
     return totalSeconds;
 }
 
@@ -467,15 +482,19 @@ function getPlantGrowPhases(plantId: number): PlantGrowPhase[] {
     const plant = plantMap.get(Number(plantId) || 0);
     if (!plant || !plant.grow_phases) return [];
 
-    return String(plant.grow_phases)
+    const cached = phasesByPlant.get(plant.id);
+    if (cached) return cached.slice();
+    const phases = String(plant.grow_phases)
         .split(';')
         .filter(Boolean)
         .map((value: string, index: number) => {
             const separator = value.lastIndexOf(':');
             const name = separator >= 0 ? value.slice(0, separator) : value;
             const duration = separator >= 0 ? Number(value.slice(separator + 1)) || 0 : 0;
-            return { index, name, duration };
+            return Object.freeze({ index, name, duration });
         });
+    phasesByPlant.set(plant.id, phases);
+    return phases.slice();
 }
 
 function formatGrowTime(seconds: number): string {
@@ -501,7 +520,7 @@ function getPlantByFruitId(fruitId: number): PlantItem | undefined {
 }
 
 function getAllSeeds(): SeedInfo[] {
-    return Array.from(seedToPlant.values()).map(p => ({
+    seedList ??= Array.from(seedToPlant.values()).map(p => Object.freeze({
         seedId: p.seed_id!,
         name: p.name,
         requiredLevel: (() => { const si = seedItemMap.get(p.seed_id!); return si ? (Number(si.level) || 0) : (Number(p.land_level_need) || 0); })(),
@@ -514,14 +533,11 @@ function getAllSeeds(): SeedInfo[] {
         size: Number(p.size) || 0,
         harvestCount: Number(p.fruit.count) || 0,
     }));
-}
-
-function getMappedSeedImage(targetId: number): string {
-    return getItemImageById(targetId);
+    return seedList.slice();
 }
 
 function getSeedImageBySeedId(seedId: number): string {
-    return getMappedSeedImage(seedId);
+    return getItemImageById(seedId);
 }
 
 /**
@@ -649,23 +665,17 @@ function getEffectiveSellInfo(
     return { sellable: false, status: 'unavailable', condition: condition || null, sells: [] };
 }
 
-function getSeedPrice(seedId: number): number {
-    const item = seedItemMap.get(Number(seedId) || 0);
+function firstSellPrice(item?: ItemInfo): number {
     if (!item) return 0;
-    const sellsList = parseSells(item.sells);
-    if (sellsList.length > 0) return sellsList[0].price;
-    // 回退到 cond_sells（活动道具可能 sells 为 null）
-    const condList = parseSells((item as any).cond_sells);
-    return condList.length > 0 ? condList[0].price : 0;
+    return parseSells(item.sells)[0]?.price ?? parseSells(item.cond_sells)[0]?.price ?? 0;
+}
+
+function getSeedPrice(seedId: number): number {
+    return firstSellPrice(seedItemMap.get(Number(seedId) || 0));
 }
 
 function getFruitPrice(fruitId: number): number {
-    const item = itemInfoMap.get(Number(fruitId) || 0);
-    if (!item) return 0;
-    const sellsList = parseSells(item.sells);
-    if (sellsList.length > 0) return sellsList[0].price;
-    const condList = parseSells(item.cond_sells);
-    return condList.length > 0 ? condList[0].price : 0;
+    return firstSellPrice(itemInfoMap.get(Number(fruitId) || 0));
 }
 
 function getAllPlants(): PlantItem[] {
@@ -673,7 +683,7 @@ function getAllPlants(): PlantItem[] {
 }
 
 function getAllFruits(): ItemInfo[] {
-    return Array.from(itemInfoMap.values()).filter(item => Number(item.type) === 6);
+    return getItemsByType(6);
 }
 
 function getAllItems(): ItemInfo[] {
@@ -685,7 +695,16 @@ function getAllItems(): ItemInfo[] {
 }
 
 function getItemsByType(type: number): ItemInfo[] {
-    return Array.from(itemInfoMap.values()).filter(item => Number(item.type) === type);
+    if (!itemsByType.size) {
+        for (const item of itemInfoMap.values()) {
+            const key = Number(item.type);
+            if (Number.isNaN(key)) continue;
+            const group = itemsByType.get(key);
+            if (group) group.push(item);
+            else itemsByType.set(key, [item]);
+        }
+    }
+    return itemsByType.get(type)?.slice() || [];
 }
 
 function getItemInfoMap(): Map<number, ItemInfo> {
@@ -864,6 +883,7 @@ function getGameConfigStats() {
 
 module.exports = {
     loadConfigs,
+    getConfigRevision: () => configRevision,
     getGameConfigStats,
     getAllPlants,
     getAllSeeds,

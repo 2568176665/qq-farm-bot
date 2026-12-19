@@ -641,9 +641,8 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/analytics', async (req: Request, res: Response) => {
         try {
             const sortBy = req.query.sort || 'exp';
-            const { getPlantRankings } = require('../../services/analytics');
-            const data = getPlantRankings(sortBy);
-            res.json({ ok: true, data });
+            const { getPlantRankingsJson } = require('../../services/analytics');
+            res.type('json').send(getPlantRankingsJson(sortBy));
         } catch (e: any) {
             handleApiError(res, e);
         }

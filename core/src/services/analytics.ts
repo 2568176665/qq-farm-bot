@@ -3,7 +3,7 @@ export {};
  * 数据分析模块 - 作物效率分析
  */
 
-const { getAllPlants, getFruitPrice, getSeedPrice, getItemImageById, getItemById } = require('../config/gameConfig');
+const { getConfigRevision, getAllPlants, getFruitPrice, getSeedPrice, getItemImageById, getItemById } = require('../config/gameConfig');
 
 const EXCLUDED_RADISH_SEED_ID = 29999;
 
@@ -61,7 +61,7 @@ interface PlantRankingResult {
     image: any;
 }
 
-function getPlantRankings(sortBy: string = 'exp'): PlantRankingResult[] {
+function calculateRankings(): PlantRankingResult[] {
     const plants: any[] = getAllPlants();
 
     // 筛选普通作物，排除 id 为 29999 的白萝卜种子。
@@ -105,7 +105,7 @@ function getPlantRankings(sortBy: string = 'exp'): PlantRankingResult[] {
         const seedItem: any = getItemById(Number(plant.seed_id) || 0);
         const cfgLevel: number = seedItem ? Number(seedItem.level) : Number(plant.land_level_need);
         const requiredLevel: number | null = (Number.isFinite(cfgLevel) && cfgLevel > 0) ? cfgLevel : null;
-        results.push({
+        results.push(Object.freeze({
             id: plant.id,
             seedId: plant.seed_id,
             name: plant.name,
@@ -127,27 +127,59 @@ function getPlantRankings(sortBy: string = 'exp'): PlantRankingResult[] {
             fruitPrice,
             seedPrice,
             image: getItemImageById(plant.seed_id),
-        });
-    }
-
-    if (sortBy === 'exp') {
-        results.sort((a: PlantRankingResult, b: PlantRankingResult) => b.expPerHour - a.expPerHour);
-    } else if (sortBy === 'fert') {
-        results.sort((a: PlantRankingResult, b: PlantRankingResult) => b.normalFertilizerExpPerHour - a.normalFertilizerExpPerHour);
-    } else if (sortBy === 'gold') {
-        results.sort((a: PlantRankingResult, b: PlantRankingResult) => b.goldPerHour - a.goldPerHour);
-    } else if (sortBy === 'profit') {
-        results.sort((a: PlantRankingResult, b: PlantRankingResult) => b.profitPerHour - a.profitPerHour);
-    } else if (sortBy === 'fert_profit') {
-        results.sort((a: PlantRankingResult, b: PlantRankingResult) => b.normalFertilizerProfitPerHour - a.normalFertilizerProfitPerHour);
-    } else if (sortBy === 'level') {
-        const lv = (v: any): number => (v === null || v === undefined ? -1 : Number(v));
-        results.sort((a: PlantRankingResult, b: PlantRankingResult) => lv(b.level) - lv(a.level));
+        }));
     }
 
     return results;
 }
 
+const sortFields = new Map<string, keyof PlantRankingResult>([
+    ['exp', 'expPerHour'],
+    ['fert', 'normalFertilizerExpPerHour'],
+    ['gold', 'goldPerHour'],
+    ['profit', 'profitPerHour'],
+    ['fert_profit', 'normalFertilizerProfitPerHour'],
+    ['level', 'level'],
+]);
+let revision = -1;
+let rows: PlantRankingResult[];
+const sorted = new Map<keyof PlantRankingResult, PlantRankingResult[]>();
+
+function rankingFor(sortBy: string = 'exp'): PlantRankingResult[] {
+    const current = getConfigRevision();
+    if (current !== revision) {
+        rows = calculateRankings();
+        sorted.clear();
+        revision = current;
+    }
+    // 未知查询保持配置顺序，不能让外部输入无限扩张缓存。
+    const field = sortFields.get(sortBy);
+    if (!field) return rows;
+    let ranking = sorted.get(field);
+    if (!ranking) {
+        ranking = rows.slice().sort((a, b) => (b[field] ?? -1) - (a[field] ?? -1));
+        sorted.set(field, ranking);
+    }
+    return ranking;
+}
+
+function getPlantRankings(sortBy?: string): PlantRankingResult[] {
+    return rankingFor(sortBy).slice();
+}
+
+const responses = new WeakMap<PlantRankingResult[], string>();
+
+function getPlantRankingsJson(sortBy?: string): string {
+    const data = rankingFor(sortBy);
+    let json = responses.get(data);
+    if (!json) {
+        json = JSON.stringify({ ok: true, data });
+        responses.set(data, json);
+    }
+    return json;
+}
+
 module.exports = {
     getPlantRankings,
+    getPlantRankingsJson,
 };

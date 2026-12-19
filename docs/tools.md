@@ -6,6 +6,7 @@
 
 | 脚本 | 用途 |
 | --- | --- |
+| `benchmark-config.cjs` | 离线测量作物排行和配置读取，比较输出摘要与预热后每次调用耗时 |
 | `download-game-config.js` | 从微信小程序 CDN 定位、下载并校验游戏 JSON 配置 |
 | `download-game-images.js` | 根据游戏配置和 Cocos manifest 下载准确的 PNG 资源 |
 | `decode-latest-protocols.js` | 解码选定的 WebSocket 抓包并保留未知 protobuf 字段 |
@@ -14,6 +15,10 @@
 | `audit-qingmei-flow.js` | 按时间顺序输出青梅活动抓包的精简审计记录 |
 
 所有命令均在仓库根目录执行。
+
+## 配置读取基准
+
+先运行 `pnpm build:core`，再运行 `node tools/benchmark-config.cjs`。使用同一 Node.js 版本、相同静态配置和同一份脚本对照两个版本。先比较 `digest` 和 `total`，一致后再比较 9 轮耗时中位数 `medianUs`（微秒）。基准隔离本地热更新目录，包含响应正文生成，不包含进程启动、HTTP 传输或浏览器渲染。
 
 ## 游戏配置下载
 
