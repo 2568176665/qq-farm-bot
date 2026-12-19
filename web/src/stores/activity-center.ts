@@ -414,6 +414,16 @@ export interface QingMeiIngredientDto extends ActivityItemDto {
   key: string
   mutantTypes: string[]
   mutantTypeNames: string[]
+  qingMeiUnitGold?: number | string
+}
+
+export interface QingMeiMallOfferDto {
+  kind: string
+  goodsId: string
+  name: string
+  price: { count: number | string, name: string }
+  limit?: { typeName: string, bought: number, max: number, remaining: number } | null
+  purchasable?: boolean
 }
 
 export interface QingMeiActivityDto {
@@ -438,6 +448,8 @@ export interface QingMeiActivityDto {
   finished: boolean
   quotePrices: string[]
   quoteTotals: string[]
+  quoteRate?: number
+  mallOffers?: QingMeiMallOfferDto[]
   quote: QingMeiQuoteDto | null
   dailySeed: { claimed: boolean, grantId: string, reward: ActivityItemDto } | null
   actions: {
