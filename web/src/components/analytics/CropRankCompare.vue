@@ -1,31 +1,12 @@
 <script setup lang="ts">
+import type { CropRow } from '@/utils/crop-strategies'
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref } from 'vue'
 import CropScatterChart from './CropScatterChart.vue'
 
-interface CropRow {
-  id: number | string
-  seedId: number | string
-  name: string
-  seasons?: number
-  level: number | null
-  growTime?: number
-  growTimeStr?: string
-  expPerHour?: number
-  normalFertilizerExpPerHour?: number
-  profitPerHour?: number
-  normalFertilizerProfitPerHour?: number
-  netProfit?: number
-  image?: string
-}
-
 const props = defineProps<{
   crops: CropRow[]
   level: number
-}>()
-
-const emit = defineEmits<{
-  'update:level': [value: number]
 }>()
 
 type SortField = 'level' | 'growTime' | 'expPerHour' | 'profitPerHour' | 'normalFertilizerExpPerHour' | 'normalFertilizerProfitPerHour'
@@ -69,7 +50,6 @@ const filteredCrops = computed(() => {
         return false
       return true
     })
-    .slice()
     .sort((a, b) => {
       const av = Number(a[field] ?? (field === 'level' ? -1 : 0))
       const bv = Number(b[field] ?? (field === 'level' ? -1 : 0))
@@ -138,22 +118,10 @@ function formatNum(value: unknown): string {
             作物收益排行与对比
           </h3>
           <p class="text-xs text-ink-3">
-            拖动等级联动上方最优推荐；同名作物按 plant.id 区分，最多选 4 种并排对比
+            最多对比 4 种，继续选择会替换最早选中的作物
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-3">
-          <label class="flex items-center gap-2 text-xs text-ink-2">
-            <span>Lv {{ level }}</span>
-            <input
-              type="range"
-              min="1"
-              max="220"
-              :value="level"
-              aria-label="参考等级滑块"
-              class="w-32 accent-[var(--theme-primary)]"
-              @input="emit('update:level', Number(($event.target as HTMLInputElement).value) || 1)"
-            >
-          </label>
           <label class="flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
             <input v-model="onlyUnlocked" type="checkbox" class="accent-[var(--theme-primary)]">
             只看可种
@@ -165,7 +133,7 @@ function formatNum(value: unknown): string {
             aria-label="搜索作物"
             class="w-40 border border-line rounded-lg bg-surface1 px-2.5 py-1 text-xs text-ink outline-none focus:border-info"
           >
-          <NButton size="tiny" secondary @click="showScatter = !showScatter">
+          <NButton size="tiny" secondary :aria-expanded="showScatter" @click="showScatter = !showScatter">
             {{ showScatter ? '隐藏散点图' : '散点图' }}
           </NButton>
         </div>
@@ -300,6 +268,8 @@ function formatNum(value: unknown): string {
                 size="tiny"
                 :type="selectedIds.includes(cropKey(row)) ? 'primary' : 'default'"
                 secondary
+                :aria-pressed="selectedIds.includes(cropKey(row))"
+                :aria-label="`对比 ${row.name}，种子 ${row.seedId}`"
                 @click="toggleCompare(row)"
               >
                 {{ selectedIds.includes(cropKey(row)) ? '已选' : '对比' }}
