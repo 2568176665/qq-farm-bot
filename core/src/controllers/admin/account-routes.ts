@@ -75,6 +75,21 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    app.get('/api/currency-ledger', (req: Request, res: Response) => {
+        try {
+            const accountId = getAccId(ctx, req);
+            if (!accountId || !findAccountByRef(getAccountList(ctx), accountId)) return res.status(404).json({ ok: false, error: '账号不存在' });
+            const data = require('../../services/currency-ledger').readCurrencyLedger(accountId, {
+                currency: String(req.query.currency || ''),
+                days: Number(req.query.days),
+                limit: Number(req.query.limit),
+            });
+            res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
     // API: 账号管理
     app.get('/api/accounts', (req: Request, res: Response) => {
         try {

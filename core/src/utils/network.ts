@@ -152,6 +152,17 @@ const networkScheduler = createScheduler('network');
 const gatewayTokens = new GatewayTokenProvider();
 let lastHeartbeatMono = performance.now();
 let lastInboundMono = performance.now();
+let lastOutboundRpc = { source: '', at: 0 };
+
+function recordCurrencyBalance(currency: 'gold' | 'coupon' | 'diamond' | 'goldBean', value: number, fallback: string): void {
+    const accountId = process.env.FARM_ACCOUNT_ID;
+    if (!accountId || !Number.isFinite(value) || value < 0) return;
+    try {
+        const fresh = lastOutboundRpc.source && Date.now() - lastOutboundRpc.at < 8000;
+        const source = fresh ? lastOutboundRpc.source : fallback;
+        require('../services/currency-ledger').observeBalance(accountId, currency, value, source);
+    } catch {}
+}
 let heartbeatMissCount = 0;
 // 出站请求 / 入站帧的按秒记账，只用于日志取证，不参与任何调度判定。
 const trafficMeter = createTrafficMeter();
@@ -447,6 +458,9 @@ async function sendMsg(context: ConnectionContext, serviceName: string, methodNa
     if (pending) pendingCallbacks.set(seq, pending);
     const write = async () => {
         const encoded = await encodeMsg(serviceName, methodName, bodyBytes, seq);
+        if (!/Heartbeat|AntiData|GetAllFriends|ListSentInvites|ListReceivedInvites/i.test(methodName)) {
+            lastOutboundRpc = { source: `${serviceName}.${methodName}`, at: Date.now() };
+        }
         if (hooks?.settled || (pending && pendingCallbacks.get(seq) !== pending)) return false;
         if (hooks?.prepareSend) {
             await hooks.prepareSend();
@@ -757,11 +771,17 @@ function handleNotify(msg: any): void {
                             userState.gold = Math.max(0, Number(userState.gold || 0) + delta);
                         }
                         updateStatusGold(userState.gold);
+                        recordCurrencyBalance('gold', userState.gold, 'item_notify');
                     } else if (id === 1002) {
                         if (count > 0) {
                             userState.coupon = count;
                         } else if (delta !== 0) {
                             userState.coupon = Math.max(0, Number(userState.coupon || 0) + delta);
+                        }
+                        recordCurrencyBalance('coupon', userState.coupon, 'item_notify');
+                    } else if (id === 1004) {
+                        if (count > 0) {
+                            recordCurrencyBalance('diamond', count, 'item_notify');
                         }
                     } else if ((id === 7002 || id === 1008) && delta > 0) {
                         // 集市货币到账后唤醒牧场例程，按最新余额和报价兑换。
@@ -772,6 +792,7 @@ function handleNotify(msg: any): void {
                         } else if (delta !== 0) {
                             userState.goldBean = Math.max(0, Number(userState.goldBean || 0) + delta);
                         }
+                        recordCurrencyBalance('goldBean', userState.goldBean, 'item_notify');
                     }
                 }
             } catch {}
@@ -806,6 +827,7 @@ function handleNotify(msg: any): void {
                     }
                     if (shouldUpdateGoldView) {
                         updateStatusGold(userState.gold);
+                        recordCurrencyBalance('gold', userState.gold, 'basic_notify');
                     }
                     if (userState.level !== oldLevel) {
                         recordOperation('levelUp', 1);
@@ -1016,6 +1038,7 @@ async function sendLogin(context: ConnectionContext, onLoginSuccess?: () => void
         userState.name = reply.basic.name || '未知';
         userState.level = toNum(reply.basic.level);
         userState.gold = toNum(reply.basic.gold);
+        recordCurrencyBalance('gold', userState.gold, 'login_sync');
         userState.exp = toNum(reply.basic.exp);
         userState.openId = String(reply.basic.open_id || '').trim();
         userState.avatarUrl = String(reply.basic.avatar_url || '').trim();
