@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AutomationSettingsFormModel } from '@/components/settings/AutomationSettingsForm.vue'
 import type { ReleasesSummary, RollbackReleaseItem } from '@/components/settings/ReleaseRollbackPanel.vue'
 import type { PushChannelChange } from '@/stores/setting'
 import { NButton } from 'naive-ui/es/button'
@@ -984,19 +985,19 @@ function normalizeFertilizerLandTypes(input: unknown) {
   return normalized
 }
 
-const localAutomationSettings = ref({
-  automation: {
+function automationDefaults(): AutomationSettingsFormModel['automation'] {
+  return {
     farm: false,
     farm_harvest_tiangong: true,
     task: false,
-    sell: true,
+    sell: false,
     friend: false,
     friend_auto_accept: true,
     farm_push: false,
-    land_upgrade: true,
+    land_upgrade: false,
     friend_steal: false,
     friend_help: false,
-    friend_bad: true,
+    friend_bad: false,
     friend_help_exp_limit: false,
     friend_help_protect_dog_ignore_exp_limit: true,
     pet_food_auto_buy: false,
@@ -1029,10 +1030,21 @@ const localAutomationSettings = ref({
     skip_own_weed_bug: false,
     skip_auto_social_cleanup: false,
     fertilizer_multi_season: false,
-    fertilizer_land_types: [...defaultFertilizerLandTypes],
+    fertilizer_land_types: [...allFertilizerLandTypes],
     fertilizer_smart_seconds: 300,
     show_manual_fertilizer: true,
+  }
+}
+
+const localAutomationSettings = ref<AutomationSettingsFormModel>({
+  automation: {
+    ...automationDefaults(),
+    sell: true,
+    land_upgrade: true,
+    friend_bad: true,
+    fertilizer_land_types: [...defaultFertilizerLandTypes],
   },
+  stealMatureDelayMinutes: 0,
   fertilizerBuyOrganicCount: 10,
   fertilizerBuyOrganicThresholdHours: 10,
   fertilizerBuyNormalCount: 10,
@@ -1063,108 +1075,17 @@ const fertilizerOptions = [
 
 function syncLocalAutomationSettings() {
   if (settings.value) {
-    if (!settings.value.automation) {
-      localAutomationSettings.value.automation = {
-        farm: false,
-        farm_harvest_tiangong: true,
-        task: false,
-        sell: false,
-        friend: false,
-        friend_auto_accept: true,
-        farm_push: false,
-        land_upgrade: false,
-        friend_steal: false,
-        friend_help: false,
-        friend_bad: false,
-        friend_help_exp_limit: false,
-        friend_help_protect_dog_ignore_exp_limit: true,
-        pet_food_auto_buy: false,
-        pet_food_auto_feed: false,
-        friend_item_auto_place: false,
-        close_friend_auto_enabled: false,
-        close_friend_auto_interval_minutes: 30,
-        close_friend_auto_place_item: true,
-        close_friend_auto_claim_reward: true,
-        close_friend_auto_gids: [] as number[],
-        fertilizer_gift: false,
-        fertilizer_buy_organic: false,
-        fertilizer_buy_normal: false,
-        mystery_shop_auto_buy: false,
-        mystery_shop_allow_gold: true,
-        mystery_shop_allow_coupon: false,
-        mystery_shop_allow_gold_bean: false,
-        mystery_shop_allow_diamond: false,
-        mystery_shop_arrival_notify: false,
-        mystery_shop_purchase_notify: false,
-        fertilizer: 'none',
-        skip_own_weed_bug: false,
-        skip_auto_social_cleanup: false,
-        fertilizer_multi_season: false,
-        fertilizer_land_types: [...allFertilizerLandTypes],
-        fertilizer_smart_seconds: 300,
-        show_manual_fertilizer: true,
-      }
-    }
-    else {
-      const defaults = {
-        farm: false,
-        farm_harvest_tiangong: true,
-        task: false,
-        sell: false,
-        friend: false,
-        friend_auto_accept: true,
-        farm_push: false,
-        land_upgrade: false,
-        friend_steal: false,
-        friend_help: false,
-        friend_bad: false,
-        friend_help_exp_limit: false,
-        friend_help_protect_dog_ignore_exp_limit: true,
-        pet_food_auto_buy: false,
-        pet_food_auto_feed: false,
-        friend_item_auto_place: false,
-        close_friend_auto_enabled: false,
-        close_friend_auto_interval_minutes: 30,
-        close_friend_auto_place_item: true,
-        close_friend_auto_claim_reward: true,
-        close_friend_auto_gids: [] as number[],
-        fertilizer_gift: false,
-        fertilizer_buy_organic: false,
-        fertilizer_buy_normal: false,
-        mystery_shop_auto_buy: false,
-        mystery_shop_allow_gold: true,
-        mystery_shop_allow_coupon: false,
-        mystery_shop_allow_gold_bean: false,
-        mystery_shop_allow_diamond: false,
-        mystery_shop_arrival_notify: false,
-        mystery_shop_purchase_notify: false,
-        fertilizer: 'none',
-        skip_own_weed_bug: false,
-        skip_auto_social_cleanup: false,
-        fertilizer_multi_season: false,
-        fertilizer_land_types: [...allFertilizerLandTypes],
-        fertilizer_smart_seconds: 300,
-        show_manual_fertilizer: true,
-      }
-      localAutomationSettings.value.automation = {
-        ...defaults,
-        ...settings.value.automation,
-      }
-    }
-    localAutomationSettings.value.automation.fertilizer_land_types = normalizeFertilizerLandTypes(localAutomationSettings.value.automation.fertilizer_land_types)
-    if (localAutomationSettings.value.automation.fertilizer_smart_seconds === undefined) {
-      localAutomationSettings.value.automation.fertilizer_smart_seconds = 300
-    }
-    if (localAutomationSettings.value.automation.show_manual_fertilizer === undefined) {
-      localAutomationSettings.value.automation.show_manual_fertilizer = true
-    }
-    if (localAutomationSettings.value.automation.friend_item_auto_place === undefined) {
-      localAutomationSettings.value.automation.friend_item_auto_place = false
-    }
-    const savedAutomation = settings.value.automation as Record<string, any> | undefined
+    const savedAutomation = settings.value.automation
+    const automation = { ...automationDefaults(), ...savedAutomation }
+    automation.fertilizer_land_types = normalizeFertilizerLandTypes(automation.fertilizer_land_types)
+    automation.fertilizer_smart_seconds ??= 300
+    automation.show_manual_fertilizer ??= true
+    automation.friend_item_auto_place ??= false
+    localAutomationSettings.value.automation = automation
+    localAutomationSettings.value.stealMatureDelayMinutes = settings.value.stealMatureDelayMinutes ?? 0
     if (savedAutomation && typeof savedAutomation.ranch_friend_enabled !== 'boolean') {
-      const ranchFriendKeys = ['ranch_stroke', 'ranch_friend_steal', 'ranch_friend_produce', 'ranch_friend_clean', 'ranch_friend_mosquito']
-      ;(localAutomationSettings.value.automation as Record<string, any>).ranch_friend_enabled = ranchFriendKeys.some(key => key in savedAutomation)
+      const ranchFriendKeys = ['ranch_stroke', 'ranch_friend_steal', 'ranch_friend_produce', 'ranch_friend_clean', 'ranch_friend_mosquito'] as const
+      automation.ranch_friend_enabled = ranchFriendKeys.some(key => key in savedAutomation)
         ? ranchFriendKeys.some(key => savedAutomation[key] === true)
         : true
     }

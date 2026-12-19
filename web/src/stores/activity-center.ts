@@ -2008,7 +2008,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
               : { claimed: true, grantId: '5', reward: normalizeItem({}) },
             actions: {
               ...qingMei.actions,
-              claimSeed: { enabled: false, available: false, availabilityKnown: true },
+              claimSeed: { enabled: false, available: false, availabilityKnown: true, count: 0 },
             },
           },
         }

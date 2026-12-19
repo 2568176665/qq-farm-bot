@@ -14,6 +14,7 @@ import RanchCubPriority from './RanchCubPriority.vue'
 export type AutomationSettingsFormModel = Pick<
   SettingsState,
   | 'automation'
+  | 'stealMatureDelayMinutes'
   | 'fertilizerBuyOrganicCount'
   | 'fertilizerBuyOrganicThresholdHours'
   | 'fertilizerBuyNormalCount'
