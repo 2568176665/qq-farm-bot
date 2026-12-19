@@ -191,4 +191,15 @@ git remote add m404 https://github.com/muyuewang/qq-farm-bot-404.git
 | 第二批 | 按土地类型指定种子 `plantingLandOverrides` 与限定 2x2 区域 `twoByTwoRegion` | `0596bfcc` |
 | 第二批 | 按账号配置被顶号自动顶回开关与延迟 `kickoutRelogin` / `kickoutDelayMinutes` | `8e7261ac` |
 
+## 2026-12-19 上游与社区 Fork 合入（v0.1.2）
+
+| 来源 | 合入内容 | 落地提交 |
+| --- | --- | --- |
+| `li` `74ec33c43` / `922f7ec82` | QQ 客户端 `1.18.2.24_20261218` + `tsdk.wasm`（`v3.9.0.1797539261`）、微信 `1.18.2.25_20261218` + `tsdk-wx.wasm`（`v3.9.0.1797585237`），重算合成凭据向量 | `7fbf42b8` |
+| `li` `abb68b0d6` + `m404` `2c103685a` / `53a55c8bc` | 旅行邀请列表 6s TTL 缓存与在途去重、同游 `companionCount` 判重、琼酿日种子状态改读 `GetGroup(2026121700)` 子节点 | `731dfe79` |
+| `li` `c0abef218` / `3031385dd` / `b622323bf` / `6579e53b9` | `release-compat.js` 回退读取工作区 `session-contract`、动物培育所等级/配额/消耗展示与装扮光环基础/额外加成字段 | `630d910b` |
+| `Amayakite` `6f2fd996a` + `li` `491b86836` / `d8dcc8798` / `e6ee82428` / `966e9394a` | `MallCatalogPanel` 保留商品引用防止误判失效、复制 Token `execCommand` 兜底与提示、场景装扮/犬只 `singleOnly` 单件购买、iOS 16 `BookTile` 正方形修正、`CommerceItemImage` 容器约束、宠物品质色标统一 | 本轮前端提交 |
+
+跳过项：`li` `97e0d6a00`（`pet-care-auto.ts` 与本地 `dog-food-auto.ts` 重合）、`li` `2f16671f5`（本地 `travelpb.proto` 用 Reply 作为空请求体）、`hb268` `f735dc48b`（本地 `BaseSelect` 已封装 Naive UI `NSelect`，自带 Teleport）、`m404` `0670ec932`（本地无 `AccountFeatureSettings.vue`）、`DefaultLayout.vue` / `ChuanshuTripTab.vue`（本地已有对应溢出修复）；`m404` `2c103685a` 琼酿特惠礼包与面板重构、`li` `381d68b52` 全站 72 处 `color-mix()` fallback 与 `104b5ac63` 国内代理未整批引入，后续按需评估。
+
 > 本地克隆是 partial clone（`blob:none`），早期删掉的 promisor remote 让部分历史 blob 缺失，`git fsck` 会报 broken link：只影响本地 remote-tracking 历史，不影响当前分支与推送。

@@ -24,6 +24,7 @@ watch(() => props.src, () => failed.value = false)
 
 <style scoped>
 .item-image {
+  position: relative;
   display: grid;
   place-items: center;
   flex: none;
@@ -47,7 +48,15 @@ watch(() => props.src, () => failed.value = false)
   height: 64px;
 }
 .item-image--lg {
-  width: clamp(112px, 18vw, 164px);
-  height: clamp(112px, 18vw, 164px);
+  width: min(100%, 148px);
+  height: 0;
+  padding-bottom: min(100%, 148px);
+}
+.item-image--lg img {
+  position: absolute;
+  top: 6%;
+  left: 6%;
+  width: 88%;
+  height: 88%;
 }
 </style>
