@@ -44,6 +44,8 @@ export const useStatusStore = defineStore('status', () => {
   const accountStore = useAccountStore()
   const status = ref<any>(null)
   const logs = ref<any[]>([])
+  // 后端聚合的真实筛选选项分布，用于动态补齐静态下拉表
+  const logFacets = ref<{ modules: any[], events: any[], levels: any[] }>({ modules: [], events: [], levels: [] })
   const dailyGifts = ref<DailyGiftsResponse | null>(null)
   const dailyGiftsLoading = ref(false)
   const dailyGiftsError = ref('')
@@ -361,6 +363,17 @@ export const useStatusStore = defineStore('status', () => {
     }
   }
 
+  async function fetchLogFacets() {
+    try {
+      const { data } = await api.get('/api/logs/facets')
+      if (data?.ok && data.data)
+        logFacets.value = data.data
+    }
+    catch (e: any) {
+      console.error(e)
+    }
+  }
+
   async function fetchDiamond(accountId: string): Promise<boolean> {
     const id = String(accountId || '').trim()
     if (!id)
@@ -433,6 +446,7 @@ export const useStatusStore = defineStore('status', () => {
   return {
     status,
     logs,
+    logFacets,
     dailyGifts,
     dailyGiftsLoading,
     dailyGiftsError,
@@ -452,6 +466,7 @@ export const useStatusStore = defineStore('status', () => {
     fetchStatus,
     fetchDiamond,
     fetchLogs,
+    fetchLogFacets,
     fetchDailyGifts,
     setRealtimeLogsEnabled,
     connectRealtime,

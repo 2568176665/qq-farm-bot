@@ -56,6 +56,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         normalizeStatusForPanel,
         buildDefaultStatus,
         filterLogs,
+        getLogFilterFacets,
     } = runtimeState;
 
     const reloginReminder = createReloginReminderService({
@@ -157,6 +158,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         buildDefaultStatus,
         normalizeStatusForPanel,
         filterLogs,
+        getLogFilterFacets,
         addAccountLog,
         nextConfigRevision,
         broadcastConfigToWorkers,
