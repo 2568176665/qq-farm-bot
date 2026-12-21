@@ -943,7 +943,9 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       instanceId: text(entry.instanceId, entry.instance_id) || null,
       ...(type && { type }),
       ...(rules && rules.paragraphs.length > 0 && { rules, ...(rulesSource && { rulesSource }) }),
-      gameplayKey: normalizedDetailTarget === 'invite-gifts' ? 'invite-gifts' : gameplayKey === 'friend-recall' || normalizedDetailTarget === 'friend-recall'
+      gameplayKey: gameplayKey === 'invite-gifts' || normalizedDetailTarget === 'invite-gifts'
+        ? 'invite-gifts' as const
+        : gameplayKey === 'friend-recall' || normalizedDetailTarget === 'friend-recall'
         ? 'friend-recall' as const
         : gameplayKey === 'yishuhuanfu' || normalizedDetailTarget === 'yishuhuanfu'
           ? 'yishuhuanfu' as const
