@@ -21,6 +21,7 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   charity: charityGameplay,
   weather: weatherGameplay,
   chuanshu: chuanshuGameplay,
+  'invite-gifts': { key: 'invite-gifts', defaultTab: 'invite-gifts', tabs: ['invite-gifts'] },
   'friend-recall': { key: 'friend-recall', defaultTab: 'friend-recall', tabs: ['friend-recall'] },
 }
 

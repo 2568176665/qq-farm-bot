@@ -717,6 +717,10 @@ function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 module.exports = {
+    ...require('./activity-center/invite-gifts').createInviteGiftsService({
+        types, sendMsgAsync, getServerTimeSec, getBag, getBagItems, int64String, int64Number,
+        itemDto, bytesToText, positiveDecimal, businessError, serializeMutation,
+    }),
     getPetDiary: petDiaryService.getPetDiary,
     operatePetDiary: petDiaryService.operatePetDiary,
     getPetDiaryRecords: petDiaryService.getPetDiaryRecords,

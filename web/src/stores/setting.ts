@@ -62,6 +62,7 @@ export interface AutomationConfig {
   solar_calendar_claim_seasons?: boolean
   solar_calendar_answer_quiz?: boolean
   qingmei_auto_claim_seed?: boolean
+  qingmei_seed_priority?: boolean
   qingmei_auto_brew_sell?: boolean
   sell?: boolean
   fertilizer?: string

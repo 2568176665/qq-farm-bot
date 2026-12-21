@@ -17,6 +17,9 @@ function mountActivityCenterRoutes(app: Application, ctx: AdminContext): void {
     mountActivityOverviewRoutes(routes);
     mountStellarActivityRoutes(routes);
     mountQingMeiActivityRoutes(routes);
+    routes.mountGet('/api/activity-center/invite-gifts', 'getInviteGifts');
+    app.post('/api/activity-center/invite-gifts/exchange', routes.withAccount((accountId, req) =>
+        ctx.provider.exchangeInviteGift(accountId, req.body?.kind, req.body?.goodsId, req.body?.expected)));
     mountQixiActivityRoutes(routes);
     mountCharityActivityRoutes(routes);
     mountWeatherActivityRoutes(routes);

@@ -1228,6 +1228,7 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
     'getCurrentQixiActivity',
     'getCurrentCharityRedFlowerActivity',
     'getCurrentWeatherActivity',
+    'getInviteGifts',
     'getCurrentQingMeiActivity',
     'getCurrentYishuHuanfuActivity',
     'getPetDiary',
@@ -1675,6 +1676,12 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'claimSolarTerm':
                     result = await require('../services/activity-center').claimSolarTerm(String(args[0] || ''));
+                    break;
+                case 'getInviteGifts':
+                    result = await require('../services/activity-center').getInviteGifts();
+                    break;
+                case 'exchangeInviteGift':
+                    result = await require('../services/activity-center').exchangeInviteGift(args[0], args[1], args[2]);
                     break;
                 case 'getCurrentQingMeiActivity':
                     result = await require('../services/activity-center').getCurrentQingMeiActivity();

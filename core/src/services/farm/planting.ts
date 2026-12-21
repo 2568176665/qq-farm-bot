@@ -293,7 +293,13 @@ async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number,
 
     const bagSeeds = await getBagSeeds();
     const state = getUserState();
-    const priorityList = getBagSeedPriority();
+    let priorityList = getBagSeedPriority();
+    if (getAutomation()?.qingmei_seed_priority && bagSeeds.some((seed: any) => toNum(seed.seedId) === 20017)) {
+        const windows = await require('../activity-windows').getActivityWindows().catch(() => []);
+        const now = getServerTimeSec();
+        if (windows.some((row: any) => ['2026121700', '2026121701', '2026121702'].includes(String(row.id)) && row.beginTime <= now && now < row.endTime))
+            priorityList = [20017, ...(priorityList || []).filter((id: number) => id !== 20017)];
+    }
     const multiLandReservationEnabled = getBagSeedMultiLandReservationEnabled();
     const explicitPrioritySeedIds = new Set<number>((Array.isArray(priorityList) ? priorityList : [])
         .map((seedId: any) => toNum(seedId))

@@ -28,6 +28,8 @@ function loadIsolatedPlantingModule({
     gold = 100000,
     level = 50,
     bagSeeds = [],
+    seedPriority = false,
+    windows = [],
     shopGoods = [],
     lands = [],
     onPlantCalls = [],
@@ -40,7 +42,7 @@ function loadIsolatedPlantingModule({
 
     const mockStore = {
         getPreferredSeed: () => preferredSeed,
-        getAutomation: () => ({ fertilizer: 'none' }),
+        getAutomation: () => ({ fertilizer: 'none', qingmei_seed_priority: seedPriority }),
         getPlantingStrategy: () => strategy,
         getBagSeedPriority: () => [],
         getBagSeedMultiLandReservationEnabled: () => false,
@@ -109,6 +111,7 @@ function loadIsolatedPlantingModule({
         require: (name) => {
             if (name === '../../models/store') return mockStore;
             if (name === '../../utils/network') return mockNetwork;
+            if (name === '../activity-windows') return { getActivityWindows: async () => windows };
             if (name === '../warehouse') return { getBagSeeds: async () => bagSeeds };
             if (name === './api') return mockApi;
             if (name === '../stats') return { recordOperation: () => {} };
@@ -293,4 +296,17 @@ test('autoPlantEmptyLands enforces twoByTwoRegion for 2x2 shop crops and rejects
     const fallbackCalls = onPlantCalls.slice(1);
     assert.ok(fallbackCalls.every(c => c.seedId === 20002));
     assert.deepEqual(fallbackCalls.flatMap(c => c.landIds).sort((a, b) => a - b), [1, 2, 5, 6]);
+});
+
+test('活动补种仅在开启且活动有效时调整背包种子顺序', async () => {
+    const lands = [{ id: 1, level: 1, unlocked: true }];
+    for (const [seedPriority, endTime, expected] of [[true, 4102444800, 20017], [false, 4102444800, 20003], [true, 1, 20003]]) {
+        const onPlantCalls = [];
+        const { planting } = loadIsolatedPlantingModule({
+            strategy: 'bag_priority', seedPriority, windows: [{ id: '2026121700', beginTime: 0, endTime }],
+            lands, onPlantCalls, bagSeeds: [20003, 20017].map(seedId => ({ seedId, count: 1, plantSize: 1, requiredLevel: 1 })),
+        });
+        await planting.autoPlantEmptyLands([], [1], { knownLands: lands });
+        assert.equal(onPlantCalls[0]?.seedId, expected);
+    }
 });

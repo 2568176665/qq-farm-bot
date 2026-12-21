@@ -375,6 +375,7 @@ const ranchFeedStages = [
           </h4>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每天自动领取黑布林种子" />
+            <BaseSwitch v-model="settings.automation.qingmei_seed_priority" label="活动期间优先补种黑布林（背包种子优先策略）" />
             <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动三轮酿造并在分享后出售" />
           </div>
           <p class="mt-3 text-xs text-[var(--ui-muted)]">

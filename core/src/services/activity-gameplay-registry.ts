@@ -1,7 +1,7 @@
 import type { ActivityWindow } from '../config/sell-conditions';
 export {};
 
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'friend-recall';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'invite-gifts' | 'friend-recall';
 
 interface ActivityGameplayContext {
     season?: any;
@@ -30,6 +30,7 @@ interface ActivityGameplayBinding {
 }
 
 const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
+    { gameplayKey: 'invite-gifts', detailTarget: 'invite-gifts', priority: 60, activityIds: () => ['2026121600', '2026121601', '2026121602', '2026121603'] },
     {
         gameplayKey: 'friend-recall',
         detailTarget: 'friend-recall',

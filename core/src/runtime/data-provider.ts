@@ -332,6 +332,8 @@ function createDataProvider(options: DataProviderOptions) {
         ),
         lightConstellation: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'lightConstellation'),
         claimSolarTerm: (accountRef: string, termId: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimSolarTerm', termId),
+        getInviteGifts: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getInviteGifts'),
+        exchangeInviteGift: (accountRef: string, kind: string, goodsId: unknown, expected: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'exchangeInviteGift', kind, goodsId, expected),
         getCurrentQingMeiActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getCurrentQingMeiActivity'),
         claimQingMeiDailySeed: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimQingMeiDailySeed'),
         startQingMeiBrew: (accountRef: string, ingredients: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'startQingMeiBrew', ingredients),
