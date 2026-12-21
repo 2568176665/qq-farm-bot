@@ -91,9 +91,7 @@ async function sellItems(items: any[]): Promise<any> {
         const bagItem = uid > 0 && byUid.size ? byUid.get(uid) : findBagItem(bagItems, item);
         if (!bagItem || toNum(bagItem.id) !== id) throw new SaleValidationError(`背包中未找到${info?.name || `物品${id}`}`);
         if (isItemLocked(bagItem)) throw new SaleValidationError(`${info?.name || `物品${id}`}已锁定，不能出售`);
-        const expireTime: number = hasExpireSellCondition(info)
-            ? getItemExpireTime(bagItem)
-            : getItemExpireTime(item);
+        const expireTime = getItemExpireTime(bagItem);
         const sellInfo: any = getEffectiveSellInfo(info, { ...baseContext, expireTime });
         if (!sellInfo.sellable) {
             throw new SaleValidationError(`${info?.name || `物品${id}`}当前不可出售`);
@@ -258,12 +256,6 @@ function getProtocolSellPrice(item: any): { currencyId: number; price: number } 
     const currencyId: number = toNum(sellPrice?.id);
     const price: number = toNum(sellPrice?.count);
     return currencyId > 0 && price > 0 ? { currencyId, price } : null;
-}
-
-function hasExpireSellCondition(info: any): boolean {
-    return String(info?.sell_cond || '')
-        .split(';')
-        .some((condition) => condition.trim().startsWith('道具过期后:'));
 }
 
 function findBagItem(items: any[], requested: any): any | null {

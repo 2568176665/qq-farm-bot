@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-function warehouse(items, sell) {
+function warehouse(items, sell, getEffectiveSellInfo = () => ({ sellable: true })) {
     function stub(name, exports) {
         const filename = require.resolve('../dist/' + name);
         require.cache[filename] = { id: filename, filename, loaded: true, exports };
@@ -14,7 +14,7 @@ function warehouse(items, sell) {
     stub('utils/utils', { toNum: Number, toLong: Number, toTimeSec: Number, log() {}, logWarn: (_, msg) => warnings.push(msg) });
     stub('config/gameConfig', {
         getItemById: id => ({ id }), getFruitName: String, getPlantByFruitId: () => true,
-        getEffectiveSellInfo: () => ({ sellable: true }),
+        getEffectiveSellInfo,
     });
     stub('services/status', { updateStatusGold() {} });
     stub('models/store', { isAutomationOn: () => true });
@@ -37,6 +37,15 @@ function warehouse(items, sell) {
 
 const fruit = { id: 30001, count: 1, uid: 1 };
 const other = { ...fruit, uid: 2 };
+
+test('过期出售只信当前堆栈，不能用请求中较早的过期时间提前出售', async () => {
+    const { isSellConditionSatisfied } = require('../dist/config/sell-conditions');
+    const service = warehouse([{ ...fruit, expire_time: 101 }], null, (_, context) => ({
+        sellable: isSellConditionSatisfied('道具过期后', { ...context, nowSec: 100 }),
+    }));
+    await assert.rejects(service.sellItems([{ ...fruit, expire_time: 99 }]), /不可出售/);
+    assert.deepEqual(service.requests, []);
+});
 
 test('自动出售保留所有牧草批次和锁定堆栈，手动出售仍按 UID 复核锁定状态', async () => {
     const service = warehouse([fruit, { ...other, locked: '1' }, ...[3, 4].map(uid => ({ id: 7001, uid, count: 10 }))]);
