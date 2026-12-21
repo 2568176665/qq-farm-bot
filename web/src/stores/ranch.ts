@@ -35,6 +35,7 @@ export const useRanchStore = defineStore('ranch', () => {
   const error = ref('')
   const notice = ref('')
   const receivedAt = ref(0)
+  let pending: { key: string, request: Promise<void> } | null = null
   let generation = 0
   let owner = ''
   // 记录最近一次读取的页面参数，操作确认后按原视图刷新。
@@ -43,6 +44,7 @@ export const useRanchStore = defineStore('ranch', () => {
     && String(localStorage.getItem('current_account_id') || '') === id
 
   function reset(accountId = '') {
+    pending = null
     generation++
     owner = accountId
     lastQuery = null
@@ -56,6 +58,21 @@ export const useRanchStore = defineStore('ranch', () => {
   async function load(accountId: string, view: RanchView, shopId?: number, hostGid?: string) {
     if (owner !== accountId)
       reset(accountId)
+    const key = JSON.stringify([accountId, view, shopId, hostGid])
+    if (pending?.key === key)
+      return pending.request
+    const request = fetchView(accountId, view, shopId, hostGid)
+    pending = { key, request }
+    try {
+      await request
+    }
+    finally {
+      if (pending?.request === request)
+        pending = null
+    }
+  }
+
+  async function fetchView(accountId: string, view: RanchView, shopId?: number, hostGid?: string) {
     const version = ++generation
     lastQuery = { accountId, view, shopId, hostGid }
     loading.value = true
@@ -66,7 +83,7 @@ export const useRanchStore = defineStore('ranch', () => {
         throw new Error(response.data?.error || '牧场数据读取失败')
       if (current(accountId, version)) {
         state.value = response.data.data
-        receivedAt.value = Date.now()
+        receivedAt.value = response.data.data?.cachedAt ?? Date.now()
       }
     }
     catch (cause) {

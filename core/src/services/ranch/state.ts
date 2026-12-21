@@ -6,7 +6,8 @@ const { rpc, inScene, isUnlocked } = require('./transport');
 const { animalMap, mutationMap, cubMap, canMap, facilityMap, itemMap, taskMap, itemDto, pendingOperationView, quantity, levelInfo, error } = require('./model');
 const { getServerTimeSec } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
-const { getUserState } = require('../../utils/network');
+const { isAutomationTaskRunning } = require('../automation-lock');
+const { getWs, getUserState } = require('../../utils/network');
 const { getCareerInfoOrNull } = require('../career');
 
 function bagItems(bag: any): any[] {
@@ -276,14 +277,26 @@ async function ranchCareer(gid: number): Promise<any> {
     };
 }
 
+let overview: { socket: unknown; gid: number; at: number; state: any } | null = null;
+
 async function getState(view = 'animals', shopId?: number, hostGid?: string): Promise<any> {
     if (!['animals', 'facilities', 'bag', 'shop', 'market', 'tasks', 'friends', 'illustrated', 'activities', 'cans', 'overview', 'mall', 'lab', 'decor'].includes(view)) throw error('INVALID_ARGUMENT', '未知牧场页面');
     if (!isUnlocked()) return { unlocked: false, sceneId: 2, reason: '牧场尚未解锁，请先在游戏中完成开启条件' };
+    const socket = getWs();
+    const gid = getUserState().gid;
+    if (view === 'overview' && socket && overview && overview.socket === socket && overview.gid === gid
+        && Date.now() - overview.at < 30000 && isAutomationTaskRunning()) {
+        return { ...overview.state, fromCache: true, cachedAt: overview.at,
+            pendingOperations: require('./operation-state').forCurrentAccount().pending().map(pendingOperationView) };
+    }
     return inScene(async (cells: any) => {
         const raw = await loadRaw(cells);
         const state = snapshot(raw);
         state.pendingOperations = require('./operation-state').forCurrentAccount().pending().map(pendingOperationView);
-        if (view === 'overview') state.career = await ranchCareer(getUserState().gid);
+        if (view === 'overview') {
+            state.career = await ranchCareer(gid);
+            overview = { socket, gid, at: Date.now(), state };
+        }
         if (view === 'bag') state.bag = inventory(raw);
         if (view === 'shop') state.shop = await catalog(raw, Number(shopId ?? 5));
         if (view === 'market') state.market = await market(raw);

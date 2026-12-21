@@ -1176,6 +1176,7 @@ async function handleBatchAddKnownFriendGids() {
               <span v-if="getFriendGold(friend) > 0" class="f-tag f-tag--gold" :title="`金币 ${getFriendGold(friend).toLocaleString('zh-CN')}`">
                 <span class="i-fas-coins" />{{ formatFriendGold(friend.gold) }}
               </span>
+              <span v-if="friend.intimacy > 0" class="f-tag">♡ 亲密度 {{ friend.intimacy }}</span>
               <span
                 v-for="tag in friendActionTags(friend)"
                 :key="tag.kind"
