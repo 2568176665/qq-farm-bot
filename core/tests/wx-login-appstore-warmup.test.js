@@ -35,6 +35,7 @@ test('应用宝 confirm 先预热回调主机，再激活 guid 并立即发起�
 
     guidRegistrar.current = async (value) => {
         events.push(`register:${value}`);
+        return { release: () => events.push('release') };
     };
 
     const responses = {
@@ -61,6 +62,7 @@ test('应用宝 confirm 先预热回调主机，再激活 guid 并立即发起�
         const jar = new CookieJar();
         const session = { channel: 'appstore', state: guid, jar, uuid: 'uuid', oauthCode: 'oauth-code' };
         await new WxLoginService().confirm(session);
+        assert.equal(events[3], 'release');
         assert.deepEqual(events.slice(0, 3), ['fetch:/', `register:${guid}`, 'fetch:/pc_yyb/pcyyb_oauth']);
         assert.equal(jar.get('yybadaccess.3g.qq.com', 'warmup_leak'), undefined, '预热响应 cookie 不能污染扫码会话');
     } finally {

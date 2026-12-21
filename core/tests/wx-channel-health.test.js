@@ -35,7 +35,8 @@ test('渠道被微信拒绝后进入冷却：默认渠道跳过它，自动回�
     assert.equal(defaultChannel(), 'qbbrowser');
     assert.equal(getChannel().id, 'qbbrowser');
     assert.equal(nextHealthyChannel(['pcmgr', 'qbbrowser']), 'ldplayer');
-    assert.equal(nextHealthyChannel(['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist']), undefined);
+    assert.equal(nextHealthyChannel(['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist']), 'appstore2');
+    assert.equal(nextHealthyChannel(summary.map(item => item.id)), undefined);
 });
 
 test('冷却状态落盘且重启后仍生效，成功扫码后立即恢复', () => {

@@ -9,9 +9,9 @@ import type { CookieJar } from './http';
  * 然后在 registry.ts 的 CHANNELS / CHANNEL_ORDER 各加一行即可，
  * service / 路由 / 前端都不需要改动。
  */
-export type ChannelId = 'gameassist' | 'ldplayer' | 'appstore' | 'pcmgr' | 'qbbrowser';
+export type ChannelId = 'gameassist' | 'ldplayer' | 'appstore' | 'appstore2' | 'pcmgr' | 'qbbrowser';
 
-export const CHANNEL_IDS: ChannelId[] = ['gameassist', 'ldplayer', 'appstore', 'pcmgr', 'qbbrowser'];
+export const CHANNEL_IDS: ChannelId[] = ['gameassist', 'ldplayer', 'appstore', 'appstore2', 'pcmgr', 'qbbrowser'];
 
 /** 渠道兑换出的可持久化凭据。loginBuffer 之后统一交给原生协议层换游戏 Code。 */
 export interface ChannelCredential {
@@ -83,6 +83,7 @@ export class ChannelExchangeError extends Error {
  * - refresh（可选）：滚动长效凭据并重新签发 loginBuffer；一次性票据渠道不实现。
  */
 export interface ScanChannel {
+    login?: ReturnType<typeof import('../appstore2/qr-flow').createAppstore2LoginStrategy>;
     id: ChannelId;
     /** 界面展示名。 */
     label: string;

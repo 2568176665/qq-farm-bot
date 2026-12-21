@@ -1,3 +1,4 @@
+import { appstore2Channel } from './appstore2';
 export {};
 
 import { appstoreChannel } from './appstore';
@@ -21,6 +22,7 @@ const CHANNELS: Record<ChannelId, ScanChannel> = {
     gameassist: gameassistChannel,
     ldplayer: ldplayerChannel,
     appstore: appstoreChannel,
+    appstore2: appstore2Channel,
     pcmgr: pcmgrChannel,
     qbbrowser: qbbrowserChannel,
 };
@@ -29,11 +31,11 @@ const CHANNELS: Record<ChannelId, ScanChannel> = {
 const DEFAULT_CHANNEL: ChannelId = 'pcmgr';
 
 /**
- * 优先级与下拉顺序：电脑管家 → QQ 浏览器 → 雷电模拟器 → 应用宝 → 腾讯手游助手。
+ * 优先级与下拉顺序：电脑管家 → QQ 浏览器 → 雷电模拟器 → 应用宝 → 腾讯手游助手 → 应用宝2。
  * 微信扫码弹窗按这个顺序展示，默认渠道与出码/确认失败时的自动回退都取顺序里第一个健康渠道；
  * 应用宝与腾讯手游助手的授权入口不稳（易 403/-107），放到最后，仅在前三个都不可用时才用。
  */
-const CHANNEL_ORDER: ChannelId[] = ['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist'];
+const CHANNEL_ORDER: ChannelId[] = ['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist', 'appstore2'];
 
 /**
  * 临时停用的渠道。应用宝扫码链路（guid 注册 + UA/Referer/state 校验）已修复，

@@ -43,6 +43,13 @@ async function createTask(channelId?: string): Promise<Task> {
     const { session, qr } = await wxLogin.createQrSession(channelId);
     const task: Task = { id: crypto.randomBytes(32).toString('hex'), createdAt: Date.now(), status: 'waiting', session, qr };
     tasks.set(task.id, task);
+    if (session.registration) {
+        const id = task.id;
+        setTimeout(() => {
+            const expired = tasks.get(id);
+            if (expired) destroy(expired);
+        }, TASK_TTL_MS).unref();
+    }
     return task;
 }
 async function poll(task: Task): Promise<void> { if (task.status === 'authorized' || task.status === 'ready_for_code') return; task.status = await wxLogin.poll(task.session); }

@@ -11,7 +11,7 @@ import {
 } from './credentials';
 import type { ChannelCredential, ChannelId, ExchangeContext, OAuthSpec, RefreshContext, ScanChannel } from './types';
 import { ChannelExchangeError, loginBufferHostAppId } from './types';
-import { wsSendOnce } from './ws';
+import { registerQrSession, type QrRegistration } from '../appstore2/qr-registration';
 import { probeCallback } from './callback-probe';
 import { getAppstoreDeviceCookies, getDeviceGuid } from './device-identity';
 
@@ -21,10 +21,7 @@ const YYB_HOST = 'https://yybadaccess.3g.qq.com';
 const CALLBACK_URL = `${YYB_HOST}/pc_yyb/pcyyb_oauth`;
 const LOGIN_BUFFER_URL = `${YYB_HOST}/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth`;
 const USER_INFO_URL = `${YYB_HOST}/pc_yyb/pcyyb_get_user_info`;
-/** 桌面应用宝客户端的 WebSocket 激活端点：扫码前必须先注册 guid，否则 OAuth 回调 403。
- *  注意 wss 域名是 yybadaccessuse（多一个 use），与 HTTP 的 yybadaccess 不是同一个主机；
- *  实测连 yybadaccess 会被网关 404。 */
-const SUBSCRIBE_URL = 'wss://yybadaccessuse.3g.qq.com/pcyyb/subscribe';
+
 /**
  * 官方应用宝客户端请求头（来自 2026-12-15 应用宝扫码 HAR）。
  * 二维码页、轮询、OAuth 回调都使用同一串完整 CEF UA；只写短 UA 会让网关回调失败。
@@ -63,34 +60,6 @@ export function newAppStoreGuid(): string {
 }
 
 /**
- * 通过 subscribe 网关注册 guid：TLS WebSocket 发 TEXT 帧 {"guid":"<guid>","type":2} 即断开，
- * 网关不回包。未注册的 guid 在 OAuth 回调会被网关直接拒绝（403 / -107）。
- * 注意 PING 控制帧虽然能收到 PONG，但网关不会登记 guid，必须用 TEXT 帧。
- */
-export async function registerAppStoreGuid(guid: string, timeoutMs = GUID_REGISTER_TIMEOUT_MS): Promise<void> {
-    const payload = JSON.stringify({ guid, type: 2 });
-    let lastError: unknown;
-    for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-            await wsSendOnce(SUBSCRIBE_URL, 0x1, Buffer.from(payload, 'utf8'), timeoutMs, YYB_CLIENT_UA);
-            return;
-        } catch (error) {
-            lastError = error;
-            if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 300));
-        }
-    }
-    try {
-        throw lastError;
-    } catch (error: any) {
-        // 归一成可归类文案；service 层会把超时转成可操作的中文提示。
-        const reason = /timed out|timeout/i.test(String(error?.message || error))
-            ? 'WeChat client GUID registration timed out'
-            : `WeChat client GUID registration failed: ${String(error?.message || error).slice(0, 120)}`;
-        throw new ChannelExchangeError('appstore', 'guid_register', reason);
-    }
-}
-
-/**
  * 预热回调主机，把 TLS 握手与 DNS 解析挪到 guid 激活之前。
  * 网关激活窗口极短，冷连接首次请求会耗尽窗口导致回调 403；传入 null cookie jar 以免污染扫码会话。
  */
@@ -102,8 +71,8 @@ async function warmupCallbackHost(): Promise<void> {
     }
 }
 
-export const guidRegistrar: { current: (guid: string, timeoutMs?: number) => Promise<void> } = {
-    current: (guid, timeoutMs) => registerAppStoreGuid(guid, timeoutMs),
+export const guidRegistrar: { current: (guid: string, timeoutMs?: number) => Promise<QrRegistration> } = {
+    current: (guid, timeoutMs) => registerQrSession({ createGuid: () => guid, timeoutMs }),
 };
 
 export function buildOAuthUrl(appId: string, redirectUri: string, state: string, extra: Record<string, string> = {}): OAuthSpec {
@@ -353,17 +322,15 @@ export const appstoreChannel: ScanChannel = {
         let outcome!: Awaited<ReturnType<typeof probeCallback<NonNullable<ReturnType<typeof evaluateCallback>>>>>;
         for (let attempt = 0; attempt < 2; attempt++) {
             if (attempt > 0) await warmupCallbackHost();
-            if (guid && process.env.WX_APPSTORE_GUID_REGISTER !== '0') {
-                await guidRegistrar.current(guid, Math.min(timeout, GUID_REGISTER_TIMEOUT_MS));
+            let registration: QrRegistration | undefined;
+            try {
+                if (guid && process.env.WX_APPSTORE_GUID_REGISTER !== '0') {
+                    registration = await guidRegistrar.current(guid, Math.min(timeout, GUID_REGISTER_TIMEOUT_MS));
+                }
+                outcome = await probeCallback('appstore', callbackUrl, timeout, attempts, evaluateCallback, ctx.jar);
+            } finally {
+                registration?.release();
             }
-            outcome = await probeCallback(
-                'appstore',
-                callbackUrl,
-                timeout,
-                attempts,
-                evaluateCallback,
-                ctx.jar,
-            );
             if (outcome.ok && outcome.value) break;
             if (outcome.status !== 403) break;
         }

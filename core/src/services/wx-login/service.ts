@@ -42,6 +42,17 @@ export interface WxCredential {
  * 供 wx-login-routes.ts 的 /code 接口直接写回账号。
  */
 export interface WxLoginSession {
+    registration?: import('./appstore2/qr-registration').QrRegistration;
+    cookies?: Map<string, string>;
+    guid?: string;
+    oauthCallbackComplete?: boolean;
+    oauthCallbackAttempted?: boolean;
+    accessToken?: string;
+    refreshToken?: string;
+    expiresIn?: number;
+    expiresAt?: number;
+    observedAt?: number;
+    unionid?: string;
     channel: ChannelId;
     /** OAuth state，各渠道要求不同（手游助手必须是数字）。 */
     state: string;
@@ -125,7 +136,7 @@ function positiveSeconds(value: unknown, fallback = DEFAULT_ACCESS_TOKEN_TTL_SEC
  */
 function resolveProvider(input: any): ChannelId {
     const explicit = String(input?.provider || input?.wxLoginProvider || '').trim().toLowerCase();
-    if (explicit === 'gameassist' || explicit === 'ldplayer' || explicit === 'appstore' || explicit === 'pcmgr' || explicit === 'qbbrowser') return explicit;
+    if (explicit === 'appstore2' || explicit === 'gameassist' || explicit === 'ldplayer' || explicit === 'appstore' || explicit === 'pcmgr' || explicit === 'qbbrowser') return explicit;
     return 'appstore';
 }
 
@@ -179,6 +190,7 @@ export class WxLoginService {
         if (!isChannelAvailable(channel.id)) {
             throw new Error(`${channel.label}扫码渠道已停用，请更换其它扫码渠道`);
         }
+        if (channel.login) return channel.login.createQrSession();
         const jar = new CookieJar();
         // 渠道可能需要先做异步激活（应用宝 guid 注册），再生成 OAuth 地址。
         const spec = await channel.buildOAuth();
@@ -210,6 +222,8 @@ export class WxLoginService {
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
+        const login = getChannel(session.channel).login;
+        if (login) return login.poll(session);
         if (session.oauthCode) return 'authorized';
         const params = new URLSearchParams({ uuid: session.uuid });
         // 官方在「已扫未确认」(404) 之后才带 last=404 等待授权；408 等待态不能带 last。
@@ -255,11 +269,11 @@ export class WxLoginService {
         expires_at: number;
         credential: Record<string, any>;
     }> {
-        if (!session.oauthCode) throw new Error('Waiting for scan authorization');
+        if (!session.oauthCode && !session.oauthCallbackComplete) throw new Error('Waiting for scan authorization');
         const channel = getChannel(session.channel);
         let credential: ChannelCredential;
         try {
-            credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state, data: session.channelData });
+            credential = channel.login ? await channel.login.confirm(session) : await channel.exchange(session.oauthCode!, { jar: session.jar, state: session.state, data: session.channelData });
         } catch (error: any) {
             // 面板只看友好文案，原始阶段/HTTP 状态码留给日志。
             const mapped: any = new Error(describeChannelError(channel, error));
@@ -330,7 +344,7 @@ export class WxLoginService {
         }
         const refreshedAt = Date.now();
 
-        if (provider === 'pcmgr' || provider === 'qbbrowser') {
+        if (provider === 'pcmgr' || provider === 'qbbrowser' || provider === 'appstore2') {
             // 电脑管家与 QQ 浏览器各有自己的 RPC 续期接口，直接交给渠道实现；
             // 保活路径只要令牌，不在这里取 loginBuffer。
             const rotated = await channel.refresh!(buildStoredCredential(provider, input), {
@@ -429,7 +443,7 @@ export class WxLoginService {
         if (!channel.canRefresh) {
             throw new Error(`${channel.label}渠道是一次性票据，不支持自动连回，请重新扫码登录`);
         }
-        if (provider === 'pcmgr' || provider === 'qbbrowser') {
+        if (provider === 'pcmgr' || provider === 'qbbrowser' || provider === 'appstore2') {
             const refreshedAt = Date.now();
             const rotated = await channel.refresh!(buildStoredCredential(provider, input), {
                 jar: new CookieJar(),
@@ -484,6 +498,12 @@ export class WxLoginService {
     }
 
     destroy(session: WxLoginSession): void {
+        session.registration?.release();
+        session.registration = undefined;
+        session.cookies?.clear();
+        session.cookies = undefined;
+        session.accessToken = undefined;
+        session.refreshToken = undefined;
         session.jar?.clear();
         session.oauthCode = undefined;
         session.openid = undefined;

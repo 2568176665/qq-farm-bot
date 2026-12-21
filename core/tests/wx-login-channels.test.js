@@ -57,8 +57,8 @@ function withFetch(impl, task) {
     return Promise.resolve(task()).finally(() => { globalThis.fetch = original; });
 }
 
-test('渠道注册表：电脑管家(默认) → QQ 浏览器 → 雷电 → 应用宝 → 手游助手', () => {
-    assert.deepEqual(listChannels().map(item => item.id), ['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist']);
+test('渠道注册表：电脑管家(默认) → QQ 浏览器 → 雷电 → 应用宝 → 手游助手 → 应用宝2', () => {
+    assert.deepEqual(listChannels().map(item => item.id), ['pcmgr', 'qbbrowser', 'ldplayer', 'appstore', 'gameassist', 'appstore2']);
     assert.equal(defaultChannel(), 'pcmgr');
     assert.equal(getChannel().id, 'pcmgr');
     assert.equal(getChannel('ldplayer').canRefresh, false);
@@ -68,7 +68,7 @@ test('渠道注册表：电脑管家(默认) → QQ 浏览器 → 雷电 → 应
     assert.equal(getChannel('qbbrowser').canRefresh, true);
     assert.deepEqual(
         Object.fromEntries(listChannels().map(item => [item.id, item.available])),
-        { gameassist: true, ldplayer: true, appstore: true, pcmgr: true, qbbrowser: true },
+        { gameassist: true, ldplayer: true, appstore: true, appstore2: true, pcmgr: true, qbbrowser: true },
     );
     assert.equal(isChannelAvailable('pcmgr'), true);
     assert.equal(isChannelAvailable('qbbrowser'), true);
