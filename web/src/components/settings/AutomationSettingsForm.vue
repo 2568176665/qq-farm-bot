@@ -141,6 +141,9 @@ const ranchSwitches = [
   ['ranch_illustrated', '自动领取图鉴奖励'],
   ['ranch_share', '每日分享礼包'],
   ['ranch_daily_benefit', '每日商城福利'],
+  ['ranch_lab_auto', '自动培育闪耀动物（消耗松果或点券，余额不足时下次巡查继续）'],
+  ['ranch_decor_place', '自动放置闪耀动物'],
+  ['ranch_decor_gift', '自动领取闪耀礼包'],
 ] as const
 const ranchFriendSwitches = [
   ['ranch_friend_steal', '自动偷取产物'],
