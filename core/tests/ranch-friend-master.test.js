@@ -16,19 +16,19 @@ function stub(modulePath, exports) {
     require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports };
 }
 
-function loadAutomation({ automation = {}, visits = [] } = {}) {
+function loadAutomation({ automation = {}, visits = [], quiet = () => false, tasks = [] } = {}) {
     delete require.cache[AUTO_PATH];
     stub('../dist/models/store', {
         getAutomation: () => automation,
         getRanchFriendBlacklist: () => [],
     });
-    stub('../dist/services/ranch/transport', { inScene: () => false, isUnlocked: () => true });
+    stub('../dist/services/ranch/transport', { inScene: fn => fn({ facilities: [] }), isUnlocked: () => true });
     stub('../dist/services/ranch/state', {
         loadRaw: async () => ({ cells: { facilities: [] } }),
         isPendingShed: () => false,
         shedAwaitingActivation: () => false,
-        snapshot: () => ({}),
-        inventory: () => ({}),
+        snapshot: () => ({ facilities: [], serverTime: Date.now() }),
+        inventory: () => [],
         catalog: () => ({}),
         market: () => ({}),
         readMarketRotation: () => ({}),
@@ -39,25 +39,26 @@ function loadAutomation({ automation = {}, visits = [] } = {}) {
         operate: async () => ({ status: 'skipped' }),
     });
     stub('../dist/services/ranch/daily', {
-        getTaskRoutineState: () => ({ doneToday: true, nextCheckAt: 0 }),
+        getDateKey: () => '2026-12-18',
+        getTaskRoutineState: () => ({ doneToday: false, nextCheckAt: 0 }),
         getShareRoutineState: () => ({ doneToday: true, nextCheckAt: 0 }),
         getBenefitRoutineState: () => ({ doneToday: true, nextCheckAt: 0 }),
         markTasksChanged: () => {},
-        claimTasks: async () => {},
+        claimTasks: async () => { tasks.push('claim'); },
         claimShare: async () => {},
         claimBenefit: async () => {},
     });
     stub('../dist/services/ranch/friends', {
         getInteractionQuotaResetAt: () => 0,
         getInteractionTimes: async () => ({}),
-        interactFriend: async (gid) => { visits.push(gid); return { status: 'ok' }; },
+        automateFriend: async (gid) => { visits.push(gid); return { times: {} }; },
     });
     stub('../dist/services/ranch/friend-roster', {
-        getRanchFriendList: async () => [{ gid: 1, name: 'A' }],
+        getRanchFriendList: async () => [{ gid: 1, name: 'A', canSteal: true, statusAtMs: Date.now() }],
         refreshRanchFriendStatus: async () => ({ rejected: false }),
     });
     stub('../dist/services/friend/visit-strategy', {
-        inFriendQuietHours: () => false,
+        inFriendQuietHours: quiet,
     });
     stub('../dist/services/ranch/operation-state', {
         getReserved: () => 0n,
@@ -115,4 +116,18 @@ test('好友牧场总开关关闭时不排巡查，重新打开后保留的子�
 
     const emptyAuto = loadAutomation({ automation: { ranch_friend_enabled: true }, visits });
     assert.equal(emptyAuto.getRoutineState().doneToday, true, '总开关开启但无任何子动作时不排巡查');
+});
+
+test('静默期间仍执行牧场日常，结束后好友巡查恢复', async () => {
+    const visits = [];
+    const tasks = [];
+    let silent = true;
+    const automation = { ranch_friend_enabled: true, ranch_friend_steal: true, ranch_task: true, ranch_check_minutes: 10 };
+    const patrol = loadAutomation({ automation, visits, tasks, quiet: () => silent });
+    await patrol.run({ force: true });
+    assert.deepEqual(tasks, ['claim']);
+    assert.deepEqual(visits, []);
+    silent = false;
+    await patrol.run({ force: true });
+    assert.deepEqual(visits, [1]);
 });
