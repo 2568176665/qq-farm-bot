@@ -125,6 +125,27 @@ const activityDogById = computed(() => {
 })
 function shopDogOf(pet: PetInfo) { return shopDogById.value.get(pet.id) }
 function activityDogOf(pet: PetInfo) { return activityDogById.value.get(pet.id) }
+const PET_CARD_CURRENCY_IDS = new Set([1001, 1005])
+function canBuyShopDog(pet: PetInfo) {
+  const dog = shopDogOf(pet)
+  return !!dog && !pet.owned && !pet.activatable && dog.unlocked
+    && PET_CARD_CURRENCY_IDS.has(dog.priceId)
+    && !(dog.limitCount > 0 && dog.bought >= dog.limitCount)
+}
+function shopDogHint(pet: PetInfo) {
+  if (pet.owned)
+    return '已拥有'
+  if (pet.activatable)
+    return '背包已有宠物卡'
+  const dog = shopDogOf(pet)
+  if (!dog?.unlocked)
+    return '未解锁'
+  if (!PET_CARD_CURRENCY_IDS.has(dog.priceId))
+    return '暂不支持该币种'
+  if (dog.limitCount > 0 && dog.bought >= dog.limitCount)
+    return '已达限购'
+  return '暂不可购买'
+}
 
 /** 购买确认弹窗（复用商城购买弹窗，含货币图标/品质/价格/限购）。 */
 const buyShow = ref(false)
@@ -493,10 +514,10 @@ watch(currentAccountId, () => {
                   <span>{{ shopDogOf(pet)!.price.toLocaleString() }}</span>
                 </div>
                 <NButton
-                  v-if="!pet.owned && shopDogOf(pet)!.unlocked" class="pet-obtain-buy" size="tiny" type="primary" secondary
+                  v-if="canBuyShopDog(pet)" class="pet-obtain-buy" size="tiny" type="primary" secondary
                   :disabled="!!purchasingGoodsId" :loading="purchasingGoodsId === shopDogOf(pet)!.id"
                   @click="openBuy(shopDogOf(pet)!)">购买</NButton>
-                <span v-else class="pet-obtain-hint">{{ pet.owned ? '已拥有' : '未解锁' }}</span>
+                <span v-else class="pet-obtain-hint">{{ shopDogHint(pet) }}</span>
               </template>
               <!-- 活动限时犬只：限时活动获得标注（保留原获得条件描述） -->
               <div v-else-if="activityDogOf(pet)" class="pet-obtain-activity">

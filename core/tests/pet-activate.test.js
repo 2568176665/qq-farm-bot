@@ -109,6 +109,17 @@ test('已获得（field 7）或上场中的宠物不再提示激活', () => {
     assert.equal(deployed.activatable, false);
 });
 
+test('宠物获取条件按官方 Goods 配置展示金币与金豆豆价格', () => {
+    const snapshot = buildSnapshot([
+        { id: 90002, name: '牧羊犬' },
+        { id: 90003, name: '斑点狗' },
+        { id: 90011, name: '柯基' },
+    ]);
+    assert.equal(findPet(snapshot, 90002).obtainCondition, '宠物商店购买：500000 金币');
+    assert.equal(findPet(snapshot, 90003).obtainCondition, '宠物商店购买：1000000 金币');
+    assert.equal(findPet(snapshot, 90011).obtainCondition, '宠物商店购买：4800 金豆豆');
+});
+
 test('既没有卡片也没有 field 6 的图鉴项不可激活', () => {
     const snapshot = buildSnapshot([{ id: 90001, name: '田园犬', price: 1000, status: 1, level: 100 }]);
     const pet = findPet(snapshot, 90001);
