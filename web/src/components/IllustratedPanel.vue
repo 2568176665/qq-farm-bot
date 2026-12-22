@@ -17,6 +17,7 @@ import { useIllustratedStore } from '@/stores/illustrated'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { planMissingSeeds, purchaseMissingSeeds, seedUnavailableReason } from '@/utils/illustrated-purchase'
+import { groupIllustrated, searchIllustrated } from '@/utils/illustrated'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 
 const props = withDefaults(defineProps<{ bookType?: 'crop' | 'mutant' }>(), { bookType: 'crop' })
@@ -45,6 +46,12 @@ const purchaseCount = ref(1)
 const purchasingSeedId = ref<number | null>(null)
 const filter = ref('all')
 const query = ref('')
+const groupMode = ref<'source' | 'rarity' | 'layer'>('source')
+const groupModeOptions = [
+  { value: 'source', label: '默认分组' },
+  { value: 'rarity', label: '按品质' },
+  { value: 'layer', label: '按层级' },
+] as const
 
 const book = computed(() => data.value?.[currentType.value] || null)
 const items = computed<any[]>(() => Array.isArray(book.value?.items) ? book.value.items : [])
@@ -77,8 +84,7 @@ const filters = computed(() => [
 ])
 
 function matches(item: any) {
-  const keyword = query.value.trim()
-  if (keyword && !String(item.name || '').includes(keyword))
+  if (query.value.trim() && !searchIllustrated([item], query.value).length)
     return false
   if (filter.value === 'owned')
     return !!item.unlocked
@@ -94,14 +100,23 @@ const MUTANT_GROUPS = [
   { key: 'decoration', label: '装扮果实' },
   { key: 'activity', label: '活动果实' },
 ] as const
-/** 超变图鉴按果实来源分组显示；作物图鉴只有一组。 */
+/** 超变图鉴按果实来源分组显示；作物图鉴只有一组；也可切换为品质或层级分组。 */
 const sections = computed(() => {
+  if (groupMode.value === 'rarity' || groupMode.value === 'layer') {
+    return groupIllustrated(items.value, groupMode.value).map(group => ({
+      key: group.key,
+      label: group.title,
+      accent: group.color || undefined,
+      all: group.items,
+      items: group.items.filter(matches),
+    }))
+  }
   if (!isMutant.value)
-    return [{ key: 'crop', label: '全部作物', all: items.value, items: items.value.filter(matches) }]
+    return [{ key: 'crop', label: '全部作物', accent: undefined as string | undefined, all: items.value, items: items.value.filter(matches) }]
   const sorted = items.value.toSorted((a, b) => Number(a.sort || 0) - Number(b.sort || 0))
   return MUTANT_GROUPS.map((group) => {
     const all = sorted.filter(item => item.group === group.key)
-    return { key: group.key, label: group.label, all, items: all.filter(matches) }
+    return { key: group.key, label: group.label, accent: 'var(--ui-warning)', all, items: all.filter(matches) }
   }).filter(section => section.all.length)
 })
 const visibleSections = computed(() => sections.value.filter(section => section.items.length))
@@ -314,6 +329,7 @@ async function scrollToNextReward() {
 watch(currentType, () => {
   filter.value = 'all'
   query.value = ''
+  groupMode.value = 'source'
   detailsOpen.value = false
 })
 watch([currentAccountId, isConnected], () => {
@@ -384,9 +400,23 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
         </template>
       </BookOverview>
 
-      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" :placeholder="isMutant ? '搜索果实' : '搜索作物'" />
+      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" :placeholder="isMutant ? '搜索果实名称或编号' : '搜索作物名称或编号'">
+        <div class="book-group-toggle" role="group" aria-label="图鉴分组方式">
+          <NButton
+            v-for="option in groupModeOptions"
+            :key="option.value"
+            size="small"
+            :type="groupMode === option.value ? 'primary' : 'default'"
+            :secondary="groupMode !== option.value"
+            :aria-pressed="groupMode === option.value"
+            @click="groupMode = option.value"
+          >
+            {{ option.label }}
+          </NButton>
+        </div>
+      </BookToolbar>
 
-      <BookSection v-for="section in visibleSections" :key="section.key" :title="section.label" :count="sectionCount(section)" :accent="isMutant ? 'var(--ui-warning)' : undefined">
+      <BookSection v-for="section in visibleSections" :key="section.key" :title="section.label" :count="sectionCount(section)" :accent="section.accent">
         <template v-if="isMutant">
           <BookTile
             v-for="item in section.items"
@@ -558,6 +588,12 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
   place-items: center;
   color: var(--ui-primary);
   font-size: 28px;
+}
+
+.book-group-toggle {
+  display: flex;
+  flex: none;
+  gap: 4px;
 }
 
 .bulk-list {
