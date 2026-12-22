@@ -67,6 +67,9 @@ function decodeShop(reply: any): any {
         })),
         nextRefreshTime: toNum(reply?.rotation?.next_refresh_time),
         adRemaining: toNum(reply?.ad_remaining),
+        // 抓包里 ad_remaining 常缺失（protobuf 默认 0），不能拿它判断「次数用完」；
+        // ad_unit_id 才是服务端是否开放广告刷新的能力标记。
+        adSupported: Math.max(0, toNum(reply?.ad_unit_id)) > 0,
         adUnitId: toNum(reply?.ad_unit_id) || AD_UNIT_ID,
     };
 }

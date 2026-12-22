@@ -25,6 +25,15 @@ network.sendMsgAsync = async (_service, method, body) => {
 };
 const shop = require('../src/services/rare-shop');
 
+test('decodeShop 按 ad_unit_id 判断是否开放广告刷新，不把缺失的 ad_remaining 当次数用完', () => {
+    const unsupported = shop.decodeShop({ status: 1, goods_list: [] });
+    assert.equal(unsupported.adSupported, false);
+    assert.equal(unsupported.adRemaining, 0);
+    const supported = shop.decodeShop({ status: 1, goods_list: [], ad_unit_id: 10002, ad_remaining: 0 });
+    assert.equal(supported.adSupported, true);
+    assert.equal(supported.adUnitId, 10002);
+});
+
 test('稀有商店协议解析库存及价格，超过库存不下单', async () => {
     await loadProto();
     calls.length = 0;

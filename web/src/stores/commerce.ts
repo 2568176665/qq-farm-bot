@@ -73,6 +73,7 @@ export interface RareShopDto {
   serverTime: number
   nextRefreshTime: number
   adUnitId: number
+  adSupported: boolean
   adRemaining: number
   currencies: Array<CommerceItemDto & { balanceKnown: boolean }>
   refreshOptions: Array<{ id: number, count: number, costId: number, costCount: number }>

@@ -52,7 +52,9 @@ const clockSkew = computed(() => {
 })
 const now = computed(() => tick.value + clockSkew.value)
 const remainingMs = computed(() => Math.max(0, refreshAt.value - now.value))
-const adRemaining = computed(() => Math.max(0, Number(rare.value?.adRemaining) || 0))
+// 服务端常不下发 ad_remaining（protobuf 默认 0），不能用它判断次数是否用完。
+// ad_unit_id > 0 才说明账号开放了广告刷新；具体次数交给服务端在点击时判定并回错误。
+const adSupported = computed(() => rare.value?.adSupported === true)
 
 function formatClock(ms: number) {
   const date = new Date(ms)
@@ -168,18 +170,19 @@ onBeforeUnmount(() => {
         <p class="rare-hint">
           每周一、周五 00:00 刷新，上架 4 件；已购买的保留，未购买的随刷新替换。
         </p>
-        <p v-if="rare" class="rare-hint rare-hint--ad" :class="{ 'is-empty': adRemaining <= 0 }">
+        <p v-if="rare && adSupported" class="rare-hint rare-hint--ad">
           <span class="i-carbon-video" />
-          服务端广告刷新次数：{{ adRemaining }}
+          每轮货架可看广告刷新一次，成功后货架补满。
         </p>
       </div>
       <NButton
+        v-if="adSupported"
         type="primary"
         secondary
         size="small"
         :loading="rareRefreshing"
-        :disabled="!currentAccountId || !rare || rareRefreshing || adRemaining <= 0"
-        :title="adRemaining <= 0 ? '本周期看广告刷新次数已用完' : '看广告刷新稀有货架，每轮货架仅一次'"
+        :disabled="!currentAccountId || !rare || rareRefreshing"
+        title="看广告刷新稀有货架"
         @click="refreshByAd"
       >
         <template #icon>
@@ -350,10 +353,6 @@ onBeforeUnmount(() => {
   gap: 4px;
   color: var(--ui-primary);
   font-variant-numeric: tabular-nums;
-}
-
-.rare-hint--ad.is-empty {
-  color: var(--ui-warning);
 }
 
 .rare-notes {

@@ -322,6 +322,7 @@ async function getRareShop(): Promise<any> {
         serverTime: getServerTimeSec() * 1000,
         nextRefreshTime: Math.max(0, info.nextRefreshTime) * 1000,
         adUnitId: info.adUnitId,
+        adSupported: info.adSupported === true,
         adRemaining: Math.max(0, info.adRemaining),
         currencies: currencyIds.map(id => ({ ...itemDto({ id, count: balances[String(id)] || 0 }), balanceKnown: Object.hasOwn(balances, String(id)) })),
         refreshOptions: info.refreshOptions,
