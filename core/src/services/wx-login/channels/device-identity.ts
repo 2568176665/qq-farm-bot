@@ -170,7 +170,7 @@ export function getGameassistDeviceCookies(): Record<string, string> {
         from_channel: '',
         channel: '700207455',
         wx_sdk_version: '1.0.0.0',
-        androws_version: '6.10.7110.578',
+        androws_version: '6.10.7710.597',
         logintype: '',
         openid: '',
         refreshtoken: '',

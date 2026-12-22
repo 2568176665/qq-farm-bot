@@ -103,9 +103,11 @@ test('各渠道 OAuth 参数符合渠道要求', () => {
     assert.match(gameassist.state, /^\d+\.\d{14}$/, '手游助手 state 必须是官方数字浮点串');
     assert.match(url.searchParams.get('redirect_uri'), /syzslogin\/syzs_oauth/);
     assert.equal(gameassist.headers['User-Agent'], SYZS_CLIENT_UA);
-    assert.equal(gameassist.headers['Referer'], 'https://pc.syzs.qq.com/');
+    assert.match(SYZS_CLIENT_UA, /SYZSAppClient\/6\.10\.7710\.597/);
+    assert.equal(gameassist.headers['Referer'], 'https://pcnew.syzs.qq.com/');
     assert.equal(gameassist.cookies.guid, getDeviceGuid(), '二维码/轮询/回调需带设备 guid Cookie');
     assert.equal(gameassist.cookies.appid, 'wxef99873dbfab493c');
+    assert.equal(gameassist.cookies.androws_version, '6.10.7710.597');
     assert.deepEqual(gameassist.cookies, getGameassistDeviceCookies());
 
     const ldplayer = new URL(getChannel('ldplayer').buildOAuth().url);

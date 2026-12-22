@@ -14,11 +14,12 @@ const CALLBACK_URL = 'https://yybadaccess.3g.qq.com/syzslogin/syzs_oauth';
 const SCOPE = 'snsapi_login,snsapi_runtime_pcsdk';
 const DEFAULT_EXPIRES_IN_SECONDS = 30 * 86400;
 /**
- * 官方手游助手客户端请求头（来自 2026-12-15 手游助手扫码 HAR）。
+ * 官方手游助手客户端请求头（来自 2026-12-21 手游助手扫码抓包）。
  * 二维码页与 syzs_oauth 回调都带这串完整 CEF UA，回调 Referer 为微信授权页。
+ * UA 版本需与设备 Cookie 的 androws_version 保持一致，否则回调判 -107。
  */
-export const SYZS_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) SYZSAppClient/6.10.7110.578 Safari/537.36';
-const SYZS_QR_REFERER = 'https://pc.syzs.qq.com/';
+export const SYZS_CLIENT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0 CefView/1.0 (Windows; en-us) SYZSAppClient/6.10.7710.597 Safari/537.36';
+const SYZS_QR_REFERER = 'https://pcnew.syzs.qq.com/';
 const SYZS_AUTH_REFERER = 'https://open.weixin.qq.com/';
 const BROWSER_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7';
 
