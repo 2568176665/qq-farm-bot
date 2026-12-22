@@ -374,11 +374,17 @@ export const useFarmStore = defineStore('farm', () => {
   async function fetchSeeds(accountId: string) {
     if (!accountId)
       return
-    const { data } = await api.get('/api/seeds', {
-      headers: { 'x-account-id': accountId },
-    })
-    if (data && data.ok)
-      seeds.value = data.data || []
+    try {
+      const { data } = await api.get('/api/seeds', {
+        headers: { 'x-account-id': accountId },
+      })
+      if (data && data.ok)
+        seeds.value = data.data || []
+    }
+    catch (error) {
+      // 启动阶段读取种子失败不应冒泡成全局未处理异常；保留已有列表，稍后刷新即可恢复。
+      console.error('获取种子列表失败', error)
+    }
   }
 
   async function fertilizeLand(accountId: string, landId: number, fertilizerType: FertilizerType) {
