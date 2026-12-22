@@ -13,6 +13,12 @@ test('牧场策略页的稀有商店设置只由自动化面板显示', () => {
   assert.match(form, /<section\s+v-if="panel === 'automation'"[^>]*>\s*<h4[^>]*>稀有商店<\/h4>/)
 })
 
+test('稀有商店自动化不再提供钻石自动购买开关', () => {
+  const form = readFileSync(new URL('../src/components/settings/AutomationSettingsForm.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(form, /rare_shop_allow_diamond|允许钻石/)
+  assert.match(form, /仅支持金币自动购买/)
+})
+
 test('牧场保存包含稀有商店设置且排除农场设置', () => {
   const view = readFileSync(new URL('../src/views/RanchStrategy.vue', import.meta.url), 'utf8')
   const match = view.match(/function ranchAutomationOnly\([\s\S]*?\n\}/)

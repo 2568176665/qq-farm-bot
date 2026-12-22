@@ -25,11 +25,17 @@ test('未知购买结果当日不重复执行，不发起广告刷新', async ()
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('图鉴未知时不自动购买', () => {
+test('图鉴未知时不自动购买，旧配置的钻石自动购买开关不再生效', () => {
     const decision = auto.decideRareShopTick({ goods: [{ available: true, affordable: true, reward: { id: 42 }, price: { id: 1001 } }] },
         { rare_shop_auto_refresh: true, rare_shop_allow_gold: true, rare_shop_only_missing_illustrated: true },
         auto.emptyState(), '2026-01-01', { unlockedIllustratedSeedIds: null });
     assert.deepEqual(decision.buyCandidates, []);
+    assert.equal(auto.isCurrencyAllowed(auto.GOLD_ITEM_ID, { rare_shop_allow_gold: true }), true);
+    assert.equal(auto.isCurrencyAllowed(1004, { rare_shop_allow_gold: true, rare_shop_allow_diamond: true }), false);
+    const diamond = auto.decideRareShopTick({
+        goods: [{ available: true, affordable: true, reward: { id: 42 }, price: { id: 1004, count: 12 } }],
+    }, { rare_shop_auto_refresh: true, rare_shop_allow_gold: true, rare_shop_allow_diamond: true }, auto.emptyState(), '2026-01-01');
+    assert.deepEqual(diamond.buyCandidates, []);
 });
 
 test('自动购买当前货架时不发起广告刷新', async () => {

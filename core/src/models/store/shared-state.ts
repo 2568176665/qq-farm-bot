@@ -127,7 +127,6 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         mystery_shop_purchase_notify: false,
         rare_shop_auto_refresh: false,
         rare_shop_allow_gold: false,
-        rare_shop_allow_diamond: false,
         rare_shop_purchase_notify: false,
         rare_shop_execute_time: '',
         rare_shop_stagger_minutes: 0,
