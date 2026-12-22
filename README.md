@@ -111,13 +111,18 @@ bash status.sh
 
 ### Docker Compose
 
+镜像由 GitHub Actions 构建并发布到 GitHub Container Registry（GHCR）：`ghcr.io/2568176665/qq-farm-bot`。
+
 ```bash
 git clone https://github.com/2568176665/qq-farm-bot.git
 cd qq-farm-bot
-docker compose up -d --build
 
-# 更新前端与后端，并保留正在运行的会话宿主
-docker compose build qq-farm-bot
+# 拉取 GitHub 镜像仓库中的镜像并启动
+docker compose pull
+docker compose up -d
+
+# 更新应用镜像（保留正在运行的会话宿主）
+docker compose pull qq-farm-bot
 docker compose up -d --no-deps qq-farm-bot
 
 # 查看状态和日志
@@ -131,12 +136,15 @@ docker compose config
 docker compose down
 ```
 
-默认访问 `http://<服务器 IP>:3007`。修改根目录 `.env` 中的 `PORT` 后，可调整宿主机映射端口：
+默认访问 `http://<服务器 IP>:3007`。修改根目录 `.env` 中的 `PORT` 后，可调整宿主机映射端口；默认拉取 `latest`，也可以固定版本号或提交 SHA：
 
 ```dotenv
 PORT=3008
 TZ=Asia/Shanghai
+QQ_FARM_BOT_TAG=latest
 ```
+
+例如 `QQ_FARM_BOT_TAG=0.1.0` 或写入 GitHub Actions 输出的完整提交 SHA。如果 GHCR 镜像包尚未设为公开，首次拉取前需使用带 `read:packages` 权限的 GitHub Token 登录：`docker login ghcr.io`。
 
 Compose 分别运行 `session-host` 和 `qq-farm-bot`，通过 `qq-farm-runtime` 卷共享本地套接字。需要更换宿主镜像时，请安排账号重新登录。
 
@@ -144,7 +152,7 @@ Compose 分别运行 `session-host` 和 `qq-farm-bot`，通过 `qq-farm-runtime`
 
 Docker 数据保存在 `qq-farm-data` 和 `qq-farm-logs` 命名卷中。执行 `docker compose down` 不会删除这些卷；不要使用 `docker compose down -v`，除非确认要删除运行数据。
 
-Compose 使用根目录作为构建上下文，Dockerfile 位于 `core/Dockerfile`。镜像构建阶段固定使用 Node `20.19.6` 和 pnpm `10.30.2`，通过 BuildKit 缓存 pnpm store，并在相互独立的阶段构建 Web、Core 和生产依赖；仅修改一侧源码时可直接复用另一侧缓存。运行阶段只保留生产依赖、编译产物、协议定义、游戏配置和 TSDK WASM。容器内部固定监听 `3007`，根目录 `.env` 中的 `PORT` 只用于宿主机端口映射。
+如需从本地源码构建镜像（不使用 GHCR 预构建镜像），可执行 `docker compose build --pull && docker compose up -d`。Compose 使用根目录作为构建上下文，Dockerfile 位于 `core/Dockerfile`。镜像构建阶段固定使用 Node `20.19.6` 和 pnpm `10.30.2`，通过 BuildKit 缓存 pnpm store，并在相互独立的阶段构建 Web、Core 和生产依赖；仅修改一侧源码时可直接复用另一侧缓存。运行阶段只保留生产依赖、编译产物、协议定义、游戏配置和 TSDK WASM。容器内部固定监听 `3007`，根目录 `.env` 中的 `PORT` 只用于宿主机端口映射。
 
 依赖源默认使用 npm 官方源；网络受限时可以在根目录 `.env` 中覆盖构建参数后重新构建：
 
