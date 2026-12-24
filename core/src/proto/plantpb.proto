@@ -222,6 +222,19 @@ message AllLandsReply {
     repeated FarmSocialEvent social_events = 3;
 }
 
+// --- 刷新指定土地（2026-12-24 抓包确认） ---
+// 抓包请求 field 3/4 显式编码为 0；回包 field 1 是本次刷新到的土地列表。
+message RefreshLandsRequest {
+    int64 host_gid = 1;
+    repeated int64 land_ids = 2;
+    int32 field_3 = 3;
+    int32 field_4 = 4;
+}
+
+message RefreshLandsReply {
+    repeated LandInfo lands = 1;
+}
+
 // --- 收获 ---
 message HarvestRequest {
     repeated int64 land_ids = 1;    // 要收获的土地ID列表

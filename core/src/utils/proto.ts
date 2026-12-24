@@ -170,6 +170,8 @@ async function loadProto(): Promise<void> {
     // 农场
     types.AllLandsRequest = root.lookupType('gamepb.plantpb.AllLandsRequest');
     types.AllLandsReply = root.lookupType('gamepb.plantpb.AllLandsReply');
+    types.RefreshLandsRequest = root.lookupType('gamepb.plantpb.RefreshLandsRequest');
+    types.RefreshLandsReply = root.lookupType('gamepb.plantpb.RefreshLandsReply');
     types.HarvestRequest = root.lookupType('gamepb.plantpb.HarvestRequest');
     types.HarvestReply = root.lookupType('gamepb.plantpb.HarvestReply');
     types.WaterLandRequest = root.lookupType('gamepb.plantpb.WaterLandRequest');

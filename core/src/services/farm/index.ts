@@ -21,6 +21,7 @@ module.exports = {
     getPlantInteractionEffects: landAnalysis.getPlantInteractionEffects,
     setOperationLimitsCallback: api.setOperationLimitsCallback,
     getAllLands: api.getAllLands,
+    refreshLands: api.refreshLands,
     getLandsDetail: planting.getLandsDetail,
     getAvailableSeeds: planting.getAvailableSeeds,
     purchaseSeed: planting.purchaseSeed,

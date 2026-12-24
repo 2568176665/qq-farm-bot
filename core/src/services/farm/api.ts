@@ -53,6 +53,39 @@ async function getAllLands(): Promise<any> {
     return reply;
 }
 
+/**
+ * 只刷新指定地块，不强求全量 AllLands。
+ * 抓包请求为 host_gid + packed land_ids，两个场景字段固定显式编码为 0；
+ * 回包仅包含本次刷新的土地。
+ */
+async function refreshLands(
+    landIds: number[],
+    hostGid?: number | string,
+): Promise<any> {
+    const targetIds: number[] = [...new Set<number>((Array.isArray(landIds) ? landIds : [])
+        .map((id: any) => toNum(id))
+        .filter((id: number) => id > 0))];
+    if (targetIds.length === 0) throw new Error('需要至少一个有效的土地 ID');
+
+    const state = getUserState();
+    const targetHostGid: number | string = hostGid === undefined || hostGid === null || hostGid === ''
+        ? state.gid
+        : hostGid;
+    const body = types.RefreshLandsRequest.encode(types.RefreshLandsRequest.create({
+        host_gid: toLong(targetHostGid),
+        land_ids: targetIds.map((id: number) => toLong(id)),
+        field_3: 0,
+        field_4: 0,
+    })).finish();
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'RefreshLands', body);
+    const reply = types.RefreshLandsReply.decode(replyBody);
+    const lands: any[] = Array.isArray(reply.lands) ? reply.lands : [];
+    if (lands.length > 0 && toNum(targetHostGid) === toNum(state.gid)) {
+        networkEvents.emit('ownFarmLandsUpdated', lands);
+    }
+    return reply;
+}
+
 async function harvest(landIds: number[], isAll = true): Promise<any> {
     const state = getUserState();
     const body = types.HarvestRequest.encode(types.HarvestRequest.create({
@@ -290,6 +323,7 @@ module.exports = {
     setOperationLimitsCallback,
     sendPlantRequest,
     getAllLands,
+    refreshLands,
     harvest,
     waterLand,
     farming,
