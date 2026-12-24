@@ -56,6 +56,7 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'skinpb.proto'),
         getResourcePath('proto', 'avatarframepb.proto'),
         getResourcePath('proto', 'bulletinboardpb.proto'),
+        getResourcePath('proto', 'msgboardpb.proto'),
         getResourcePath('proto', 'marqueepb.proto'),
         getResourcePath('proto', 'paypb.proto'),
         getResourcePath('proto', 'rechargebonuspb.proto'),
@@ -461,6 +462,12 @@ async function loadProto(): Promise<void> {
     types.GetBulletinListRequest = root.lookupType('gamepb.bulletinboardpb.GetBulletinListRequest');
     types.GetBulletinListReply = root.lookupType('gamepb.bulletinboardpb.GetBulletinListReply');
     types.BulletinListChangedNTF = root.lookupType('gamepb.bulletinboardpb.BulletinListChangedNTF');
+
+    // 留言板资料（MsgBoardService）
+    types.GetMsgBoardProfileRequest = root.lookupType('gamepb.msgboardpb.GetMsgBoardProfileRequest');
+    types.GetMsgBoardProfileReply = root.lookupType('gamepb.msgboardpb.GetMsgBoardProfileReply');
+    types.MsgBoardProfile = root.lookupType('gamepb.msgboardpb.MsgBoardProfile');
+    types.MsgBoardWelcome = root.lookupType('gamepb.msgboardpb.MsgBoardWelcome');
 
     // 跑马灯
     types.GetMarqueeRequest = root.lookupType('gamepb.marqueepb.GetMarqueeRequest');

@@ -1,0 +1,29 @@
+syntax = "proto3";
+
+package gamepb.msgboardpb;
+
+// 2026-12-24 抓包只确认了只读资料查询；没有抓到发留言/删留言协议。
+message GetMsgBoardProfileRequest {
+    int64 gid = 1;
+}
+
+// field 3 内层重复携带欢迎语、时间与一个 welcome_<gid>_<timestamp> 标识。
+message MsgBoardWelcome {
+    string text = 1;
+    int64 updated_at = 2;
+    string id = 3;
+}
+
+message MsgBoardProfile {
+    string welcome = 1;
+    int64 updated_at = 2;
+    MsgBoardWelcome welcome_info = 3;
+    // 抓包为 43 字节 URL-safe 字符串，具体语义未取证。
+    string field_7 = 7;
+    // 抓包为 Unix 秒且比 updated_at 晚约 180 秒，具体语义未取证。
+    int64 field_8 = 8;
+}
+
+message GetMsgBoardProfileReply {
+    MsgBoardProfile profile = 1;
+}

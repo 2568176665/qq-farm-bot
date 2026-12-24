@@ -63,6 +63,30 @@
 
 `EmailDetail` 的正文是普通字符串，附件按 `corepb.Item`（`id`/`count`）解码。当前没有邮件“标记已读”写接口的接入需求，`ReadEmail` 作为只读详情接口使用。
 
+## MsgBoardService.GetMsgBoardProfile
+
+读取目标账号的留言板资料，对应 `core/src/services/msgboard.ts` 的 `getMsgBoardProfile()`。抓包只有读取，没有发留言/删留言或标记红点的写协议。
+
+### 请求 `GetMsgBoardProfileRequest`
+
+| 字段 | 类型 | 抓包确认 |
+| --- | --- | --- |
+| 1 `gid` | int64 | 目标账号 GID |
+
+### 回包 `GetMsgBoardProfileReply`
+
+`field 1` 为 `MsgBoardProfile`：
+
+| 字段 | 类型 | 抓包确认 |
+| --- | --- | --- |
+| 1 `welcome` | string | 留言板欢迎语 |
+| 2 `updated_at` | int64 | 更新时间，抓包与内层 `welcome_info.updated_at` 相同 |
+| 3 `welcome_info` | `MsgBoardWelcome` | 欢迎语、时间与标识的嵌套记录 |
+| 7 `field_7` | string | 43 字节 URL-safe 字符串，语义未取证 |
+| 8 `field_8` | int64 | Unix 秒，抓包比 `updated_at` 晚约 180 秒，语义未取证 |
+
+`MsgBoardWelcome` 的字段为 `1 text`（string）、`2 updated_at`（int64）、`3 id`（string，形如 `welcome_<gid>_<timestamp>`）。未观察到的字段 4–6 不建模，也不用 `field_7`/`field_8` 推导未取证的写操作。
+
 ## PlantService.CheckCanHelp
 
 在进入好友农场后调用，用来提前判断当前好友农场是否可帮助。
