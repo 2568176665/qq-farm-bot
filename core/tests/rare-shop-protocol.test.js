@@ -63,6 +63,20 @@ test('广告刷新走 scene=1 上报并等待换架，1004019 映射为周期已
     adError = null;
 });
 
+test('广告未完成 1044006 映射为 RARE_SHOP_AD_NOT_COMPLETED', async () => {
+    await loadProto();
+    calls.length = 0;
+    status = 1;
+    adError = Object.assign(new Error('ad not completed'), { code: 1044006 });
+    await assert.rejects(shop.refreshWithAd({ timeoutMs: 100, pollIntervalMs: 10 }), error => {
+        assert.equal(error.code, 'RARE_SHOP_AD_NOT_COMPLETED');
+        assert.match(error.message, /广告未观看完成/);
+        return true;
+    });
+    assert.equal(shop.AD_NOT_COMPLETED_CODE, 1044006);
+    adError = null;
+});
+
 test('广告刷新后的货架 status=2，购买请求 source 跟随货架 status', async () => {
     await loadProto();
     calls.length = 0;
