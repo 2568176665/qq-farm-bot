@@ -126,6 +126,16 @@ export async function delFriend(gid: number): Promise<any> {
     return types.DelFriendReply.decode(replyBody);
 }
 
+export async function checkCanHelp(friendGid: number, priority: 'low' | 'normal' = 'normal'): Promise<any> {
+    const gid: number = toNum(friendGid);
+    if (!gid) throw new Error('无效的好友 GID');
+    const body: Uint8Array = types.CheckCanHelpRequest.encode(types.CheckCanHelpRequest.create({
+        host_gid: toLong(gid),
+    })).finish();
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'CheckCanHelp', body, { priority });
+    return types.CheckCanHelpReply.decode(replyBody);
+}
+
 export async function enterFriendFarm(friendGid: number, priority: 'low' | 'normal' = 'normal'): Promise<any> {
     const body: Uint8Array = types.VisitEnterRequest.encode(types.VisitEnterRequest.create({
         host_gid: toLong(friendGid),

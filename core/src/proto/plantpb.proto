@@ -235,6 +235,15 @@ message RefreshLandsReply {
     repeated LandInfo lands = 1;
 }
 
+// --- 检查好友农场是否可帮助（2026-12-24 抓包） ---
+// 抓包只覆盖“可帮助”的成功样本：回包为空、网关 error_code=0。
+// 未捕获不可帮助或错误样本，因此回包保持空消息，不猜测额外布尔字段。
+message CheckCanHelpRequest {
+    int64 host_gid = 1;
+}
+
+message CheckCanHelpReply {}
+
 // --- 收获 ---
 message HarvestRequest {
     repeated int64 land_ids = 1;    // 要收获的土地ID列表

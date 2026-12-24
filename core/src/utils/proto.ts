@@ -172,6 +172,8 @@ async function loadProto(): Promise<void> {
     types.AllLandsReply = root.lookupType('gamepb.plantpb.AllLandsReply');
     types.RefreshLandsRequest = root.lookupType('gamepb.plantpb.RefreshLandsRequest');
     types.RefreshLandsReply = root.lookupType('gamepb.plantpb.RefreshLandsReply');
+    types.CheckCanHelpRequest = root.lookupType('gamepb.plantpb.CheckCanHelpRequest');
+    types.CheckCanHelpReply = root.lookupType('gamepb.plantpb.CheckCanHelpReply');
     types.HarvestRequest = root.lookupType('gamepb.plantpb.HarvestRequest');
     types.HarvestReply = root.lookupType('gamepb.plantpb.HarvestReply');
     types.WaterLandRequest = root.lookupType('gamepb.plantpb.WaterLandRequest');

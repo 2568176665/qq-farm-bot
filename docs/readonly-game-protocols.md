@@ -31,3 +31,17 @@
 | 1 `lands` | repeated `LandInfo` | 本次刷新到的土地信息列表 |
 
 回包只包含被刷新的土地，不是全量农场快照。`refreshLands()` 对本人农场回包推送局部 `ownFarmLandsUpdated` 事件，不会替换全量升级预测快照；当 `host_gid` 指向其他账号时不推送本人农场事件。当前抓包没有操作限制或社交事件字段，不补充未取证字段。
+
+## PlantService.CheckCanHelp
+
+在进入好友农场后调用，用来提前判断当前好友农场是否可帮助。
+
+### 请求 `CheckCanHelpRequest`
+
+| 字段 | 类型 | 抓包确认 |
+| --- | --- | --- |
+| 1 `host_gid` | int64 | 好友 GID |
+
+### 回包 `CheckCanHelpReply`
+
+抓包中的成功正样本回包 body 长度为 0，网关 `error_code=0`，因此定义保持空消息。当前没有“不可帮助”或业务错误样本，不能从空回包推导出 `can_help` 之类的布尔字段；`checkCanHelp()` 只负责发送请求并返回解码结果，业务错误继续按网关错误抛出，也不自动接入好友巡访决策。

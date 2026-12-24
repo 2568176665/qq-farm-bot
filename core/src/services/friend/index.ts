@@ -3,6 +3,10 @@
  */
 
 export {
+    checkCanHelp,
+} from './api';
+
+export {
     removeKnownFriendGid,
     syncKnownFriendGidsFromFriends,
     syncKnownFriendGidsFromRecentVisitors,
