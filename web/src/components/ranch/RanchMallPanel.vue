@@ -55,6 +55,10 @@ interface RanchGood {
   reward: RanchItem
   rewards?: RanchItem[]
   price: RanchItem & { balance?: string | null }
+  originalPrice?: RanchItem
+  discounted?: boolean
+  discountStartTime?: number
+  discountEndTime?: number
   available: boolean
   free?: boolean
   maxCount?: number
@@ -62,6 +66,24 @@ interface RanchGood {
   requiredLevel?: string | null
   shelfId?: number
   animal?: { husbandry_type: string } | null
+}
+
+/** 集市折扣文案：后端已判定 discounted，这里由原价/折后价再验一遍（防旧快照），算出「X折」。 */
+function discountLabel(good: RanchGood): string {
+  if (!good.discounted || !good.originalPrice?.count)
+    return ''
+  try {
+    const original = BigInt(good.originalPrice.count)
+    const discounted = BigInt(good.price.count)
+    if (original <= 0n || discounted <= 0n || discounted >= original)
+      return ''
+    const tenths = Number((discounted * 100n) / original)
+    const text = Number.isInteger(tenths / 10) ? `${tenths / 10}` : `${Math.floor(tenths / 10)}.${tenths % 10}`
+    return `${text}折`
+  }
+  catch {
+    return ''
+  }
 }
 
 const allGoods = computed<RanchGood[]>(() => {
@@ -230,7 +252,9 @@ function priceCaption(good: RanchGood | null) {
               <template v-else>
                 <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
                 <strong :title="good.price.name">{{ formatCount(good.price.count) }}</strong>
+                <del v-if="discountLabel(good) && good.originalPrice" class="goods-price__original">{{ formatCount(good.originalPrice.count) }}</del>
               </template>
+              <span v-if="discountLabel(good)" class="goods-price__tag">折扣中 · {{ discountLabel(good) }}</span>
             </div>
             <NButton
               size="small"
@@ -480,6 +504,23 @@ function priceCaption(good: RanchGood | null) {
 
 .goods-price__free {
   color: var(--ui-primary);
+}
+
+/* 折扣原价划线：原价仍可读但弱化，折后价保持醒目。 */
+.goods-price__original {
+  color: var(--ui-subtle);
+  font-size: 12px;
+  font-weight: var(--fw-500);
+}
+
+.goods-price__tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+  font-size: 11px;
+  font-weight: var(--fw-600);
 }
 
 .purchase-total {

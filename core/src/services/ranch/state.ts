@@ -227,11 +227,28 @@ async function market(raw: any): Promise<any> {
     return { opened: reply.opened, present: reply.present, periodDay: quantity(reply.period_day), roundIndex: reply.round_index,
         shelves: reply.shelves.map((shelf: any) => ({ id: shelf.shelf_id, name: shelf.shelf_name, sort: shelf.sort })),
         goods: reply.goods.map((card: any) => {
-            const discounted = Number(card.discount_start_time) > 0 && Number(card.discount_start_time) <= now && now < Number(card.discount_end_time);
+            // 限时折扣（农场精选的松果换化肥等）：cost_count 是原价，discount_price 是折后价。
+            // 折后价必须严格小于原价才算折扣，避免把 discount_price=0 或旧值当成免费折扣。
+            // 起止时间为 0（proto3 省略）视为全程有效；时间超 1e11 时为毫秒戳，先换算成秒。
+            const toSec = (value: any) => {
+                const n = Number(value) || 0;
+                return n > 1e11 ? Math.floor(n / 1000) : n;
+            };
+            const discountPrice = Number(card.discount_price) || 0;
+            const costCount = Number(card.cost_count) || 0;
+            const discountStart = toSec(card.discount_start_time);
+            const discountEnd = toSec(card.discount_end_time);
+            const discounted = discountPrice > 0 && costCount > 0 && discountPrice < costCount
+                && (discountStart <= 0 || discountStart <= now) && (discountEnd <= 0 || now < discountEnd);
             const requirementsMet = card.buy_conds.every((condition: any) => condition.type === '最低等级' && /^\d+$/.test(condition.params) && level >= Number(condition.params));
             return { id: quantity(card.goods_id), shelfId: card.shelf_id, slot: card.slot,
                 reward: itemDto({ id: card.item_id, count: card.item_count }),
-                price: { ...itemDto({ id: card.cost_item_id, count: discounted ? card.discount_price : card.cost_count }), balance: balance(raw.bag, Number(card.cost_item_id)).total },
+                price: { ...itemDto({ id: card.cost_item_id, count: discounted ? discountPrice : card.cost_count }), balance: balance(raw.bag, Number(card.cost_item_id)).total },
+                // 原价始终下发（折扣时供界面划线对比），是否折扣与起止窗口一并下发。
+                originalPrice: itemDto({ id: card.cost_item_id, count: card.cost_count }),
+                discounted,
+                discountStartTime: discountStart,
+                discountEndTime: discountEnd,
                 remaining: Number(card.limit_count) > 0 ? Math.max(0, Number(card.limit_count) - Number(card.limit_used)) : null,
                 requiredLevel: card.buy_conds.find((condition: any) => condition.type === '最低等级')?.params || null,
                 available: reply.opened && reply.present && requirementsMet && (Number(card.limit_count) === 0 || Number(card.limit_used) < Number(card.limit_count)),
