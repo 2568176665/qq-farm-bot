@@ -16,6 +16,27 @@
 
 所有命令均在仓库根目录执行。
 
+## 农场 Code 获取助手源码
+
+`tools/qq-farm-code-helper/` 以源码快照方式收录第三方抓包与账号同步工具 QQFarmCodeHelper。上游为 [ccpopy/qq-farm-code-helper](https://github.com/ccpopy/qq-farm-code-helper)，当前快照对应提交 `3d6bed1`、版本 `0.3.3`，包含 Windows / macOS 桌面端、Android、iOS 与构建脚本。它独立于主项目，不在根 `pnpm` 工作区内，也不参与 bot 的构建和运行；使用和实现说明见 [源码 README](../tools/qq-farm-code-helper/README.md)。
+
+Windows 桌面版构建（需 Rust stable MSVC 与 WebView2 Runtime）：
+
+```powershell
+cd tools/qq-farm-code-helper
+.\scripts\build.ps1
+```
+
+产物位于 `tools/qq-farm-code-helper/release/QQFarmCodeHelper.exe`。上游测试：
+
+```bash
+cd tools/qq-farm-code-helper/src-tauri
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+`settings.json`、证书、代理备份、日志、`target/`、`release/` 和抓包会话等运行产物已由子目录 `.gitignore` 或仓库根 `.gitignore` 排除，不得提交；真实抓包可能包含账号凭据、Code、Token、GID 与好友信息，只应留在本地安全位置。
+
 ## 配置读取基准
 
 先运行 `pnpm build:core`，再运行 `node tools/benchmark-config.cjs`。使用同一 Node.js 版本、相同静态配置和同一份脚本对照两个版本。先比较 `digest` 和 `total`，一致后再比较 9 轮耗时中位数 `medianUs`（微秒）。基准隔离本地热更新目录，包含响应正文生成，不包含进程启动、HTTP 传输或浏览器渲染。
