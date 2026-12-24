@@ -1311,7 +1311,7 @@ async function handleApiCall(msg: any): Promise<void> {
                     result = await require('../services/ranch').getRanchState(args[0], args[1], args[2] ?? undefined);
                     break;
                 case 'clearRanchIllustratedNew':
-                    result = await require('../services/ranch/book').clearGiantBookNew();
+                    result = await require('../services/ranch/book').clearGiantBookNew(args[0] ?? undefined);
                     break;
                 case 'prepareRanchAction':
                     result = await require('../services/ranch').prepareRanchAction(args[0], args[1]);

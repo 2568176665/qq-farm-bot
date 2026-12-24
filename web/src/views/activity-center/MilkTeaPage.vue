@@ -23,6 +23,10 @@ const activeState = computed(() => panel.value ? panelState.value : mainState.va
 const busy = ref(false)
 const dialog = ref<any>(null)
 const count = ref(1)
+const requestError = ref('')
+const dialogError = ref('')
+const lastFailed = ref<{ action: string, input: any } | null>(null)
+const panelContent = ref<InstanceType<typeof MilkTeaContent> | null>(null)
 let sequence = 0
 let filters: any = {}
 const tabs: Array<[string, string]> = [['shop', '我的店铺'], ['exchange', '兑换商店'], ['work', '我的工作']]
@@ -87,6 +91,7 @@ function rewardsText(values: any[]) {
 }
 function select(value: any) {
   count.value = 1
+  dialogError.value = ''
   dialog.value = value
 }
 function setCount(value: number | null) {
@@ -99,6 +104,9 @@ async function request(action = '', input: any = {}) {
   const target = panel.value === 'workItems' ? 'work' : panel.value || mainPage.value
   const version = ++sequence
   busy.value = true
+  if (action)
+    dialogError.value = ''
+  requestError.value = ''
   try {
     const options = { headers: { 'x-account-id': account }, skipErrorToast: true } as any
     const response = action ? await api.post(`/api/activities/milk-tea/${action}`, input, options) : await api.get('/api/activities/milk-tea', { ...options, params: { ...filters, page: target } })
@@ -108,15 +116,17 @@ async function request(action = '', input: any = {}) {
       throw new Error(response.data?.error || '活动请求失败')
     const data = response.data.data
     const next = action ? data.activity : data
-    if (next && next.id !== '2026110101')
+    if (!next || next.id !== '2026110101')
       throw new Error('活动回包不匹配')
     if (action) {
       dialog.value = null
+      dialogError.value = ''
       const message = rewardsText(data.rewards) || (action === 'craft' ? `制作成功：${Object.values(data.result.crafted_cups || {}).reduce((a: number, b) => a + Number(b), 0)}杯` : '操作成功')
       if (data.refreshRequired)
         toast.warning(`${message}。请刷新确认最新进度`)
       else toast.success(message)
     }
+    lastFailed.value = null
     if (panel.value) {
       panelState.value = next
     }
@@ -127,13 +137,14 @@ async function request(action = '', input: any = {}) {
   }
   catch (error: any) {
     if (version === sequence) {
-      toast.error(error?.response?.data?.error || error?.message || '请求失败')
-      if (action) {
-        dialog.value = null
-        if (panel.value)
-          panelState.value = null
-        else mainState.value = null
-      }
+      const message = error?.response?.data?.error || error?.message || '请求失败'
+      toast.error(message)
+      // 失败保留弹窗、数量、勾选与旧页面快照，就地展示错误与重试入口。
+      lastFailed.value = { action, input }
+      if (action && dialog.value)
+        dialogError.value = message
+      else
+        requestError.value = message
     }
   }
   finally {
@@ -160,14 +171,32 @@ function navigate(target: string) {
 function closePanel() {
   if (busy.value)
     return
+  if (panel.value === 'settings' && panelContent.value?.isSettingsDirty?.()) {
+    if (!window.confirm('有未保存的设置修改，确定放弃？'))
+      return
+  }
   panel.value = null
   panelState.value = null
+  requestError.value = ''
   filters = {}
   void request()
 }
 function closeDialog() {
-  if (!busy.value)
+  if (!busy.value) {
     dialog.value = null
+    dialogError.value = ''
+  }
+}
+function retryLast() {
+  const failed = lastFailed.value
+  if (failed && failed.action && dialog.value)
+    confirm()
+  else if (failed)
+    void request(failed.action, failed.input)
+  else void request()
+}
+function refreshCurrent() {
+  void request()
 }
 function reload(input: any = {}) {
   filters = { ...filters, ...input }
@@ -187,6 +216,9 @@ watch(currentAccountId, () => {
   dialog.value = null
   mainPage.value = 'shop'
   filters = {}
+  requestError.value = ''
+  dialogError.value = ''
+  lastFailed.value = null
   void request()
 }, { immediate: true })
 onUnmounted(() => sequence++)
@@ -230,11 +262,19 @@ onUnmounted(() => sequence++)
       </ul>
     </div>
 
+    <div v-if="requestError" class="tea-error-banner" role="alert">
+      <span>{{ lastFailed?.action ? '操作失败' : '加载失败' }}：{{ requestError }}{{ mainState || panelState ? '（当前显示的是上次数据）' : '' }}</span>
+      <NButton size="small" secondary :disabled="busy" @click="retryLast">
+        重试
+      </NButton>
+    </div>
+
     <main>
-      <MilkTeaContent v-if="mainState" :key="mainPage" :state="mainState" :page="mainPage" :busy="busy" @navigate="navigate" @operation="request" @confirmation="select" @reload="reload" />
+      <MilkTeaContent v-if="mainState" :key="mainPage" :state="mainState" :page="mainPage" :busy="busy" @navigate="navigate" @operation="request" @confirmation="select" @reload="reload" @refresh="refreshCurrent" />
       <EmptyState
         v-else
-        :title="!currentAccountId ? '请先选择账号' : busy ? '正在读取活动进度' : '暂未获取到活动数据'"
+        :title="!currentAccountId ? '请先选择账号' : busy ? '正在读取活动进度' : requestError ? '数据读取失败' : '暂未获取到活动数据'"
+        :description="!mainState ? requestError || undefined : undefined"
         :icon="busy ? 'i-svg-spinners-90-ring-with-bg' : 'i-carbon-cafe'"
       >
         <NButton v-if="currentAccountId && !busy" secondary @click="request()">
@@ -261,7 +301,13 @@ onUnmounted(() => sequence++)
             </li>
           </ul>
         </template>
-        <MilkTeaContent v-if="panelState && panel" :key="panel" :state="panelState" :page="panel" :busy="busy" @navigate="navigate" @operation="request" @confirmation="select" @reload="reload" />
+        <div v-if="requestError && panelState" class="tea-error-banner tea-error-banner--panel" role="alert">
+          <span>操作失败：{{ requestError }}</span>
+          <NButton size="tiny" secondary :disabled="busy" @click="retryLast">
+            重试
+          </NButton>
+        </div>
+        <MilkTeaContent v-if="panelState && panel" ref="panelContent" :key="panel" :state="panelState" :page="panel" :busy="busy" @navigate="navigate" @operation="request" @confirmation="select" @reload="reload" @refresh="refreshCurrent" />
         <EmptyState
           v-else
           :title="busy ? '正在加载' : '暂未获取到活动数据'"
@@ -316,6 +362,12 @@ onUnmounted(() => sequence++)
               </li>
             </ul>
           </section>
+          <div v-if="dialogError" class="tea-dialog-error" role="alert">
+            <span>操作失败：{{ dialogError }}</span>
+            <NButton size="tiny" secondary :disabled="busy" @click="confirm">
+              重试
+            </NButton>
+          </div>
           <p v-if="insufficient" class="tea-confirm__error" role="alert">
             <span class="i-carbon-warning-alt" aria-hidden="true" />道具数量不足
           </p>
@@ -620,6 +672,31 @@ onUnmounted(() => sequence++)
 .tea-ledger li.is-short small,
 .tea-ledger li.is-short b {
   color: var(--ui-danger);
+}
+
+.tea-error-banner,
+.tea-dialog-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 30%, transparent);
+  border-radius: var(--ui-radius-control, 8px);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger);
+  font-size: 13px;
+}
+
+.tea-error-banner {
+  margin-top: 12px;
+}
+
+.tea-error-banner--panel {
+  margin-top: 0;
+  margin-bottom: 12px;
+  flex: none;
 }
 
 .tea-confirm__error {

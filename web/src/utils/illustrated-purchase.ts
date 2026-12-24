@@ -23,11 +23,31 @@ export function planMissingSeeds(items: any[]) {
   }
 }
 
-export async function purchaseMissingSeeds(items: any[], purchase: (item: any) => Promise<void>, active: () => boolean) {
+export interface PurchaseProgress {
+  done: number
+  total: number
+  currentName: string
+}
+
+export interface PurchaseMissingSeedsOptions {
+  onProgress?: (progress: PurchaseProgress) => void
+  shouldCancel?: () => boolean
+}
+
+export async function purchaseMissingSeeds(
+  items: any[],
+  purchase: (item: any) => Promise<void>,
+  active: () => boolean,
+  options: PurchaseMissingSeedsOptions = {},
+) {
   const results: { name: string, reason: string }[] = []
-  for (const item of items) {
-    if (!active())
+  const total = items.length
+  const shouldStopNext = () => !active() || !!options.shouldCancel?.()
+  for (let index = 0; index < items.length; index++) {
+    if (shouldStopNext())
       break
+    const item = items[index]
+    options.onProgress?.({ done: index + 1, total, currentName: String(item?.name || '') })
     try {
       await purchase(item)
       if (!active())
@@ -39,6 +59,9 @@ export async function purchaseMissingSeeds(items: any[], purchase: (item: any) =
         break
       results.push({ name: item.name, reason: error?.message || '购买失败' })
     }
+    // 用户取消时，已发出的在途请求结果如实计入，只停止后续未发出的请求。
+    if (options.shouldCancel?.())
+      break
   }
   return results
 }

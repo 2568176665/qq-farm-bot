@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import BaseModal from '@/components/ui/BaseModal.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import { getApiErrorMessage } from '@/api'
 import { useAccountStore } from '@/stores/account'
 import { useFarmStore } from '@/stores/farm'
 import { useToastStore } from '@/stores/toast'
@@ -12,6 +14,8 @@ const accountStore = useAccountStore()
 const farmStore = useFarmStore()
 const toast = useToastStore()
 const upgrading = ref(false)
+const upgradeConfirmVisible = ref(false)
+const upgradeError = ref('')
 const info = computed(() => props.land?.landInfo)
 const metrics = [
   { key: 'yieldBonus', label: '产量加成', unit: '%' },
@@ -37,22 +41,75 @@ const costs = computed(() => (info.value?.costs || []).map((cost: any) => {
   return { ...cost, available: balance, missing: balance === null ? null : required > balance ? required - balance : 0n }
 }))
 const levelMet = computed(() => props.connected && Number(props.player?.level) >= Number(info.value?.needLevel))
-// 只在「可升级」的土地详情里提供手动升级按钮；解锁仍由自动流程处理。
-const canUpgrade = computed(() => props.connected && info.value?.mode === 'upgrade')
+// 单块后端 'upgrade' 分支同时支持 canUnlock 解锁与 canUpgrade 升级；解锁模式同样提供手动入口。
+const isUnlockMode = computed(() => info.value?.mode === 'unlock')
+const actionName = computed(() => isUnlockMode.value ? '解锁' : '升级')
+const actionButtonLabel = computed(() => `${actionName.value}土地`)
+const canUpgrade = computed(() => props.connected && (isUnlockMode.value || info.value?.mode === 'upgrade'))
 const upgradeAllowed = computed(() => !!info.value?.serverAllowed && !info.value?.unknown)
+const costSummary = computed(() => costs.value.length
+  ? costs.value.map((cost: any) => `${cost.name} ${format(cost.count)}`).join('、')
+  : '无额外金币/材料消耗')
+const upgradeConditionSummary = computed(() => {
+  const parts: string[] = []
+  if (info.value?.needLevel !== null && info.value?.needLevel !== undefined)
+    parts.push(`种植等级达到 ${info.value.needLevel} 级`)
+  if (info.value?.prerequisite)
+    parts.push(`已解锁第 ${info.value.prerequisite.landId} 块土地`)
+  if (info.value?.precedingLands)
+    parts.push(`${info.value.precedingLands.name}及以上 ${info.value.precedingLands.required} 块`)
+  return parts.join('；') || '无额外前置条件'
+})
+const upgradeConfirmMessage = computed(() => (
+  `确定要${actionName.value}土地 #${props.land?.id} 吗？\n` +
+  `需要满足：${upgradeConditionSummary.value}。\n` +
+  `本次消耗：${costSummary.value}（将立即扣除，请以确认框与条件核对无误后操作）。`
+))
+
+watch(() => props.land?.id, () => {
+  upgradeConfirmVisible.value = false
+  upgradeError.value = ''
+})
+
+function handleDetailClose() {
+  if (!upgrading.value)
+    emit('close')
+}
+
+function closeUpgradeConfirm() {
+  if (!upgrading.value)
+    upgradeConfirmVisible.value = false
+}
+
+function requestUpgradeLand() {
+  if (!canUpgrade.value || !upgradeAllowed.value || upgrading.value)
+    return
+  upgradeError.value = ''
+  upgradeConfirmVisible.value = true
+}
 
 async function handleUpgradeLand(): Promise<void> {
-  const accountId = String(accountStore.currentAccount?.id || '')
-  if (!accountId || upgrading.value || !canUpgrade.value || !upgradeAllowed.value)
+  const accountId = String(accountStore.currentAccountId || accountStore.currentAccount?.id || '')
+  const landId = Number(props.land?.id)
+  const actionLabelAtStart = actionName.value
+  if (!accountId || !props.connected || !landId || upgrading.value || !canUpgrade.value || !upgradeAllowed.value)
     return
   upgrading.value = true
+  upgradeError.value = ''
   try {
-    const result = await farmStore.operate(accountId, 'upgrade', Number(props.land?.id))
-    const actions = Array.isArray(result?.actions) && result.actions.length ? result.actions.join('、') : '升级'
-    toast.success(`${actions} 完成`)
+    const result = await farmStore.operate(accountId, 'upgrade', landId)
+    if (!result || (result.hadWork === false && (!Array.isArray(result.actions) || !result.actions.length)))
+      throw new Error('服务端未确认本次土地变更，请刷新土地核对后再试')
+    toast.success(`土地 #${landId} ${actionLabelAtStart}成功`)
+    upgradeConfirmVisible.value = false
+    // operate 内部已刷新一次土地；这里再确保详情与列表同步到最新 landInfo。
+    await farmStore.fetchLands(accountId, { background: true })
   }
-  catch {
-    // 请求层已经统一弹出错误提示，这里不再重复提示。
+  catch (cause: any) {
+    const message = getApiErrorMessage(cause, `${actionLabelAtStart}土地失败，请稍后重试`)
+    upgradeError.value = message
+    toast.error(message)
+    // 失败时保留确认框与详情弹窗，允许用户核对原因后原地重试或取消。
   }
   finally {
     upgrading.value = false
@@ -65,7 +122,16 @@ function format(value: unknown) {
 </script>
 
 <template>
-  <BaseModal :show="!!land" width="lg" card-class="land-detail-modal" aria-label="土地详情" @close="emit('close')">
+  <BaseModal
+    :show="!!land"
+    width="lg"
+    card-class="land-detail-modal"
+    aria-label="土地详情"
+    :closable="!upgrading"
+    :mask-closable="!upgrading"
+    :close-on-esc="!upgrading"
+    @close="handleDetailClose"
+  >
       <template #header>
         <span class="font-display">土地详情 <span class="text-sm opacity-50">#{{ land?.id }}</span></span>
       </template>
@@ -139,12 +205,16 @@ function format(value: unknown) {
               size="sm"
               block
               :loading="upgrading"
-              :disabled="!upgradeAllowed"
-              :title="upgradeAllowed ? `升级土地#${land?.id}` : '当前条件未满足，无法升级'"
-              @click="handleUpgradeLand"
+              :disabled="!upgradeAllowed || upgrading"
+              :title="upgradeAllowed ? `${actionButtonLabel}#${land?.id}` : `当前条件未满足，无法${actionName}`"
+              @click="requestUpgradeLand"
             >
-              升级土地
+              {{ actionButtonLabel }}
             </BaseButton>
+            <p class="land-detail-upgrade-hint" :class="{ 'land-detail-missing': !upgradeAllowed }">
+              <template v-if="!upgradeAllowed">暂不可{{ actionName }}：条件未满足或状态待同步。</template>
+              条件：{{ upgradeConditionSummary }}；消耗：{{ costSummary }}。
+            </p>
           </div>
         </section>
       </div>
@@ -152,6 +222,18 @@ function format(value: unknown) {
         土地详情暂未获取，请刷新农场。
       </p>
     </BaseModal>
+
+    <ConfirmModal
+      :show="upgradeConfirmVisible"
+      :title="`确认${actionName}土地 #${land?.id}`"
+      :message="upgradeConfirmMessage"
+      :confirm-text="`确认${actionName}`"
+      :loading="upgrading"
+      @confirm="handleUpgradeLand"
+      @cancel="closeUpgradeConfirm"
+    >
+      <p v-if="upgradeError" class="land-detail-upgrade-error" role="alert">{{ upgradeError }}</p>
+    </ConfirmModal>
 </template>
 
 <style scoped>
@@ -163,6 +245,19 @@ function format(value: unknown) {
 
 .land-detail-upgrade {
   margin-top: 12px;
+}
+.land-detail-upgrade-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--n-text-color-2, rgba(0, 0, 0, 0.62));
+  text-align: center;
+}
+.land-detail-upgrade-error {
+  margin: 12px 0 0;
+  color: #c87138;
+  font-size: 13px;
+  line-height: 1.5;
 }
 .land-detail-modal :deep(.n-card-content) {
   display: flex;

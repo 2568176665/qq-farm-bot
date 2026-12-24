@@ -5,15 +5,23 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { useModalA11y } from '@/composables/use-modal-a11y'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
+import { useToastStore } from '@/stores/toast'
 
 const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
+const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { mystery, mysteryLoading, mysteryPurchasing, error, notice } = storeToRefs(commerceStore)
+const { mystery, mysteryLoading, mysteryPurchasing, error, actionError, notice } = storeToRefs(commerceStore)
 const clock = ref(Date.now())
 const purchaseDialogOpen = ref(false)
+const purchaseDialogRef = ref<HTMLElement | null>(null)
+const { onKeydown } = useModalA11y(purchaseDialogRef, () => purchaseDialogOpen.value && !!mystery.value?.npc, () => {
+  if (!mysteryPurchasing.value)
+    closePurchaseDialog()
+})
 let timer: number | undefined
 
 const remaining = computed(() => {
@@ -28,14 +36,24 @@ const remaining = computed(() => {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`
 })
 
+const merchantGone = computed(() => {
+  const shop = mystery.value
+  if (!shop?.active || !shop.npc)
+    return true
+  const expireAt = Number(shop.expireTime || 0)
+  return expireAt > 0 && clock.value >= expireAt
+})
+
 const shopStatus = computed(() => {
-  if (!mystery.value?.active || !mystery.value.npc)
-    return mystery.value ? '神秘商人暂未来访' : ''
-  return remaining.value ? `神秘商人来访中 · ${remaining.value} 后离开` : '神秘商人已离开'
+  if (!mystery.value)
+    return ''
+  if (merchantGone.value)
+    return mystery.value.npc || mystery.value.active ? '神秘商人已离开' : '神秘商人暂未来访'
+  return remaining.value ? `神秘商人来访中 · ${remaining.value} 后离开` : '神秘商人来访中'
 })
 
 const currencies = computed(() => {
-  const price = mystery.value?.active ? mystery.value.npc?.price : null
+  const price = mystery.value?.npc?.price
   return price ? [{ id: price.id, name: price.name, image: price.image, amount: price.balance }] : []
 })
 
@@ -51,19 +69,35 @@ const discountLabel = computed(() => {
 
 const canPurchase = computed(() => {
   const npc = mystery.value?.npc
-  return !!npc && !npc.bought && npc.reward.count > 0 && (npc.price.balance === null || npc.price.balance >= npc.price.count)
+  if (!npc || merchantGone.value || npc.bought || npc.reward.count <= 0)
+    return false
+  const price = Number(npc.price.count)
+  if (!Number.isFinite(price) || price < 0)
+    return false
+  if (price === 0)
+    return true // 免费商品不依赖货币余额
+  const balance = npc.price.balance
+  return balance !== null && balance !== undefined && Number.isFinite(balance) && balance >= price
 })
 
 const purchaseHint = computed(() => {
   const npc = mystery.value?.npc
-  if (npc?.bought)
+  if (merchantGone.value || !npc)
+    return '商人已离开，暂不可购买'
+  if (npc.bought)
     return '本轮商品已购买，不会重复下单。'
-  return npc && npc.price.balance !== null && npc.price.balance < npc.price.count ? '当前货币余额不足。' : ''
+  if (npc.price.count > 0 && npc.price.balance == null)
+    return '货币余额未确认，请刷新神秘商人后再购买。'
+  if (npc.price.balance !== null && npc.price.balance < npc.price.count)
+    return '当前货币余额不足。'
+  return ''
 })
 
 const buttonLabel = computed(() => {
   if (mysteryPurchasing.value)
     return '购买中'
+  if (merchantGone.value)
+    return '商人已离开'
   if (mystery.value?.npc?.bought)
     return '已购买'
   return canPurchase.value ? '购买' : '暂不可购买'
@@ -74,10 +108,17 @@ function load() {
 }
 
 function purchase() {
-  const npc = mystery.value?.npc
-  if (!npc || !canPurchase.value || mysteryPurchasing.value)
+  if (!mystery.value?.npc || !canPurchase.value || mysteryPurchasing.value)
     return
+  commerceStore.clearActionError()
   purchaseDialogOpen.value = true
+}
+
+function closePurchaseDialog() {
+  if (mysteryPurchasing.value)
+    return
+  purchaseDialogOpen.value = false
+  commerceStore.clearActionError()
 }
 
 async function confirmPurchase() {
@@ -87,6 +128,8 @@ async function confirmPurchase() {
   const succeeded = await commerceStore.purchaseMystery(String(currentAccountId.value || ''), npc.id)
   if (succeeded)
     purchaseDialogOpen.value = false
+  else
+    toast.error(actionError.value || '购买失败，请稍后重试')
 }
 
 watch(currentAccountId, () => {
@@ -107,7 +150,7 @@ onUnmounted(() => {
   <div class="mystery-panel">
     <CommerceShopBar
       :status="shopStatus"
-      :status-tone="mystery?.active && mystery.npc && remaining ? 'violet' : 'muted'"
+      :status-tone="!merchantGone ? 'violet' : 'muted'"
       status-icon="i-carbon-hourglass"
       :currencies="currencies"
       :loading="mysteryLoading"
@@ -116,8 +159,8 @@ onUnmounted(() => {
       @refresh="load"
     />
 
-    <div v-if="(error && mystery) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
-      {{ error || notice }}
+    <div v-if="(error && mystery) || (actionError && !purchaseDialogOpen) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error && !(actionError && !purchaseDialogOpen) }" role="status">
+      {{ (!purchaseDialogOpen && actionError) || error || notice }}
     </div>
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="神秘商人按当前账号读取" icon="i-carbon-user-avatar" />
@@ -129,7 +172,7 @@ onUnmounted(() => {
         重新读取
       </NButton>
     </EmptyState>
-    <EmptyState v-else-if="!mystery?.active || !mystery.npc" title="神秘商人暂未来访" description="商人出现后会在这里显示本轮货品" icon="i-carbon-store" />
+    <EmptyState v-else-if="!mystery?.npc" title="神秘商人暂未来访" description="商人出现后会在这里显示本轮货品" icon="i-carbon-store" />
 
     <article v-else class="merchant-card" aria-label="神秘商人商品">
       <header class="merchant-card__head">
@@ -173,9 +216,9 @@ onUnmounted(() => {
 
     <Teleport to="body">
       <Transition name="merchant-dialog">
-        <div v-if="purchaseDialogOpen && mystery?.npc" class="purchase-overlay" role="presentation" @click.self="!mysteryPurchasing && (purchaseDialogOpen = false)">
-          <section class="purchase-dialog" role="dialog" aria-modal="true" aria-labelledby="mystery-purchase-title">
-            <button class="dialog-close" type="button" aria-label="关闭" :disabled="mysteryPurchasing" @click="purchaseDialogOpen = false">
+        <div v-if="purchaseDialogOpen && mystery?.npc" class="purchase-overlay" role="presentation" @click.self="closePurchaseDialog">
+          <section ref="purchaseDialogRef" class="purchase-dialog" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="mystery-purchase-title" @keydown="onKeydown">
+            <button class="dialog-close" type="button" aria-label="关闭" :disabled="mysteryPurchasing" @click="closePurchaseDialog">
               <div class="i-carbon-close" />
             </button>
             <span class="dialog-kicker">神秘商人交易确认</span>
@@ -188,10 +231,12 @@ onUnmounted(() => {
             </div>
             <dl class="dialog-summary">
               <div><dt>需支付</dt><dd>{{ mystery.npc.price.count.toLocaleString() }} {{ mystery.npc.price.name }}</dd></div>
-              <div><dt>支付后余额</dt><dd>{{ mystery.npc.price.balance === null ? '--' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
+              <div><dt>支付后余额</dt><dd>{{ mystery.npc.price.balance == null ? '余额未确认' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
             </dl>
+            <p v-if="purchaseHint" class="dialog-warning" role="status">{{ purchaseHint }}</p>
+            <p v-if="actionError" class="dialog-error" role="alert">{{ actionError }}</p>
             <div class="dialog-actions">
-              <button type="button" :disabled="mysteryPurchasing" @click="purchaseDialogOpen = false">
+              <button type="button" :disabled="mysteryPurchasing" @click="closePurchaseDialog">
                 取消
               </button>
               <button type="button" class="dialog-confirm" :disabled="mysteryPurchasing || !canPurchase" @click="confirmPurchase">
@@ -548,6 +593,19 @@ onUnmounted(() => {
   border-color: var(--ui-primary);
   color: white;
   background: var(--ui-primary-fill);
+}
+.dialog-warning,
+.dialog-error {
+  margin: -6px 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.dialog-warning { color: var(--ui-warning); }
+.dialog-error {
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
 }
 .dialog-actions button:disabled,
 .dialog-close:disabled {

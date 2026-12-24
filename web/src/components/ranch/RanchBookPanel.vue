@@ -4,6 +4,7 @@ import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookSection from '@/components/illustrated/BookSection.vue'
@@ -18,7 +19,8 @@ import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ kind: 'normal' | 'giant' | 'shiny' }>()
 const { currentAccountId } = storeToRefs(useAccountStore())
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
+const router = useRouter()
 const { refresh } = useRanchLoader('illustrated')
 const { disabled, request } = useRanchActions()
 const toast = useToastStore()
@@ -47,6 +49,73 @@ const shinyOpen = computed({
 })
 const layerName = (entry: any) => entry.layer ? `${entry.layer}品` : ''
 const shinyTileName = (entry: any) => [layerName(entry), entry.name].filter(Boolean).join(' ')
+
+// 协议无 shine.is_new 服务端清除接口：用按账号隔离的本地已读签名抵消「新」标，绝不请求 clear-new。
+const shinyReadMap = ref<Record<string, string>>({})
+const shinyReadKey = computed(() => `ranch_shiny_read_${currentAccountId.value || ''}`)
+function readShinyStorage(): Record<string, string> {
+  if (!currentAccountId.value)
+    return {}
+  try {
+    const raw = localStorage.getItem(shinyReadKey.value)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  }
+  catch {
+    return {}
+  }
+}
+watch(currentAccountId, () => { shinyReadMap.value = readShinyStorage() }, { immediate: true })
+
+/**
+ * 签名包含 id、progress（培育/解锁进度）、collectedColors 与各色成色已收集数量：
+ * 以后同一动物解锁新成色或进度推进时签名会变，服务端仍标 isNew 时「新」标会再次正常出现，不会被永久吞掉。
+ */
+function shinySignature(entry: any): string {
+  const colorCounts = Array.isArray(entry.colors)
+    ? entry.colors.filter((color: any) => color.collected).map((color: any) => `${color.colorId}:${color.count ?? color.score ?? 0}`).sort().join(',')
+    : ''
+  return `${entry.id}:${Number(entry.progress) || 0}:${Number(entry.collectedColors) || 0}:${colorCounts}`
+}
+function isShinyEntryNew(entry: any): boolean {
+  return !!entry?.isNew && shinyReadMap.value[String(entry.id)] !== shinySignature(entry)
+}
+const unreadShinyCount = computed(() => isShiny.value ? animals.value.filter(entry => isShinyEntryNew(entry)).length : 0)
+function persistShinyRead(next: Record<string, string>) {
+  shinyReadMap.value = next
+  if (!currentAccountId.value)
+    return
+  try {
+    localStorage.setItem(shinyReadKey.value, JSON.stringify(next))
+  }
+  catch {
+    // 隐私模式等写入失败时本地内存态仍生效
+  }
+}
+function markShinyRead(entry: any) {
+  if (!entry || !isShiny.value)
+    return
+  persistShinyRead({ ...shinyReadMap.value, [String(entry.id)]: shinySignature(entry) })
+}
+function openShinyDetail(entry: any) {
+  markShinyRead(entry)
+  selectedShiny.value = entry
+}
+function clearAllShinyNew() {
+  if (!isShiny.value || clearing.value)
+    return
+  const next = { ...shinyReadMap.value }
+  for (const entry of shinyBook.value?.animals || []) {
+    if (isShinyEntryNew(entry))
+      next[String(entry.id)] = shinySignature(entry)
+  }
+  persistShinyRead(next)
+  toast.success('已全部标为已读')
+}
+function goToLab() {
+  selectedShiny.value = null
+  void router.push({ path: '/ranch/personal', query: { tab: 'lab' } })
+}
 
 const filter = ref('all')
 const query = ref('')
@@ -172,7 +241,7 @@ async function scrollToNext() {
 
 <template>
   <div class="book-page">
-    <RanchGate @retry="refresh">
+    <RanchGate view="illustrated" @retry="refresh">
       <template v-if="book && overview">
         <BookOverview
           :title="isShiny ? '闪耀图鉴' : isGiant ? '巨大图鉴' : '动物图鉴'"
@@ -191,16 +260,20 @@ async function scrollToNext() {
             <NButton v-if="claimable" type="primary" :disabled="disabled || clearing" @click="request('claimIllustrated', { kind })">
               领取奖励
             </NButton>
-            <NButton v-if="isGiant && hasUnreadGiant" secondary :loading="clearing" :disabled="disabled" @click="clearGiantNew">
+            <NButton v-if="isGiant && hasUnreadGiant" secondary :loading="clearing" :disabled="disabled || busy" @click="clearGiantNew">
               全部已读
             </NButton>
-            <NButton secondary :loading="loading" :disabled="clearing" aria-label="刷新图鉴" title="刷新图鉴" @click="refresh">
+            <NButton v-if="isShiny && unreadShinyCount > 0" secondary :disabled="disabled || busy" @click="clearAllShinyNew">
+              全部已读（{{ unreadShinyCount }}）
+            </NButton>
+            <NButton secondary :loading="loading" :disabled="busy || clearing" aria-label="刷新图鉴" title="刷新图鉴" @click="refresh">
               <template #icon>
                 <span class="i-carbon-renew" />
               </template>
             </NButton>
           </template>
           <template v-if="isShiny">
+            <span v-if="unreadShinyCount > 0" class="book-chip">未读新闪耀 {{ unreadShinyCount }}</span>
             <template v-if="shinyBook?.buffs?.length">
               <span class="book-chip-label">图鉴加成</span>
               <span v-for="buff in shinyBook.buffs" :key="buff.attrId" class="book-chip">{{ buff.name }} +{{ buff.percent }}%</span>
@@ -231,10 +304,10 @@ async function scrollToNext() {
             :state="owned(entry) ? 'owned' : 'missing'"
             :meta="tileMeta(entry)"
             :meta-tone="isGiant && owned(entry) ? 'warning' : 'muted'"
-            :fresh="isShiny && !!entry.isNew"
+            :fresh="isShiny && isShinyEntryNew(entry)"
             :interactive="isShiny"
             :label="isShiny ? `查看${shinyTileName(entry)}成色详情` : undefined"
-            @select="selectedShiny = entry"
+            @select="openShinyDetail(entry)"
           >
             <template v-if="isGiant && entry.giant?.isNew" #corner>
               <span class="book-new">新</span>
@@ -267,7 +340,12 @@ async function scrollToNext() {
                   <span v-else>未收集</span>
                 </div>
               </div>
-              <p class="shiny-detail__tip">获取途径：前往动物培育所</p>
+              <div class="shiny-detail__tip">
+                获取途径：
+                <NButton text type="primary" size="small" class="px-0" @click="goToLab">
+                  前往动物培育所 <span class="i-carbon-chevron-right" aria-hidden="true" />
+                </NButton>
+              </div>
             </div>
           </NCard>
         </NModal>
@@ -302,6 +380,13 @@ async function scrollToNext() {
             </template>
           </NCard>
         </NModal>
+      </template>
+      <template v-else>
+        <EmptyState title="图鉴数据尚未就绪" description="正在等待图鉴数据，也可手动重新加载" icon="i-carbon-book">
+          <NButton secondary type="primary" :disabled="busy" @click="refresh">
+            重新加载
+          </NButton>
+        </EmptyState>
       </template>
     </RanchGate>
   </div>

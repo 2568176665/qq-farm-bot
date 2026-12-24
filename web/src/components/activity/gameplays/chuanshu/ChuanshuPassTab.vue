@@ -55,6 +55,13 @@ function number(value: string | number) {
       </div>
     </header>
 
+    <div class="pass__notice" role="note">
+      <b>进阶解锁说明</b>
+      <span>进阶解锁需在游戏内的川蜀纪行活动中完成（本面板不提供进阶购买入口）</span>
+      <span v-if="!unlocked" class="pass__notice-tag">未解锁进阶</span>
+      <span v-else class="pass__notice-tag pass__notice-tag--ok">已解锁进阶</span>
+    </div>
+
     <div class="pass__grid">
       <article
         v-for="tier in tiers"
@@ -70,30 +77,19 @@ function number(value: string | number) {
           <span>{{ target(tier) ? `${target(tier).toLocaleString('zh-CN')} 积分` : '无门槛' }}</span>
         </header>
 
-        <div class="lane lane--free">
-          <span class="lane__tag">免费</span>
+        <div class="lane">
           <div class="lane__items">
-            <span v-for="(item, index) in tier.rewards" :key="`${tier.id}-f-${index}`" class="lane__item">
+            <span v-for="(item, index) in tier.rewards" :key="`${tier.id}-r-${index}`" class="lane__item">
               <i class="lane__icon">{{ item.name.slice(0, 1) }}</i>
               <span class="lane__name">{{ item.name }}</span>
               <small>×{{ number(item.count) }}</small>
             </span>
-            <span v-if="!tier.rewards.length" class="lane__empty">—</span>
+            <span v-if="!tier.rewards.length" class="lane__empty">暂无奖励配置</span>
           </div>
-          <span class="lane__state">{{ stateLabel(tier) }}</span>
-        </div>
-
-        <div class="lane lane--paid" :class="{ 'lane--locked': !unlocked }">
-          <span class="lane__tag">进阶</span>
-          <div class="lane__items">
-            <span v-for="(item, index) in tier.rewards" :key="`${tier.id}-p-${index}`" class="lane__item">
-              <i class="lane__icon">{{ item.name.slice(0, 1) }}</i>
-              <span class="lane__name">{{ item.name }}</span>
-              <small>×{{ number(item.count) }}</small>
-            </span>
-            <span v-if="!tier.rewards.length" class="lane__empty">—</span>
+          <div class="lane__status">
+            <span class="lane__state">{{ stateLabel(tier) }}</span>
+            <small v-if="!unlocked" class="lane__locked">未解锁进阶</small>
           </div>
-          <span class="lane__state">{{ unlocked ? stateLabel(tier) : '未解锁' }}</span>
         </div>
       </article>
     </div>
@@ -176,6 +172,34 @@ function number(value: string | number) {
   border-color: var(--ui-border);
   cursor: not-allowed;
 }
+.pass__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--chuanshu-accent) 45%, var(--ui-border));
+  border-radius: var(--ui-radius-card);
+  background: var(--chuanshu-accent-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ui-ink);
+}
+.pass__notice b {
+  color: var(--chuanshu-accent);
+}
+.pass__notice-tag {
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chuanshu-accent);
+  background: var(--ui-surface-solid);
+}
+.pass__notice-tag--ok {
+  color: var(--ui-primary);
+}
 .pass__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
@@ -218,34 +242,21 @@ function number(value: string | number) {
 .lane {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 7px;
+  gap: 8px;
+  padding: 8px 9px;
   border-radius: 9px;
-}
-.lane + .lane {
-  margin-top: 5px;
-}
-.lane--free {
   background: var(--chuanshu-accent-soft);
 }
-.lane--paid {
-  background: var(--chuanshu-paid-soft);
-}
-.lane--locked {
-  opacity: 0.68;
-}
-.lane__tag {
+.lane__status {
+  display: flex;
   flex: none;
-  padding: 1px 5px;
-  border-radius: 5px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.3px;
-  color: #fff;
-  background: var(--chuanshu-accent);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
-.lane--paid .lane__tag {
-  background: var(--chuanshu-paid);
+.lane__locked {
+  font-size: 10px;
+  color: var(--ui-subtle);
 }
 .lane__items {
   display: flex;

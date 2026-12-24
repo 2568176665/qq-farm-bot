@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FriendInteractionItemDto, FriendInteractionResultDto } from '@/stores/friend'
+import type { FriendInteractionItemDto, FriendInteractionResultDto, KnownFriendSettings } from '@/stores/friend'
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NButtonGroup } from 'naive-ui/es/button-group'
@@ -11,6 +11,7 @@ import { NSpin } from 'naive-ui/es/spin'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -22,12 +23,14 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { useAccountStore } from '@/stores/account'
 import { useFriendStore } from '@/stores/friend'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { interactionItemTargetReason } from '@/utils/interaction-item-rules'
 
+const router = useRouter()
 const accountStore = useAccountStore()
 const friendStore = useFriendStore()
 const statusStore = useStatusStore()
@@ -46,6 +49,12 @@ const {
   friendCareer,
   blacklist,
   stealBlacklist,
+  blacklistLoading,
+  stealBlacklistLoading,
+  blacklistError,
+  stealBlacklistError,
+  blacklistLoadedAccount,
+  stealBlacklistLoadedAccount,
   interactRecords,
   interactLoading,
   interactError,
@@ -81,6 +90,7 @@ const friendDataLoadScope = computed(() => (
 const petSyncStopped = ref(false)
 const petSyncStopping = ref(false)
 const petSyncStarting = ref(false)
+const petSyncManualStarted = ref(false)
 let petSyncStatusVersion = 0
 
 async function loadPetSyncStatus(accountId: string) {
@@ -104,7 +114,8 @@ async function syncFriendPetsNow() {
       throw new Error(getApiErrorMessage(response.data, '好友宠物同步失败'))
     const result = response.data.data || {}
     if (result.outcome === 'started' || result.reason === 'manual_pass_started') {
-      toast.success('已开始完整同步好友宠物，运行日志会显示进度；需要中止可点「停止同步」')
+      petSyncManualStarted.value = true
+      toast.success('已开始后台完整同步好友宠物，可在概览页「运行日志」查看自动化进度')
       return
     }
     const checked = Number(result.checked) || 0
@@ -135,13 +146,13 @@ async function syncFriendPetsNow() {
 function stopPetSync() {
   const accountId = String(currentAccountId.value || '')
   if (!accountId || petSyncStopping.value) return
-  confirmAction('停止今天的自动好友宠物同步？手动同步仍可用，次日自动恢复。', async () => {
+  confirmAction('停止今天的自动好友宠物同步？手动同步仍可用', async () => {
     if (accountId !== currentAccountId.value) return
     petSyncStopping.value = true
     ++petSyncStatusVersion
     try {
       const response = await api.post('/api/friends/pet-sync/stop', {}, { headers: { 'x-account-id': accountId } })
-      if (!response.data?.ok) throw new Error(getApiErrorMessage(response.data, '停止同步失败'))
+      if (!response.data?.ok) throw new Error(getApiErrorMessage(response.data, '停止自动同步失败'))
       if (accountId === currentAccountId.value) petSyncStopped.value = true
       toast.success('已停止今日自动同步；手动同步仍可用')
     }
@@ -149,27 +160,45 @@ function stopPetSync() {
   })
 }
 
+function goToRunLogs() {
+  void router?.push({ path: '/' })
+}
+
 const knownFriendGidCount = computed(() => knownFriendGids.value.length)
 const knownFriendGidSet = computed(() => new Set(knownFriendGids.value.map(Number)))
 const friendGidSet = computed(() => new Set(friends.value.map(f => Number(f.gid))))
-const blacklistGidSet = computed(() => new Set(blacklist.value.map(item => Number(item.gid))))
-const stealBlacklistGidSet = computed(() => new Set(stealBlacklist.value.map(item => Number(item.gid))))
+const blacklistConfirmed = computed(() => (
+  !!currentAccountId.value
+  && blacklistLoadedAccount.value === currentAccountId.value
+  && !blacklistLoading.value
+))
+const stealBlacklistConfirmed = computed(() => (
+  !!currentAccountId.value
+  && stealBlacklistLoadedAccount.value === currentAccountId.value
+  && !stealBlacklistLoading.value
+))
+const blacklistGidSet = computed(() => new Set(blacklistConfirmed.value ? blacklist.value.map(item => Number(item.gid)) : []))
+const stealBlacklistGidSet = computed(() => new Set(stealBlacklistConfirmed.value ? stealBlacklist.value.map(item => Number(item.gid)) : []))
 const showGidListModal = ref(false)
 const gidSearchKeyword = ref('')
 
+const allKnownFriendGidItems = computed(() => knownFriendGids.value.map(gid => ({
+  gid: Number(gid),
+  synced: friendGidSet.value.has(Number(gid)),
+})))
+
 const filteredKnownFriendGids = computed(() => {
   const keyword = gidSearchKeyword.value.trim().toLowerCase()
-  const list = knownFriendGids.value.map(gid => ({
-    gid: Number(gid),
-    synced: friendGidSet.value.has(Number(gid)),
-  }))
+  const list = allKnownFriendGidItems.value
   if (!keyword)
     return list
   return list.filter(item => String(item.gid).includes(keyword))
 })
 
-const syncedGidCount = computed(() => filteredKnownFriendGids.value.filter(item => item.synced).length)
-const unsyncedGidCount = computed(() => filteredKnownFriendGids.value.filter(item => !item.synced).length)
+const syncedGidCount = computed(() => allKnownFriendGidItems.value.filter(item => item.synced).length)
+const unsyncedGidCount = computed(() => allKnownFriendGidItems.value.filter(item => !item.synced).length)
+const filteredUnsyncedGids = computed(() => filteredKnownFriendGids.value.filter(item => !item.synced).map(item => item.gid))
+const filteredUnsyncedGidCount = computed(() => filteredUnsyncedGids.value.length)
 const canRemoveUnsynced = computed(() => !loading.value && ['ready', 'partial'].includes(friendsListState.value))
 const friendListNotice = computed(() => {
   if (friendsListState.value === 'error')
@@ -182,28 +211,44 @@ const friendListNotice = computed(() => {
   return ''
 })
 
-async function handleRemoveGidFromList(gid: number) {
-  if (!currentAccountId.value)
+function handleRemoveGidFromList(gid: number) {
+  const accountId = currentAccountId.value
+  if (!accountId)
     return
-  await friendStore.removeKnownFriendGid(currentAccountId.value, gid)
+  confirmAction(`确定从列表移除 GID ${gid} 吗？`, async () => {
+    if (accountId !== currentAccountId.value)
+      return false
+    const ok = await friendStore.removeKnownFriendGid(accountId, gid)
+    if (ok)
+      toast.success(`已从名单移除 GID ${gid}`)
+    else
+      toast.error(`移除 GID ${gid} 失败，请稍后重试`)
+    return ok
+  })
 }
 
 function handleRemoveUnsyncedGids() {
   const accountId = currentAccountId.value
   if (!accountId || !canRemoveUnsynced.value)
     return
-  const unsyncedGids = filteredKnownFriendGids.value.filter(item => !item.synced).map(item => item.gid)
+  const unsyncedGids = [...filteredUnsyncedGids.value]
   if (unsyncedGids.length === 0) {
-    toast.info('没有需要删除的未同步 GID')
+    toast.info('当前筛选范围内没有需要删除的未同步 GID')
     return
   }
-  confirmAction(`确定从已导入的名单移除这 ${unsyncedGids.length} 个未返回详情的 GID 吗？`, async () => {
+  confirmAction(`确定删除当前筛选出的 ${unsyncedGids.length} 个未同步 GID 吗？`, async () => {
     if (accountId !== currentAccountId.value || !canRemoveUnsynced.value)
-      return
+      return false
     const remaining = unsyncedGids.filter(gid => !friendGidSet.value.has(gid))
     const result = await friendStore.removeUnsyncedKnownFriendGids(accountId, remaining)
-    if (result.ok && result.removedCount > 0)
-      toast.success(`已删除 ${result.removedCount} 个未同步的 GID`)
+    if (result.ok) {
+      toast.success(`已删除当前筛选出的 ${result.removedCount} 个未同步 GID`)
+      await refreshFriendsAfterKnownGidChange()
+    }
+    else {
+      toast.error('删除未同步 GID 失败，请稍后重试')
+    }
+    return result
   })
 }
 
@@ -224,8 +269,6 @@ type TabKey = typeof TABS[number]['key']
 
 const activeTab = ref<TabKey>('friends')
 const friendsLoadedAccount = ref('')
-const blacklistLoadedAccount = ref('')
-const stealBlacklistLoadedAccount = ref('')
 const interactRecordsLoadedAccount = ref('')
 
 function setActiveTab(value: string) {
@@ -244,12 +287,25 @@ const searchKeyword = ref('')
 const localKnownFriendGidSyncCooldownSec = ref<number | string>('')
 const localFriendsListCacheTtlSec = ref<number | string>('')
 const settingsBusy = computed(() => !knownFriendSettings.value || knownFriendSettingsLoading.value || knownFriendSettingsSaving.value)
-const settingsChanged = computed(() => knownFriendSettings.value && (
-  localKnownFriendGidSyncCooldownSec.value !== knownFriendSettings.value.knownFriendGidSyncCooldownSec
-  || localFriendsListCacheTtlSec.value !== knownFriendSettings.value.friendsListCacheTtlSec
+const settingsBaseline = ref<KnownFriendSettings | null>(null)
+const settingsChanged = computed(() => !!settingsBaseline.value && (
+  localKnownFriendGidSyncCooldownSec.value !== settingsBaseline.value.knownFriendGidSyncCooldownSec
+  || localFriendsListCacheTtlSec.value !== settingsBaseline.value.friendsListCacheTtlSec
 ))
+const settingsDraftsByAccount = new Map<string, { cooldown: number | string, ttl: number | string }>()
+useUnsavedEditGuard(computed(() => !!settingsChanged.value), { guardRoute: true, guardReload: true })
+
 const showBatchAddGidModal = ref(false)
 const batchGidInput = ref('')
+interface BatchGidAddReport {
+  submitted: number
+  added: number
+  skipped: number
+  unsuccessful: number
+  invalid: string[]
+  message: string
+}
+const batchAddReport = ref<BatchGidAddReport | null>(null)
 const interactFilter = ref('all')
 const interactFilters = [
   { key: 'all', label: '全部' },
@@ -258,25 +314,35 @@ const interactFilters = [
   { key: 'bad', label: '捣乱' },
 ]
 
+let confirmActionSequence = 0
+
 function confirmAction(msg: string, action: () => Promise<any>) {
+  if (confirmLoading.value)
+    return
   confirmMessage.value = msg
   pendingAction.value = action
   showConfirm.value = true
 }
 
 async function onConfirm() {
+  if (confirmLoading.value)
+    return
   if (pendingAction.value) {
+    const sequence = ++confirmActionSequence
+    const action = pendingAction.value
     try {
       confirmLoading.value = true
-      await pendingAction.value()
+      await action()
     }
     catch (e: any) {
       toast.error(getApiErrorMessage(e, '操作失败'))
     }
     finally {
-      confirmLoading.value = false
-      pendingAction.value = null
-      showConfirm.value = false
+      if (sequence === confirmActionSequence) {
+        confirmLoading.value = false
+        pendingAction.value = null
+        showConfirm.value = false
+      }
     }
   }
   else {
@@ -446,6 +512,23 @@ function setSelectedInteractionIds(friendId: unknown, ids: string[], itemId: unk
   }
 }
 
+/** 当前好友名下仍然有效（仍是可选目标、未用过）的已勾地块，切好友记忆互不干扰。 */
+function validSelectedInteractionIds(friendId: unknown, itemId: unknown = selectedInteractionItemId.value): string[] {
+  const item = interactionItems.value.find(candidate => String(candidate.itemId) === String(itemId))
+  if (!item || item.targetKind === 'farm')
+    return []
+  const lands = friendLands.value[friendKey(friendId)] || []
+  const landById = new Map(lands.map(land => [String(land?.id || ''), land]))
+  const used = usedInteractionIdSet(friendId, item.itemId)
+  return selectedInteractionIds(friendId, item.itemId).filter((landId) => {
+    const land = landById.get(landId)
+    return !!land
+      && !interactionItemTargetReason(item.itemId, land)
+      && !hasConfirmedInteractionEffect(land, item.itemId)
+      && !used.has(landId)
+  })
+}
+
 function toggleInteractionLand(friendId: unknown, land: any) {
   const item = selectedInteractionItem.value
   if (!item || isInteractionLandDisabled(friendId, land))
@@ -485,15 +568,17 @@ function requestUseInteractionItem(friend: any) {
   if (!accountId || !item)
     return
   const key = friendKey(friend?.gid)
-  const landIds = selectedInteractionIds(key, item.itemId)
-  if (landIds.length === 0)
+  const landIds = validSelectedInteractionIds(key, item.itemId)
+  if (landIds.length === 0) {
+    toast.info('当前好友没有可用的已选地块，请先勾选')
     return
+  }
   const friendName = String(friend?.name || `GID ${key}`)
   const saleConditionWarning = item.saleConditionSatisfiedCount > 0
     ? `该道具库存中有 ${item.saleConditionSatisfiedCount} 个已满足游戏配置的出售条件，可能已过活动或有效期，`
     : ''
   confirmAction(
-    `${saleConditionWarning}将在 ${friendName} 的 ${landIds.length} 块土地上按编号依次使用“${item.name}”。若期间作物状态发生变化，部分地块可能使用失败；是否继续？`,
+    `${saleConditionWarning}当前好友已选 ${landIds.length} 块有效地块，将在 ${friendName} 的这些土地上按编号依次使用“${item.name}”。若期间作物状态发生变化，部分地块可能使用失败；是否继续？`,
     async () => {
       const result = await friendStore.useInteractionItemBatch(accountId, key, item.itemId, landIds)
       if (!result)
@@ -532,6 +617,21 @@ async function loadData() {
   await friendStore.fetchFriends(accountId)
 }
 
+function ensureFriendBlacklistsLoaded(force = false) {
+  const accountId = currentAccountId.value
+  if (!accountId)
+    return
+  if ((force || blacklistLoadedAccount.value !== accountId) && !blacklistLoading.value)
+    void friendStore.fetchBlacklist(accountId)
+  if ((force || stealBlacklistLoadedAccount.value !== accountId) && !stealBlacklistLoading.value)
+    void friendStore.fetchStealBlacklist(accountId)
+}
+
+function handleFriendMoreVisible(visible: boolean) {
+  if (visible)
+    ensureFriendBlacklistsLoaded()
+}
+
 function loadTabData() {
   const accountId = currentAccountId.value
   if (!accountId || !currentAccountRunning.value)
@@ -540,15 +640,13 @@ function loadTabData() {
   if (activeTab.value === 'friends') {
     void loadData()
     void loadPetSyncStatus(accountId)
+    // 好友列表页也预取当前账号黑名单，确保「已屏蔽」标签与更多菜单基于本账号数据。
+    ensureFriendBlacklistsLoaded()
   }
-  if (activeTab.value === 'blacklist' && blacklistLoadedAccount.value !== accountId) {
-    blacklistLoadedAccount.value = accountId
+  if (activeTab.value === 'blacklist' && blacklistLoadedAccount.value !== accountId && !blacklistLoading.value)
     void friendStore.fetchBlacklist(accountId)
-  }
-  if (activeTab.value === 'steal-blacklist' && stealBlacklistLoadedAccount.value !== accountId) {
-    stealBlacklistLoadedAccount.value = accountId
+  if (activeTab.value === 'steal-blacklist' && stealBlacklistLoadedAccount.value !== accountId && !stealBlacklistLoading.value)
     void friendStore.fetchStealBlacklist(accountId)
-  }
   if (activeTab.value === 'visitors' && interactRecordsLoadedAccount.value !== accountId) {
     interactRecordsLoadedAccount.value = accountId
     void friendStore.fetchInteractRecords(accountId)
@@ -584,26 +682,41 @@ useIntervalFn(() => {
   }
 }, 1000)
 
-watch(currentAccountId, () => {
+watch(currentAccountId, (_newId, oldId) => {
+  if (oldId && settingsBaseline.value && (
+    localKnownFriendGidSyncCooldownSec.value !== settingsBaseline.value.knownFriendGidSyncCooldownSec
+    || localFriendsListCacheTtlSec.value !== settingsBaseline.value.friendsListCacheTtlSec
+  )) {
+    settingsDraftsByAccount.set(String(oldId), {
+      cooldown: localKnownFriendGidSyncCooldownSec.value,
+      ttl: localFriendsListCacheTtlSec.value,
+    })
+  }
+  settingsBaseline.value = null
   ++petSyncStatusVersion
   petSyncStopped.value = false
+  petSyncManualStarted.value = false
   expandedFriends.value.clear()
   selectedInteractionItemId.value = ''
   selectedInteractionLandIds.value = {}
   lastInteractionResults.value = {}
   friendsLoadedAccount.value = ''
-  blacklistLoadedAccount.value = ''
   interactRecordsLoadedAccount.value = ''
+  ++confirmActionSequence
+  confirmLoading.value = false
+  showConfirm.value = false
+  pendingAction.value = null
   showGidListModal.value = false
   showBatchAddGidModal.value = false
+  batchAddReport.value = null
   batchGidInput.value = ''
+  friendStore.resetBlacklistState()
   friendStore.resetInteractionState()
   friendStore.resetFriendLandState()
 })
 watch(friendDataLoadScope, (scope) => {
   if (!scope) {
     friendsLoadedAccount.value = ''
-    blacklistLoadedAccount.value = ''
     interactRecordsLoadedAccount.value = ''
   }
   void loadData()
@@ -632,11 +745,10 @@ function toggleFriend(friendId: string) {
   const key = friendKey(friendId)
   if (expandedFriends.value.has(key)) {
     expandedFriends.value.delete(key)
-    setSelectedInteractionIds(key, [])
   }
   else {
     expandedFriends.value.clear()
-    selectedInteractionLandIds.value = {}
+    // 勾选按「道具 + 好友」键保存在 selectedInteractionLandIds，切好友或收起不再清空。
     expandedFriends.value.add(key)
     if (currentAccountId.value && currentAccountRunning.value) {
       void Promise.allSettled([
@@ -649,7 +761,8 @@ function toggleFriend(friendId: string) {
 
 async function handleOp(friendId: string, type: string, e: Event) {
   e.stopPropagation()
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId)
     return
 
   const opNames: Record<string, string> = {
@@ -657,46 +770,85 @@ async function handleOp(friendId: string, type: string, e: Event) {
     farming: '一键务农',
     bad: '捣乱',
   }
+  const opLabel = opNames[type] || type
 
-  if (type === 'bad') {
-    confirmAction('确定对好友执行捣乱操作吗?', async () => {
-      toast.info('已在捣乱中，间隔较长，请稍后返回好友土地查看')
-      friendStore.operate(currentAccountId.value!, friendId, type)
-      return { ok: true }
-    })
-  }
-  else {
-    confirmAction(`确定对好友执行${opNames[type] || type}操作吗?`, async () => {
-      const result = await friendStore.operate(currentAccountId.value!, friendId, type)
-      if (result?.ok) {
-        toast.success(result.message || `${opNames[type] || type}完成`)
-      }
-      else {
-        toast.error(result?.message || `${opNames[type] || type}失败`)
-      }
-      return result
-    })
-  }
+  confirmAction(`确定对好友执行${opLabel}操作吗?`, async () => {
+    if (accountId !== currentAccountId.value) {
+      toast.warning('当前账号已切换，未执行该操作')
+      return null
+    }
+    const result = await friendStore.operate(accountId, friendId, type)
+    if (result?.ok) {
+      toast.success(result.message || (type === 'bad' ? '捣乱指令已执行，请稍后查看好友土地' : `${opLabel}完成`))
+    }
+    else {
+      toast.error(result?.message || `${opLabel}失败`)
+    }
+    return result
+  })
 }
 
 async function handleToggleBlacklist(friend: any, e: Event) {
   e.stopPropagation()
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId)
     return
-  await friendStore.toggleBlacklist(currentAccountId.value, Number(friend.gid))
+  if (blacklistLoadedAccount.value !== accountId || blacklistLoading.value) {
+    toast.info('正在确认当前账号的黑名单，请稍候再操作')
+    await friendStore.fetchBlacklist(accountId)
+  }
+  if (accountId !== currentAccountId.value)
+    return
+  if (blacklistLoadedAccount.value !== accountId || blacklistLoading.value) {
+    toast.error(blacklistError.value || '黑名单状态尚未确认，请稍后重试')
+    return
+  }
+  const wasBlocked = blacklistGidSet.value.has(Number(friend.gid))
+  const result = await friendStore.toggleBlacklist(accountId, Number(friend.gid))
+  if (accountId !== currentAccountId.value)
+    return
+  if (result?.ok)
+    toast.success(wasBlocked ? '已移出黑名单' : '已加入黑名单')
+  else
+    toast.error(result?.message || '黑名单操作失败')
 }
 
 async function handleToggleStealBlacklist(friend: any, e: Event) {
   e.stopPropagation()
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId)
     return
-  await friendStore.toggleStealBlacklist(currentAccountId.value, Number(friend.gid))
+  if (stealBlacklistLoadedAccount.value !== accountId || stealBlacklistLoading.value) {
+    toast.info('正在确认当前账号的不偷名单，请稍候再操作')
+    await friendStore.fetchStealBlacklist(accountId)
+  }
+  if (accountId !== currentAccountId.value)
+    return
+  if (stealBlacklistLoadedAccount.value !== accountId || stealBlacklistLoading.value) {
+    toast.error(stealBlacklistError.value || '不偷名单状态尚未确认，请稍后重试')
+    return
+  }
+  const wasNoSteal = stealBlacklistGidSet.value.has(Number(friend.gid))
+  const result = await friendStore.toggleStealBlacklist(accountId, Number(friend.gid))
+  if (accountId !== currentAccountId.value)
+    return
+  if (result?.ok)
+    toast.success(wasNoSteal ? '已恢复自动偷取' : '已加入不偷名单')
+  else
+    toast.error(result?.message || '不偷名单操作失败')
 }
 
 async function handleRemoveFromStealBlacklist(gid: number) {
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId || !stealBlacklistConfirmed.value)
     return
-  await friendStore.toggleStealBlacklist(currentAccountId.value, gid)
+  const result = await friendStore.toggleStealBlacklist(accountId, gid)
+  if (accountId !== currentAccountId.value)
+    return
+  if (result?.ok)
+    toast.success('已恢复偷取')
+  else
+    toast.error(result?.message || '恢复偷取失败')
 }
 
 async function handleDeleteFriend(friend: any, e: Event) {
@@ -750,11 +902,23 @@ function friendNeedsCare(friend: any) {
 }
 
 function friendMoreOptions(friend: any) {
-  const blocked = blacklistGidSet.value.has(Number(friend.gid))
-  const noSteal = stealBlacklistGidSet.value.has(Number(friend.gid))
+  const blocked = blacklistConfirmed.value && blacklistGidSet.value.has(Number(friend.gid))
+  const noSteal = stealBlacklistConfirmed.value && stealBlacklistGidSet.value.has(Number(friend.gid))
   const options: any[] = [
-    { key: 'blacklist', label: blocked ? '移出黑名单' : '加入黑名单' },
-    { key: 'steal-blacklist', label: noSteal ? '恢复偷取' : '不偷此好友' },
+    {
+      key: 'blacklist',
+      label: !blacklistConfirmed.value
+        ? (blacklistLoading.value ? '黑名单状态加载中…' : (blacklistError.value ? '黑名单加载失败，点击重试' : '加载黑名单状态'))
+        : (blocked ? '移出黑名单' : '加入黑名单'),
+      disabled: !blacklistConfirmed.value && blacklistLoading.value,
+    },
+    {
+      key: 'steal-blacklist',
+      label: !stealBlacklistConfirmed.value
+        ? (stealBlacklistLoading.value ? '不偷名单状态加载中…' : (stealBlacklistError.value ? '不偷名单加载失败，点击重试' : '加载不偷名单状态'))
+        : (noSteal ? '恢复偷取' : '不偷此好友'),
+      disabled: !stealBlacklistConfirmed.value && stealBlacklistLoading.value,
+    },
   ]
   if (isQqAccount.value && knownFriendGidSet.value.has(Number(friend.gid)))
     options.push({ key: 'unsync', label: '移出同步列表' })
@@ -767,6 +931,14 @@ function friendMoreOptions(friend: any) {
 
 function handleFriendMore(key: string, friend: any) {
   const event = { stopPropagation() {} } as Event
+  if (key === 'blacklist' && !blacklistConfirmed.value) {
+    ensureFriendBlacklistsLoaded(true)
+    return
+  }
+  if (key === 'steal-blacklist' && !stealBlacklistConfirmed.value) {
+    ensureFriendBlacklistsLoaded(true)
+    return
+  }
   if (key === 'blacklist')
     handleToggleBlacklist(friend, event)
   else if (key === 'steal-blacklist')
@@ -808,9 +980,16 @@ function getFriendAvatar(friend: any) {
 }
 
 async function handleRemoveFromBlacklist(gid: number) {
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId || !blacklistConfirmed.value)
     return
-  await friendStore.toggleBlacklist(currentAccountId.value, gid)
+  const result = await friendStore.toggleBlacklist(accountId, gid)
+  if (accountId !== currentAccountId.value)
+    return
+  if (result?.ok)
+    toast.success('已移出黑名单')
+  else
+    toast.error(result?.message || '移出黑名单失败')
 }
 
 async function refreshInteractRecords() {
@@ -941,57 +1120,143 @@ async function handleSaveKnownFriendSettings() {
     friendsListCacheTtlSec: cacheTtlSec,
   })
   if (saved && currentAccountId.value === accountId) {
+    settingsBaseline.value = saved.data || knownFriendSettings.value
+    settingsDraftsByAccount.delete(accountId)
     resetSettingsDraft()
     toast.success('设置已保存')
   }
 }
 
 function resetSettingsDraft() {
+  settingsBaseline.value = knownFriendSettings.value
   localKnownFriendGidSyncCooldownSec.value = knownFriendSettings.value?.knownFriendGidSyncCooldownSec ?? ''
   localFriendsListCacheTtlSec.value = knownFriendSettings.value?.friendsListCacheTtlSec ?? ''
 }
 
 async function refreshKnownFriendSettings(accountId: string) {
-  if (await friendStore.fetchKnownFriendSettings(accountId) && accountId === currentAccountId.value)
+  const reply = await friendStore.fetchKnownFriendSettings(accountId)
+  if (reply && accountId === currentAccountId.value) {
+    settingsBaseline.value = reply.data
     resetSettingsDraft()
+    const cached = settingsDraftsByAccount.get(accountId)
+    if (cached) {
+      localKnownFriendGidSyncCooldownSec.value = cached.cooldown
+      localFriendsListCacheTtlSec.value = cached.ttl
+      settingsDraftsByAccount.delete(accountId)
+      toast.info('已恢复该账号上次未保存的设置草稿')
+    }
+    return true
+  }
+  return false
+}
+
+async function handleRefreshKnownFriendSettings() {
+  const accountId = currentAccountId.value
+  if (!accountId || knownFriendSettingsLoading.value)
+    return
+  if (settingsChanged.value) {
+    const confirmed = typeof window === 'undefined' || typeof window.confirm !== 'function'
+      || window.confirm('将放弃未保存的设置修改，确定重新读取？')
+    if (!confirmed)
+      return
+  }
+  settingsDraftsByAccount.delete(accountId)
+  await refreshKnownFriendSettings(accountId)
 }
 
 watch(() => isQqAccount.value ? currentAccountId.value : '', (accountId) => {
   if (accountId)
     void refreshKnownFriendSettings(accountId)
+  else
+    settingsBaseline.value = null
 }, { immediate: true })
 
-watch(() => !!knownFriendSettings.value, resetSettingsDraft, { immediate: true })
-
-function parseBatchGids(input: string): number[] {
+function parseBatchGids(input: string): { valid: number[], invalid: string[] } {
   const text = String(input || '').trim()
   if (!text)
-    return []
-  const gids: number[] = []
+    return { valid: [], invalid: [] }
+  const valid: number[] = []
+  const invalid: string[] = []
   const parts = text.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
   for (const part of parts) {
-    const num = Number.parseInt(part, 10)
-    if (Number.isFinite(num) && num > 0 && !gids.includes(num)) {
-      gids.push(num)
+    if (/^\d+$/.test(part)) {
+      const num = Number(part)
+      if (Number.isSafeInteger(num) && num > 0) {
+        if (!valid.includes(num))
+          valid.push(num)
+        continue
+      }
     }
+    invalid.push(part)
   }
-  return gids
+  return { valid, invalid }
+}
+
+const batchGidParsed = computed(() => parseBatchGids(batchGidInput.value))
+
+watch(batchGidInput, () => {
+  batchAddReport.value = null
+})
+
+function closeBatchAddModal(clearResult = false) {
+  if (knownFriendSettingsSaving.value)
+    return
+  showBatchAddGidModal.value = false
+  if (clearResult) {
+    batchGidInput.value = ''
+    batchAddReport.value = null
+  }
+}
+
+function openBatchAddModal() {
+  batchAddReport.value = null
+  showBatchAddGidModal.value = true
 }
 
 async function handleBatchAddKnownFriendGids() {
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId || knownFriendSettingsSaving.value)
     return
-  const gids = parseBatchGids(batchGidInput.value)
-  if (gids.length === 0) {
-    toast.error('请输入有效的 GID 列表')
+  const { valid, invalid } = parseBatchGids(batchGidInput.value)
+  if (valid.length === 0) {
+    toast.error('请输入有效的正整数 GID（仅支持数字，多个用逗号或空格分隔）')
     return
   }
-  const result = await friendStore.batchAddKnownFriendGids(currentAccountId.value, gids)
-  if (result.ok) {
+  const beforeSet = new Set(knownFriendGids.value.map(Number))
+  const result = await friendStore.batchAddKnownFriendGids(accountId, valid)
+  if (accountId !== currentAccountId.value)
+    return
+  if (!result.ok) {
+    batchAddReport.value = {
+      submitted: valid.length,
+      added: 0,
+      skipped: 0,
+      unsuccessful: valid.length,
+      invalid,
+      message: `提交失败：${valid.length} 个 GID 均未确认写入，请检查网络后重试`,
+    }
+    toast.error('批量添加 GID 失败，请稍后重试')
+    return
+  }
+
+  const skipped = valid.filter(gid => beforeSet.has(gid)).length
+  await refreshFriendsAfterKnownGidChange()
+  const afterSet = new Set(knownFriendGids.value.map(Number))
+  const failedGids = valid.filter(gid => !beforeSet.has(gid) && !afterSet.has(gid))
+  const added = Math.min(Number(result.addedCount) || 0, Math.max(0, valid.length - skipped))
+  const unsuccessful = Math.max(failedGids.length, valid.length - added - skipped, 0)
+  const invalidNote = invalid.length ? `，忽略无效 ${invalid.length} 个` : ''
+  const message = `提交 ${valid.length} 个，实际新增 ${added} 个（已存在跳过 ${skipped} 个，未成功 ${unsuccessful} 个）${invalidNote}`
+  batchAddReport.value = { submitted: valid.length, added, skipped, unsuccessful, invalid, message }
+
+  if (unsuccessful > 0) {
+    toast.warning(message)
+  }
+  else {
     batchGidInput.value = ''
+    batchAddReport.value = null
     showBatchAddGidModal.value = false
-    await refreshFriendsAfterKnownGidChange()
-    toast.success(`已批量添加 ${result.addedCount} 个 GID`)
+    toast.success(message)
   }
 }
 </script>
@@ -1003,10 +1268,10 @@ async function handleBatchAddKnownFriendGids() {
         <span class="inline-flex items-center gap-2">
           <span :class="tab.icon" />
           {{ tab.label }}
-          <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="text-xs text-danger">
+          <span v-if="tab.key === 'blacklist' && blacklistConfirmed && blacklist.length > 0" class="text-xs text-danger">
             {{ blacklist.length }}
           </span>
-          <span v-if="tab.key === 'steal-blacklist' && stealBlacklist.length > 0" class="text-xs text-warning">
+          <span v-if="tab.key === 'steal-blacklist' && stealBlacklistConfirmed && stealBlacklist.length > 0" class="text-xs text-warning">
             {{ stealBlacklist.length }}
           </span>
         </span>
@@ -1017,8 +1282,8 @@ async function handleBatchAddKnownFriendGids() {
       <span class="text-sm text-ink-3">
         <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}/{{ friends.length }} 名好友</template>
         <template v-else-if="activeTab === 'close-friend'">密友关系与互助记录</template>
-        <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
-        <template v-else-if="activeTab === 'steal-blacklist'">共 {{ stealBlacklist.length }} 人</template>
+        <template v-else-if="activeTab === 'blacklist'">{{ blacklistConfirmed ? `共 ${blacklist.length} 人` : '黑名单加载中…' }}</template>
+        <template v-else-if="activeTab === 'steal-blacklist'">{{ stealBlacklistConfirmed ? `共 ${stealBlacklist.length} 人` : '不偷名单加载中…' }}</template>
         <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
       </span>
       <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
@@ -1035,7 +1300,10 @@ async function handleBatchAddKnownFriendGids() {
           同步宠物
         </NButton>
         <NButton secondary :loading="petSyncStopping" :disabled="!currentAccountRunning || petSyncStopped" @click="stopPetSync">
-          {{ petSyncStopped ? '今日已停止自动同步' : '停止今日宠物同步' }}
+          {{ petSyncStopped ? '今日已停止自动同步' : '停止今日自动同步' }}
+        </NButton>
+        <NButton secondary title="前往概览页查看运行日志" @click="goToRunLogs">
+          查看日志
         </NButton>
         <BaseInput
           v-model="searchKeyword"
@@ -1072,6 +1340,11 @@ async function handleBatchAddKnownFriendGids() {
       </div>
 
       <div v-else-if="activeTab === 'friends'" class="friends-list space-y-3">
+        <div v-if="petSyncManualStarted" class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-info-border bg-info-soft px-3 py-2 text-xs text-ink-2">
+          <span>好友宠物已在后台完整同步中，自动化进度可在概览页「运行日志」查看；「停止今日自动同步」只停止自动任务，不影响本次手动同步。</span>
+          <NButton size="tiny" secondary @click="goToRunLogs">查看日志</NButton>
+        </div>
+
         <form v-if="currentAccountId && isQqAccount" class="mb-4 border farm-card border-warning-border rounded-2xl bg-surface1 p-4 shadow-2" @submit.prevent="handleSaveKnownFriendSettings">
           <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
             <div>
@@ -1099,7 +1372,7 @@ async function handleBatchAddKnownFriendGids() {
                 size="sm"
                 :loading="knownFriendSettingsLoading"
                 :disabled="knownFriendSettingsSaving"
-                @click="refreshKnownFriendSettings(currentAccountId)"
+                @click="handleRefreshKnownFriendSettings"
               >
                 刷新
               </BaseButton>
@@ -1115,7 +1388,8 @@ async function handleBatchAddKnownFriendGids() {
               <BaseButton
                 variant="secondary"
                 size="sm"
-                @click="showBatchAddGidModal = true"
+                :disabled="knownFriendSettingsSaving"
+                @click="openBatchAddModal"
               >
                 批量新增 GID
               </BaseButton>
@@ -1158,11 +1432,11 @@ async function handleBatchAddKnownFriendGids() {
             :gid="friend.gid"
             :avatar-url="getFriendAvatar(friend)"
             :expanded="expandedFriends.has(String(friend.gid))"
-            :dimmed="blacklistGidSet.has(Number(friend.gid))"
+            :dimmed="blacklistConfirmed && blacklistGidSet.has(Number(friend.gid))"
             :toggle-aria-label="`${friend.name}，点击查看土地`"
             @toggle="toggleFriend(friend.gid)"
           >
-            <template v-if="blacklistGidSet.has(Number(friend.gid))" #name-extra>
+            <template v-if="blacklistConfirmed && blacklistGidSet.has(Number(friend.gid))" #name-extra>
               <span class="f-tag f-tag--blocked">已屏蔽</span>
             </template>
 
@@ -1206,7 +1480,7 @@ async function handleBatchAddKnownFriendGids() {
                 </template>
                 捣乱
               </NButton>
-              <NDropdown trigger="click" placement="bottom-end" :options="friendMoreOptions(friend)" @select="(key: string) => handleFriendMore(key, friend)">
+              <NDropdown trigger="click" placement="bottom-end" :options="friendMoreOptions(friend)" @update:show="handleFriendMoreVisible" @select="(key: string) => handleFriendMore(key, friend)">
                 <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
                   <template #icon>
                     <span class="i-carbon-overflow-menu-horizontal" />
@@ -1290,12 +1564,15 @@ async function handleBatchAddKnownFriendGids() {
                         </button>
                       </div>
                       <div v-if="selectedInteractionItem" class="mt-2 text-xs text-warning">
-                        {{ selectedInteractionItem.description || '选择土地后按编号依次使用。' }}
+                        {{ selectedInteractionItem.description || (selectedInteractionItem.targetKind === 'farm' ? '作用于好友农场整体，无需选择地块' : '选择土地后按编号依次使用。') }}
                         <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="mt-1 text-danger font-medium">
                           其中 {{ selectedInteractionItem.saleConditionSatisfiedCount }} 个已满足游戏配置中的出售条件，可能已过活动或有效期，使用时可能失败。
                         </div>
-                        <div class="mt-1 text-ink-2">
-                          仅可选择生长期作物。
+                        <div v-if="selectedInteractionItem.targetKind === 'farm'" class="mt-1 text-ink-2">
+                          作用于好友农场整体，无需选择地块。
+                        </div>
+                        <div v-else class="mt-1 text-ink-2">
+                          仅可选择生长期作物（当前好友已选 {{ validSelectedInteractionIds(friend.gid).length }} 块有效地块）。
                         </div>
                       </div>
                     </div>
@@ -1303,11 +1580,11 @@ async function handleBatchAddKnownFriendGids() {
                       <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="!selectedInteractionItem || interactionUsePending" @click="selectAllInteractionLands(friend.gid)">
                         全选可用
                       </NButton>
-                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="selectedInteractionIds(friend.gid).length === 0 || interactionUsePending" @click="setSelectedInteractionIds(friend.gid, [])">
+                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" size="small" secondary :disabled="validSelectedInteractionIds(friend.gid).length === 0 || interactionUsePending" @click="setSelectedInteractionIds(friend.gid, [])">
                         清空
                       </NButton>
-                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || selectedInteractionIds(friend.gid).length === 0" @click="requestUseInteractionItem(friend)">
-                        按顺序使用 {{ selectedInteractionIds(friend.gid).length || '' }} 个
+                      <NButton v-if="selectedInteractionItem?.targetKind !== 'farm'" type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || validSelectedInteractionIds(friend.gid).length === 0" @click="requestUseInteractionItem(friend)">
+                        按顺序使用 {{ validSelectedInteractionIds(friend.gid).length || '' }} 个
                       </NButton>
                       <NButton v-else type="warning" size="small" :loading="interactionUsePending" :disabled="!selectedInteractionItem || selectedInteractionItem.count < 1" @click="requestUseFarmInteractionItem(friend)">
                         在此农场使用
@@ -1367,7 +1644,17 @@ async function handleBatchAddKnownFriendGids() {
           </p>
         </div>
 
-        <div v-if="blacklist.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
+        <div v-if="!blacklistConfirmed" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
+          <template v-if="blacklistLoading">
+            正在加载当前账号的黑名单…
+          </template>
+          <template v-else>
+            <p class="text-danger">{{ blacklistError || '当前账号黑名单尚未加载成功' }}</p>
+            <NButton size="small" secondary class="mt-3" @click="currentAccountId && friendStore.fetchBlacklist(currentAccountId)">重新加载黑名单</NButton>
+          </template>
+        </div>
+
+        <div v-else-if="blacklist.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
           <div class="i-carbon-user-x-ray mx-auto mb-3 text-4xl text-ink-3" />
           暂无黑名单好友
         </div>
@@ -1402,7 +1689,17 @@ async function handleBatchAddKnownFriendGids() {
           </p>
         </div>
 
-        <div v-if="stealBlacklist.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
+        <div v-if="!stealBlacklistConfirmed" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
+          <template v-if="stealBlacklistLoading">
+            正在加载当前账号的不偷名单…
+          </template>
+          <template v-else>
+            <p class="text-danger">{{ stealBlacklistError || '当前账号不偷名单尚未加载成功' }}</p>
+            <NButton size="small" secondary class="mt-3" @click="currentAccountId && friendStore.fetchStealBlacklist(currentAccountId)">重新加载名单</NButton>
+          </template>
+        </div>
+
+        <div v-else-if="stealBlacklist.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
           <div class="i-carbon-rule mx-auto mb-3 text-4xl text-ink-3" />
           暂无「不偷」的好友
         </div>
@@ -1521,29 +1818,62 @@ async function handleBatchAddKnownFriendGids() {
       @cancel="!confirmLoading && (showConfirm = false)"
     />
 
-    <NModal :show="showBatchAddGidModal" @update:show="showBatchAddGidModal = $event">
-      <NCard class="gid-entry-card" title="批量新增 GID" :bordered="false" closable @close="showBatchAddGidModal = false">
+    <NModal :show="showBatchAddGidModal" :mask-closable="!knownFriendSettingsSaving" :close-on-esc="!knownFriendSettingsSaving" @update:show="value => { if (!knownFriendSettingsSaving || value) closeBatchAddModal() }">
+      <NCard class="gid-entry-card" title="批量新增 GID" :bordered="false" :closable="!knownFriendSettingsSaving" @close="closeBatchAddModal()">
         <p class="mb-3 mt-0 text-sm text-ink-3">
-          支持一行一个或用逗号、空格分隔，提交时自动去重。
+          支持一行一个或用逗号、空格分隔，提交时自动去重；仅接受纯数字正整数 GID。
         </p>
         <BaseTextarea
           v-model="batchGidInput"
           :rows="8"
+          :disabled="knownFriendSettingsSaving"
           placeholder="每行一个 GID，或用逗号、空格分隔"
         />
+        <div v-if="batchGidInput.trim()" class="mt-3 rounded-lg bg-surface2 px-3 py-2 text-xs" :class="batchGidParsed.invalid.length ? 'text-warning' : 'text-ink-3'">
+          识别出有效 GID {{ batchGidParsed.valid.length }} 个，无效忽略 {{ batchGidParsed.invalid.length }} 个。
+          <span v-if="batchGidParsed.invalid.length" class="block mt-1 text-danger break-all">
+            无效项：{{ batchGidParsed.invalid.slice(0, 12).join('、') }}<template v-if="batchGidParsed.invalid.length > 12"> 等 {{ batchGidParsed.invalid.length }} 项</template>
+          </span>
+        </div>
+        <div
+          v-if="batchAddReport"
+          role="status"
+          class="mt-3 rounded-lg border px-3 py-2 text-xs"
+          :class="batchAddReport.unsuccessful > 0 ? 'border-danger-border bg-danger-soft text-danger' : 'border-success-border bg-success-soft text-success'"
+        >
+          <div class="font-semibold">{{ batchAddReport.message }}</div>
+          <div v-if="batchAddReport.unsuccessful > 0" class="mt-1">
+            存在未成功或未确认的 GID，输入内容已保留，可核对后重试；确认无误后点「完成」关闭。
+          </div>
+        </div>
         <template #footer>
           <div class="flex justify-end gap-2">
-            <BaseButton variant="secondary" @click="showBatchAddGidModal = false">
-              取消
-            </BaseButton>
-            <BaseButton
-              variant="primary"
-              :loading="knownFriendSettingsSaving"
-              :disabled="!batchGidInput.trim()"
-              @click="handleBatchAddKnownFriendGids"
-            >
-              确认添加
-            </BaseButton>
+            <template v-if="batchAddReport && batchAddReport.unsuccessful > 0">
+              <BaseButton variant="secondary" :disabled="knownFriendSettingsSaving" @click="closeBatchAddModal(true)">
+                完成
+              </BaseButton>
+              <BaseButton
+                variant="primary"
+                :loading="knownFriendSettingsSaving"
+                :disabled="batchGidParsed.valid.length === 0"
+                @click="handleBatchAddKnownFriendGids"
+              >
+                重试提交
+              </BaseButton>
+            </template>
+            <template v-else>
+              <BaseButton variant="secondary" :disabled="knownFriendSettingsSaving" @click="closeBatchAddModal()">
+                取消
+              </BaseButton>
+              <BaseButton
+                variant="primary"
+                :loading="knownFriendSettingsSaving"
+                :disabled="batchGidParsed.valid.length === 0 || knownFriendSettingsSaving"
+                @click="handleBatchAddKnownFriendGids"
+              >
+                确认添加
+              </BaseButton>
+            </template>
           </div>
         </template>
       </NCard>
@@ -1552,17 +1882,17 @@ async function handleBatchAddKnownFriendGids() {
     <NModal :show="showGidListModal" @update:show="showGidListModal = $event">
       <NCard class="gid-list-card" title="已导入的 GID" :bordered="false" closable @close="showGidListModal = false">
         <p class="mt-0 text-sm text-ink-3">
-          共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个。
+          共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个（统计不随搜索筛选变化）。
         </p>
-        <div class="mb-4 flex gap-2">
+        <div class="mb-4 flex flex-wrap gap-2">
           <BaseInput v-model="gidSearchKeyword" placeholder="搜索 GID..." clearable class="flex-1" />
           <BaseButton
             variant="danger"
             :loading="knownFriendSettingsSaving"
-            :disabled="!canRemoveUnsynced || unsyncedGidCount === 0"
+            :disabled="!canRemoveUnsynced || filteredUnsyncedGidCount === 0"
             @click="handleRemoveUnsyncedGids"
           >
-            删除未同步（{{ unsyncedGidCount }}）
+            删除当前筛选出的 {{ filteredUnsyncedGidCount }} 个未同步 GID
           </BaseButton>
         </div>
         <div class="gid-list-scroll dialog-scroll">

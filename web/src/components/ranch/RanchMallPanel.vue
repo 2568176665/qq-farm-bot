@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { RanchItem } from '@/stores/ranch'
-import { useStorage } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import { formatCount, formatRanchReward, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
@@ -17,17 +17,71 @@ import { useToastStore } from '@/stores/toast'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 
 const props = defineProps<{ tab: 'shop' | 'market' | 'cans' }>()
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { disabled, request } = useRanchActions()
 const toast = useToastStore()
+const route = useRoute()
 
-const shopId = ref(5)
-const canSlot = ref(6)
+function initialShopId(): number {
+  const value = Number(route.query.shopId)
+  if (props.tab === 'shop' && [5, 6].includes(value))
+    return value
+  return 5
+}
+function initialCanSlot(): number {
+  const value = Number(route.query.shopId)
+  if (props.tab === 'cans' && [6, 7].includes(value))
+    return value
+  return 6
+}
+const shopId = ref(initialShopId())
+const canSlot = ref(initialCanSlot())
 const shelf = ref<number | 'all'>('all')
-// 商城三个 tab 用不同 key 重建组件，开关状态需脱离组件实例持久化（切 tab / 刷新均保留）。
-const autoPlace = useStorage('ranch_auto_place', false)
-const { refresh } = useRanchLoader(props.tab === 'cans' ? 'mall' : props.tab, () => ({ shopId: props.tab === 'shop' ? shopId.value : props.tab === 'cans' ? canSlot.value : undefined }))
+watch(() => route.query.shopId, (raw) => {
+  const value = Number(raw)
+  if (props.tab === 'shop' && [5, 6].includes(value))
+    shopId.value = value
+  else if (props.tab === 'cans' && [6, 7].includes(value))
+    canSlot.value = value
+})
+
+// 「购买后自动放养」按账号隔离持久化：切 tab/刷新保留本账号偏好，切账号互不串号。
+function autoPlaceStorageKey(accountId: string) {
+  return `ranch_auto_place_${accountId}`
+}
+function readAutoPlace(accountId: string) {
+  if (!accountId)
+    return false
+  try {
+    const raw = localStorage.getItem(autoPlaceStorageKey(accountId))
+    return raw === '1' || raw === 'true'
+  }
+  catch {
+    return false
+  }
+}
+const autoPlace = ref(readAutoPlace(String(currentAccountId.value || '')))
+let syncingAutoPlace = false
+watch(autoPlace, (value) => {
+  const accountId = String(currentAccountId.value || '')
+  if (syncingAutoPlace || !accountId)
+    return
+  try {
+    localStorage.setItem(autoPlaceStorageKey(accountId), value ? '1' : '0')
+  }
+  catch {
+    // localStorage 不可写时仅在当前页面会话内生效
+  }
+}, { flush: 'sync' })
+watch(currentAccountId, (id) => {
+  syncingAutoPlace = true
+  autoPlace.value = readAutoPlace(String(id || ''))
+  syncingAutoPlace = false
+})
+
+const mallView = computed<'shop' | 'market' | 'mall'>(() => props.tab === 'cans' ? 'mall' : props.tab)
+const { refresh } = useRanchLoader(mallView.value, () => ({ shopId: props.tab === 'shop' ? shopId.value : props.tab === 'cans' ? canSlot.value : undefined }))
 
 const ACTION = { shop: 'buy', market: 'exchange', cans: 'buyMall' } as const
 const VERB = { shop: '购买', market: '兑换', cans: '购买' } as const
@@ -150,6 +204,32 @@ function input(good: RanchGood, count: number) {
   return { goodsId: good.id, count, shopId: shopId.value, slotType: canSlot.value, autoPlace: place }
 }
 
+function buyBlockReason(good: RanchGood): string {
+  if (!good.available || good.free)
+    return ''
+  if (balanceOf(good) == null)
+    return '余额未确认，请先刷新'
+  try {
+    const gap = BigInt(String(good.price.count)) - BigInt(String(balanceOf(good)))
+    if (gap > 0n)
+      return `余额不足（差 ${formatCount(gap.toString())}）`
+  }
+  catch {
+    // 忽略非法数字，由购买按钮点击时再提示
+  }
+  return ''
+}
+function discountEndText(good: RanchGood): string {
+  const raw = Number(good.discountEndTime) || 0
+  if (!raw || raw <= 0)
+    return ''
+  const ms = raw > 1e11 ? raw : raw * 1000
+  const date = new Date(ms)
+  if (Number.isNaN(date.getTime()))
+    return ''
+  return `折扣至 ${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
 function buy(good: RanchGood) {
   if (disabled.value || !good.available)
     return
@@ -187,13 +267,14 @@ function priceCaption(good: RanchGood | null) {
 
 <template>
   <div class="mall">
-    <RanchGate @retry="refresh">
+    <RanchGate :view="mallView" @retry="refresh">
       <CommerceShopBar
         :status="status.text"
         :status-tone="status.tone"
         status-icon="i-carbon-store"
         :currencies="currencies"
         :loading="loading"
+        :disabled="disabled || busy"
         refresh-label="刷新商品"
         @refresh="refresh"
       />
@@ -206,7 +287,7 @@ function priceCaption(good: RanchGood | null) {
             size="small"
             :type="segment === entry.key ? 'primary' : 'default'"
             :secondary="segment !== entry.key"
-            :disabled="disabled && segment !== entry.key"
+            :disabled="(disabled || busy) && segment !== entry.key"
             :aria-pressed="segment === entry.key"
             @click="selectSegment(entry.key)"
           >
@@ -252,19 +333,22 @@ function priceCaption(good: RanchGood | null) {
               <template v-else>
                 <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
                 <strong :title="good.price.name">{{ formatCount(good.price.count) }}</strong>
+                <span class="goods-price__currency">{{ good.price.name }}</span>
                 <del v-if="discountLabel(good) && good.originalPrice" class="goods-price__original">{{ formatCount(good.originalPrice.count) }}</del>
               </template>
-              <span v-if="discountLabel(good)" class="goods-price__tag">折扣中 · {{ discountLabel(good) }}</span>
+              <span v-if="discountLabel(good)" class="goods-price__tag">{{ discountEndText(good) ? `${discountLabel(good)}` : `折扣中 · ${discountLabel(good)}` }}</span>
+              <span v-if="discountEndText(good)" class="goods-price__end">{{ discountEndText(good) }}</span>
             </div>
             <NButton
               size="small"
-              :type="maxCount(good) > 0 ? 'primary' : 'default'"
+              :type="maxCount(good) > 0 && good.available ? 'primary' : 'default'"
               :secondary="!good.free"
-              :disabled="disabled || !good.available || maxCount(good) < 1"
+              :disabled="disabled || !good.available"
               @click="buy(good)"
             >
               {{ good.free ? '领取' : VERB[tab] }}
             </NButton>
+            <small v-if="buyBlockReason(good)" class="goods-card__buy-reason" role="status">{{ buyBlockReason(good) }}</small>
           </div>
         </article>
       </section>
@@ -487,6 +571,8 @@ function priceCaption(good: RanchGood | null) {
 
 .goods-price {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 4px;
   color: var(--ui-warning);
@@ -504,6 +590,26 @@ function priceCaption(good: RanchGood | null) {
 
 .goods-price__free {
   color: var(--ui-primary);
+}
+
+.goods-price__currency {
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.goods-price__end {
+  flex-basis: 100%;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.goods-card__buy-reason {
+  max-width: 140px;
+  color: var(--ui-danger, #d03050);
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: right;
 }
 
 /* 折扣原价划线：原价仍可读但弱化，折后价保持醒目。 */

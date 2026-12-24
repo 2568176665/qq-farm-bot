@@ -43,6 +43,10 @@ const busy = ref(false)
 const choice = ref(1)
 const group = ref(0)
 const logTab = ref(1)
+const pageError = ref('')
+const logError = ref('')
+const lastFailedAction = ref('')
+const retryLogTab = ref(1)
 const records = ref<Array<{ seq: string, kind: number, score: string, created_at: string, actor?: { name: string } }>>([])
 const now = ref(Date.now())
 const clock = window.setInterval(() => now.value = Date.now(), 60000)
@@ -121,32 +125,51 @@ function switchGroup() {
   choice.value = group.value * 3 + 1
 }
 function switchLogTab(tab: number) {
-  logTab.value = tab
-  void request('logs')
+  if (busy.value)
+    return
+  retryLogTab.value = tab
+  void request('logs', tab)
+}
+function retryPage() {
+  void request(lastFailedAction.value)
+}
+function retryLogs() {
+  void request('logs', retryLogTab.value)
 }
 function onLogsToggle(event: Event) {
-  if ((event.target as HTMLDetailsElement).open && !records.value.length && !busy.value)
+  if ((event.target as HTMLDetailsElement).open && !records.value.length && !busy.value) {
+    retryLogTab.value = logTab.value
     void request('logs')
+  }
 }
 
-async function request(action = '') {
+async function request(action = '', tabOverride?: number) {
   const accountId = String(currentAccountId.value || '')
   if (!accountId || busy.value)
     return
   const version = ++sequence
+  const requestedTab = tabOverride ?? logTab.value
   busy.value = true
+  if (action === 'logs') {
+    logError.value = ''
+    retryLogTab.value = requestedTab
+  }
+  else pageError.value = ''
   try {
     const url = `/api/activities/autumn/${props.kind}${action ? `/${action}` : ''}`
     const options = { headers: { 'x-account-id': accountId }, skipErrorToast: true } as any
-    const response = action ? await api.post(url, { chooseId: choice.value, tab: logTab.value }, options) : await api.get(url, options)
+    const response = action ? await api.post(url, { chooseId: choice.value, tab: requestedTab }, options) : await api.get(url, options)
     if (version !== sequence)
       return
     if (!response.data?.ok)
       throw new Error(response.data?.error || '活动请求失败')
     const data = response.data.data
     state.value = action ? data.activity : data
-    if (action === 'logs')
+    if (action === 'logs') {
+      // 成功后才替换 tab 与记录；失败保留旧记录与已展开日志上下文。
+      logTab.value = requestedTab
       records.value = data.result.logs || []
+    }
     if (action && action !== 'logs') {
       const rewards = (data.rewards || []).map((v: CommerceItemDto) => `${v.name} ×${v.count}`).join('、')
       const message = rewards || (data.result?.granted_score ? `获得 ${data.result.granted_score} 快乐值` : action === 'draw' ? '签文已揭晓，请领取好运奖励' : '操作已完成')
@@ -157,9 +180,14 @@ async function request(action = '') {
   }
   catch (cause: any) {
     if (version === sequence) {
-      toast.error(cause?.response?.data?.error || cause?.message || '加载失败，请刷新重试')
-      if (action)
-        state.value = null
+      const message = cause?.response?.data?.error || cause?.message || '加载失败，请刷新重试'
+      toast.error(message)
+      if (action === 'logs')
+        logError.value = message
+      else {
+        pageError.value = message
+        lastFailedAction.value = action
+      }
     }
   }
   finally {
@@ -174,6 +202,9 @@ watch([currentAccountId, () => props.kind], () => {
   state.value = null
   records.value = []
   logTab.value = 1
+  pageError.value = ''
+  logError.value = ''
+  lastFailedAction.value = ''
   choice.value = 1
   group.value = 0
   void request()
@@ -197,6 +228,12 @@ onUnmounted(() => {
       />
 
       <main class="autumn-scroll">
+        <div v-if="pageError && state" class="autumn-banner" role="alert">
+          <span>{{ lastFailedAction ? '操作失败' : '加载失败' }}：{{ pageError }}（当前显示的是上次数据）</span>
+          <button type="button" class="btn btn--ghost" :disabled="busy" @click="retryPage">
+            <span class="i-carbon-renew" />重试
+          </button>
+        </div>
         <div v-if="!currentAccountId" class="autumn-state">
           <span class="autumn-state__icon i-carbon-user-avatar" />
           <strong>请先选择账号</strong>
@@ -396,6 +433,12 @@ onUnmounted(() => {
                     领取我的
                   </button>
                 </div>
+                <div v-if="logError" class="autumn-banner autumn-banner--log" role="alert">
+                  <span>日志加载失败：{{ logError }}（已保留上次记录）</span>
+                  <button type="button" class="btn btn--ghost" :disabled="busy" @click="retryLogs">
+                    重试
+                  </button>
+                </div>
                 <ul v-if="records.length" class="records">
                   <li v-for="entry in records" :key="`${entry.seq}-${entry.kind}`">
                     <span>{{ recordLabel(entry) }}</span>
@@ -403,7 +446,7 @@ onUnmounted(() => {
                     <time>{{ formatRecordTime(entry.created_at) }}</time>
                   </li>
                 </ul>
-                <p v-else class="fold__empty">
+                <p v-else-if="!logError" class="fold__empty">
                   {{ busy ? '正在读取记录…' : '暂无记录' }}
                 </p>
               </div>
@@ -540,6 +583,28 @@ summary:focus-visible {
 .tag--on {
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+.autumn-banner {
+  width: min(980px, 100%);
+  box-sizing: border-box;
+  margin: 12px auto 0;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid rgba(184, 65, 46, 0.3);
+  border-radius: 12px;
+  color: var(--seal);
+  background: #fff4f1;
+  font-size: 13px;
+}
+.autumn-banner--log {
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 8px 10px;
 }
 
 /* 空状态 */

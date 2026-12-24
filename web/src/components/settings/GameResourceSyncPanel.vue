@@ -103,6 +103,11 @@ const pasteOpen = ref(false)
 const QQ_SETTINGS_DIR = '%APPDATA%\\QQEX\\miniapp\\temps\\miniapp_src'
 const QQ_SETTINGS_HINT = `${QQ_SETTINGS_DIR}\\1112386029_…\\src\\settings.*.json`
 
+const pollFailures = ref(0)
+const pollPaused = ref(false)
+const pollError = ref('')
+const MAX_POLL_FAILURES = 5
+
 let active = true
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 const numFormatter = new Intl.NumberFormat('zh-CN')
@@ -114,22 +119,69 @@ function clearPollTimer() {
   }
 }
 
-function schedulePollIfRunning() {
+function schedulePoll(delay = 1000) {
   clearPollTimer()
-  if (!active || status.value?.job?.status !== 'running')
+  if (!active || pollPaused.value || status.value?.job?.status !== 'running')
     return
-  pollTimer = setTimeout(async () => {
-    pollTimer = null
+  pollTimer = setTimeout(() => {
+    void runPollTick()
+  }, delay)
+}
+
+function schedulePollIfRunning() {
+  schedulePoll(1000)
+}
+
+async function runPollTick() {
+  pollTimer = null
+  if (!active || pollPaused.value || status.value?.job?.status !== 'running')
+    return
+  const prevId = status.value?.job?.id
+  try {
+    const ok = await loadStatus({ silent: true })
     if (!active)
       return
-    const prevId = status.value?.job?.id
-    await loadStatus({ silent: true })
-    const job = status.value?.job
-    if (job && job.id === prevId && job.status === 'succeeded')
-      toast.success('官方配置与图标同步完成并已热重载')
-    else if (job && job.id === prevId && job.status === 'failed')
-      toast.error(job.error || '官方资源同步失败')
-  }, 1000)
+    if (ok) {
+      pollFailures.value = 0
+      pollError.value = ''
+      const job = status.value?.job
+      if (job && job.id === prevId && job.status === 'succeeded')
+        toast.success('官方配置与图标同步完成并已热重载')
+      else if (job && job.id === prevId && job.status === 'failed')
+        toast.error(job.error || '官方资源同步失败')
+    }
+    else {
+      pollFailures.value += 1
+      if (pollFailures.value >= MAX_POLL_FAILURES) {
+        pollPaused.value = true
+        pollError.value = `进度刷新连续失败 ${pollFailures.value} 次，已暂停自动轮询`
+      }
+      else {
+        pollError.value = `进度刷新暂时失败（连续 ${pollFailures.value} 次），正在自动重试…`
+      }
+    }
+  }
+  finally {
+    // 无论本次成功或失败都排下一轮；连续失败超限或任务结束时 schedulePoll 内不再排期。
+    if (active && !pollPaused.value && status.value?.job?.status === 'running') {
+      const delay = pollFailures.value > 0 ? Math.min(5000, 1000 * (pollFailures.value + 1)) : 1000
+      schedulePoll(delay)
+    }
+  }
+}
+
+function resumePolling() {
+  pollPaused.value = false
+  pollFailures.value = 0
+  pollError.value = ''
+  schedulePoll(0)
+}
+
+async function refreshProgressNow() {
+  pollPaused.value = false
+  pollFailures.value = 0
+  pollError.value = ''
+  await loadStatus({ silent: false })
 }
 
 function syncDefaultSourceSelection(next: GameResourceSyncStatus) {
@@ -142,26 +194,35 @@ function syncDefaultSourceSelection(next: GameResourceSyncStatus) {
   }
 }
 
-async function loadStatus(options: { silent?: boolean } = {}) {
+async function loadStatus(options: { silent?: boolean } = {}): Promise<boolean> {
   if (!options.silent) {
     loading.value = true
     actionError.value = ''
+    pollPaused.value = false
+    pollFailures.value = 0
+    pollError.value = ''
   }
   try {
     const { data } = await api.get('/api/system/game-resources/status', { skipErrorToast: true, timeout: 15_000 } as any)
     if (data?.ok && data.data) {
       status.value = data.data
       syncDefaultSourceSelection(data.data)
-      schedulePollIfRunning()
+      return true
     }
+    if (!options.silent)
+      actionError.value = getApiErrorMessage(data, '获取资源同步状态失败')
+    return false
   }
   catch (e: any) {
     if (!options.silent)
       actionError.value = getApiErrorMessage(e, '获取资源同步状态失败')
+    return false
   }
   finally {
-    if (!options.silent)
+    if (!options.silent) {
       loading.value = false
+      schedulePollIfRunning()
+    }
   }
 }
 
@@ -191,6 +252,11 @@ async function handleScanLocalSources() {
   finally {
     scanning.value = false
   }
+}
+
+function openResetConfirm() {
+  actionError.value = ''
+  confirmResetOpen.value = true
 }
 
 function selectSourceMode(mode: 'qq' | 'wx' | 'settings') {
@@ -312,6 +378,9 @@ async function handleStartSync() {
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '启动官方资源同步失败'))
     status.value = data.data
+    pollPaused.value = false
+    pollFailures.value = 0
+    pollError.value = ''
     schedulePollIfRunning()
     toast.info('已启动官方资源同步任务')
   }
@@ -339,6 +408,7 @@ async function handleConfirmReset() {
   }
   catch (e: any) {
     actionError.value = getApiErrorMessage(e, '恢复内置资源失败')
+    toast.error(actionError.value)
   }
   finally {
     resetting.value = false
@@ -411,7 +481,22 @@ onBeforeUnmount(() => {
   <div v-if="loading && !status" class="py-6 text-center text-ink-3">
     <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
   </div>
-  <div v-else-if="status" class="sync-workspace">
+  <div
+    v-else-if="!status"
+    role="alert"
+    class="rounded-lg border border-line bg-[var(--ui-surface-soft)] px-4 py-6 text-center"
+  >
+    <p class="text-sm text-ink-2 font-medium">
+      资源同步状态加载失败
+    </p>
+    <p class="mt-1 text-xs text-danger">
+      {{ actionError || '获取资源同步状态失败，请检查网络后重试' }}
+    </p>
+    <BaseButton class="mt-3" variant="secondary" size="sm" :loading="loading" @click="loadStatus()">
+      重试加载
+    </BaseButton>
+  </div>
+  <div v-else class="sync-workspace">
     <!-- 当前生效的资源：首行是状态与来源，次行是数量与同步时间。 -->
     <div class="sync-current">
       <div class="sync-current__main">
@@ -451,7 +536,7 @@ onBeforeUnmount(() => {
           variant="secondary"
           size="sm"
           :disabled="isBusy || scanning"
-          @click="confirmResetOpen = true"
+          @click="openResetConfirm"
         >
           恢复内置
         </BaseButton>
@@ -609,7 +694,28 @@ onBeforeUnmount(() => {
       <pre v-if="status.job.recentLogs.length" class="sync-job__log">{{ status.job.recentLogs.slice(-6).join('\n') }}</pre>
     </div>
 
-    <div v-if="actionError" role="alert" class="text-xs text-danger">
+    <div
+      v-if="status.job?.status === 'running' && pollError"
+      role="status"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[var(--ui-warning-soft)] px-3 py-2 text-xs text-[var(--ui-warning)]"
+    >
+      <span>{{ pollError }}</span>
+      <div class="flex items-center gap-2">
+        <BaseButton
+          v-if="pollPaused"
+          variant="secondary"
+          size="sm"
+          @click="resumePolling"
+        >
+          恢复轮询
+        </BaseButton>
+        <BaseButton variant="secondary" size="sm" :loading="loading" @click="refreshProgressNow">
+          立即刷新
+        </BaseButton>
+      </div>
+    </div>
+
+    <div v-if="actionError && !confirmResetOpen" role="alert" class="text-xs text-danger">
       {{ actionError }}
     </div>
 
@@ -621,8 +727,12 @@ onBeforeUnmount(() => {
       confirm-text="恢复内置"
       message="将删除运行目录中同步的官方配置与图标覆盖层，并立即热重载恢复为版本内置资源，不影响 Git 仓库与账号数据。"
       @confirm="handleConfirmReset"
-      @cancel="confirmResetOpen = false"
-    />
+      @cancel="!resetting && (confirmResetOpen = false, actionError = '')"
+    >
+      <p v-if="actionError" role="alert" class="mt-3 text-xs text-danger">
+        {{ actionError }}
+      </p>
+    </ConfirmModal>
   </div>
 </template>
 

@@ -144,13 +144,16 @@ export const useFarmStore = defineStore('farm', () => {
     lands.value = applyLandOverlay(mergeLandUpdateList(lands.value, updatedLands))
   }
 
-  async function fetchLands(accountId: string) {
+  async function fetchLands(accountId: string, options: { background?: boolean } = {}) {
     if (!accountId)
       return false
+    const background = options?.background === true
     const sequence = ++landRequestSequence
-    loading.value = true
-    loaded.value = false
-    error.value = ''
+    if (!background) {
+      loading.value = true
+      loaded.value = false
+      error.value = ''
+    }
     try {
       const { data } = await api.get('/api/lands', {
         headers: { 'x-account-id': accountId },
@@ -163,25 +166,33 @@ export const useFarmStore = defineStore('farm', () => {
         summary.value = data.data.summary || {}
         socialEvents.value = Array.isArray(data.data.socialEvents) ? data.data.socialEvents : []
         career.value = data.data.career || null
+        if (!background)
+          error.value = ''
         return true
       }
-      career.value = null
-      socialEvents.value = []
-      error.value = getApiErrorMessage(data, '无法读取土地数据')
+      // 后台刷新失败保留已有土地视图与勾选，避免批量进度条被整屏错误态挤掉。
+      if (!background || !lands.value.length) {
+        career.value = null
+        socialEvents.value = []
+        error.value = getApiErrorMessage(data, '无法读取土地数据')
+      }
       return false
     }
     catch (cause: any) {
       if (sequence !== landRequestSequence)
         return false
-      career.value = null
-      socialEvents.value = []
-      error.value = getApiErrorMessage(cause, '无法读取土地数据，请稍后重试')
+      if (!background || !lands.value.length) {
+        career.value = null
+        socialEvents.value = []
+        error.value = getApiErrorMessage(cause, '无法读取土地数据，请稍后重试')
+      }
       return false
     }
     finally {
       if (sequence === landRequestSequence) {
         loaded.value = true
-        loading.value = false
+        if (!background)
+          loading.value = false
       }
     }
   }
@@ -459,17 +470,41 @@ export const useFarmStore = defineStore('farm', () => {
     }
   }
 
+  /**
+   * 手动农场操作。批量解锁/升级可能逐块延时超过 10 秒，因此给 3 分钟超时并关闭拦截器统一弹窗，
+   * 由调用方（一键操作确认弹窗、逐块务农循环、单块解锁/升级详情）统一展示中文错误，避免假失败与重复弹窗。
+   */
   async function operate(accountId: string, opType: string, landId: number | null = null) {
     if (!accountId)
       return false
-    const res = await api.post('/api/farm/operate', { opType, landId }, {
-      headers: { 'x-account-id': accountId },
-    })
+    let res: any
+    try {
+      res = await api.post('/api/farm/operate', { opType, landId }, {
+        headers: { 'x-account-id': accountId },
+        timeout: 180000,
+        skipErrorToast: true,
+      } as any)
+    }
+    catch (cause: any) {
+      const error = new Error(getApiErrorMessage(cause, '农场操作失败')) as Error & { cause?: unknown, code?: string, isTimeout?: boolean }
+      error.cause = cause
+      if (cause?.code)
+        error.code = String(cause.code)
+      if (cause?.code === 'ECONNABORTED' || cause?.code === 'ETIMEDOUT' || /timeout of \d+\s*ms exceeded/i.test(String(cause?.message || '')))
+        error.isTimeout = true
+      throw error
+    }
     if (!res.data?.ok) {
       throw new Error(getApiErrorMessage(res.data, '农场操作失败'))
     }
     landOverlay = null
-    await fetchLands(accountId)
+    // 操作已在服务端成功，刷新列表失败不能把成功谎报成失败；后台刷新不触发整屏 loading，保留批量进度条与勾选。
+    try {
+      await fetchLands(accountId, { background: true })
+    }
+    catch {
+      // fetchLands 内部已记录 error 状态
+    }
     const result = res.data?.data || { hadWork: false, actions: [] }
     if (result && typeof result.message === 'string')
       result.message = normalizeApiErrorMessage(result.message)

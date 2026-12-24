@@ -13,6 +13,10 @@ const props = defineProps<{
   selfName?: string
   /** 已领取的信件记录（服务端领完即删，本地留档） */
   letterLog?: TravelLetterLogDto[]
+  /** 购买食物失败原因（父级透传，弹窗内联展示） */
+  buyError?: string
+  /** 购买食物回调：await 购买与快照刷新都成功才 resolve(true) */
+  onBuyFood?: (input: { goodsId: string, count: number }) => Promise<boolean>
   /** main = 出行准备；coop = 拆出来的同游页（结构共用，样式不必复制） */
   section?: 'main' | 'coop'
 }>()
@@ -25,6 +29,8 @@ const emit = defineEmits<{
   'claim-letter': []
   /** 归家后「游历结算 → 领取」（TravelService.ClaimSettle） */
   'claim-settle': []
+  /** 倒计时跨零或请求父级刷新最新快照 */
+  'refresh': []
   /** 行囊食物库存为 0 时，点卡片打开购买弹层，确认后带 goods_id + 份数购买 */
   'buy-food': [{ goodsId: string, count: number }]
   'invite': [uid: string]
@@ -52,6 +58,8 @@ timer = setInterval(() => {
 onUnmounted(() => {
   if (timer)
     clearInterval(timer)
+  if (returnRetryTimer)
+    clearTimeout(returnRetryTimer)
 })
 
 const foods = computed<TravelFoodDto[]>(() => props.activity?.foods ?? [])
@@ -153,6 +161,8 @@ const heroTitle = computed(() => {
 })
 /** 顶部副标题：旅行给归家倒计时，休息给恢复倒计时，和游戏内状态一一对应 */
 const heroSubtitle = computed(() => {
+  if (running.value && (remaining.value <= 0 || syncingReturn.value))
+    return '即将归家，正在同步状态…'
   if (running.value)
     return `还需 ${durationText(remaining.value)} 归来，归家后带回明信片`
   if (settlePending.value)
@@ -176,20 +186,16 @@ watch(() => props.activity, (value) => {
   if (!value) {
     return
   }
-  if (!foodId.value || !foodUsable(value.foods.find(food => food.id === foodId.value))) {
-    foodId.value = value.foods.find(food => food.owned > 0 && food.unlocked)?.id
-      || value.foods.find(food => food.owned > 0)?.id
-      || ''
+  // 只在尚未选择食物时首次预选可用食物；已选食物一旦缺货/不可用则保留选择并明确提示，绝不偷偷换掉。
+  if (!foodId.value) {
+    foodId.value = value.foods.find(food => foodUsable(food))?.id || ''
   }
   if (!toyTouched && (!toyId.value || !(Number(value.toys.find(toy => toy.id === toyId.value)?.count ?? 0) > 0))) {
     toyId.value = value.toys.find(toy => Number(toy.count) > 0)?.id || ''
   }
-  if (!dogId.value || dogBlocked(value.dogs.find(dog => dog.id === dogId.value)).value) {
-    // 休息倒计时未走完的也不预选：服务端会拒绝让休息中的狗出发
-    dogId.value = value.dogs.find(dog => dog.unlocked && !dog.busy && !dog.guarding
-      && !isResting(dog))?.id
-      || value.trip.dogId
-      || ''
+  // 只在尚未选择狗且存在可出游（未被休息/守护/旅行阻挡）的狗时预选；已选狗受阻时保留并红字提示。
+  if (!dogId.value) {
+    dogId.value = value.dogs.find(dog => !dogBlocked(dog).value)?.id || ''
   }
 }, { immediate: true })
 
@@ -312,6 +318,25 @@ const expPercent = computed(() => {
 })
 
 const selectedFood = computed<TravelFoodDto | null>(() => foods.value.find(food => food.id === foodId.value) || null)
+const selectedDog = computed<TravelDogDto | null>(() => dogs.value.find(dog => dog.id === dogId.value) || null)
+const selectedDogBlock = computed(() => dogBlocked(selectedDog.value))
+const foodUsableNow = computed(() => foodUsable(selectedFood.value))
+const foodWarning = computed(() => {
+  if (!foodId.value || foodUsableNow.value)
+    return ''
+  return `你选择的【${selectedFood.value?.name || '已选食物'}】库存不足，请重新选择或购买`
+})
+const placeBlockReason = computed(() => {
+  if (foodWarning.value)
+    return foodWarning.value
+  if (!foodId.value || !foodUsableNow.value)
+    return '请选择库存充足的食物'
+  if (!selectedDog.value)
+    return '请选择一只可出游的宠物犬'
+  if (selectedDogBlock.value.value)
+    return `${selectedDog.value.name}当前${selectedDogBlock.value.reason}，暂不能出游`
+  return ''
+})
 const selectedToy = computed(() => toys.value.find(toy => toy.id === toyId.value) || null)
 /** 服务端 place_max 是单次可投入上限，同时不能超过库存。 */
 const maxPortion = computed(() => {
@@ -353,21 +378,54 @@ const buyBalance = computed(() => {
 })
 const buyEnough = computed(() => buyBalance.value >= buyTotal.value)
 
+const buying = ref(false)
+const buyLocalError = ref('')
+const buyErrorMessage = computed(() => buyLocalError.value || props.buyError || '')
+const buyPending = computed(() => buying.value || !!props.pending?.buyFood)
+
 function openBuy(food: TravelFoodDto) {
   if (!canBuyFood(food))
     return
   buyTargetId.value = food.id
   buyCount.value = 1
+  buyLocalError.value = ''
 }
 function closeBuy() {
-  buyTargetId.value = ''
-}
-function confirmBuy() {
-  const target = buyFoodTarget.value
-  if (!target || !canBuyFood(target) || props.pending?.buyFood)
+  if (buying.value)
     return
-  emit('buy-food', { goodsId: String(target.shop?.goodsId), count: buyCount.value })
-  closeBuy()
+  buyTargetId.value = ''
+  buyLocalError.value = ''
+}
+async function confirmBuy() {
+  const target = buyFoodTarget.value
+  if (!target || !canBuyFood(target) || buyPending.value)
+    return
+  buyLocalError.value = ''
+  buying.value = true
+  try {
+    const payload = { goodsId: String(target.shop?.goodsId), count: buyCount.value }
+    let ok = false
+    if (props.onBuyFood)
+      ok = await props.onBuyFood(payload)
+    else {
+      emit('buy-food', payload)
+      return
+    }
+    if (ok) {
+      buyTargetId.value = ''
+      buyCount.value = 1
+      buyLocalError.value = ''
+    }
+    else if (!props.buyError) {
+      buyLocalError.value = '购买未完成，请检查余额或稍后重试'
+    }
+  }
+  catch (err) {
+    buyLocalError.value = (err as Error)?.message || '购买失败，请稍后重试'
+  }
+  finally {
+    buying.value = false
+  }
 }
 
 /** 1 万 / 20 这种标价：大数按中文习惯压缩，弹层里仍显示精确总价。 */
@@ -378,9 +436,9 @@ function priceText(value: number): string {
   return n.toLocaleString('zh-CN')
 }
 
-/** 点卡片只做选中；购买走卡片上独立的「购买」按钮。 */
+/** 点卡片只做选中；购买走卡片上独立的「购买」按钮。未解锁不可选，已解锁但缺货可选中后引导购买。 */
 function selectFood(food: TravelFoodDto) {
-  if (!foodUsable(food))
+  if (!food.unlocked)
     return
   if (foodId.value !== food.id)
     foodCount.value = 1
@@ -410,7 +468,7 @@ function rarityColor(food: TravelFoodDto) {
 /** 后端给的是服务端时间算出的剩余秒数，这里用本地时钟往前推。 */
 const baseRemaining = ref(0)
 const baseAt = ref(0)
-watch(() => trip.value?.endTime, () => {
+watch(() => [trip.value?.endTime, trip.value?.remainingSec], () => {
   baseRemaining.value = trip.value?.remainingSec ?? 0
   baseAt.value = Date.now()
 }, { immediate: true })
@@ -427,6 +485,60 @@ const progress = computed(() => {
     return 0
   return Math.min(100, Math.max(0, ((minutes * 60 - remaining.value) / (minutes * 60)) * 100))
 })
+/**
+ * 倒计时跨零自动同步：原本旅行中且 remaining 从 >0 变为 <=0 时通知父级拉取最新快照。
+ * 若服务端因时钟偏差仍报 busy，6 秒后再重试一次，最多 3 次，绝不无限轮询。
+ */
+const syncingReturn = ref(false)
+let returnAttempts = 0
+let returnRetryTimer: ReturnType<typeof setTimeout> | null = null
+const MAX_RETURN_ATTEMPTS = 3
+
+function clearReturnRetry() {
+  if (returnRetryTimer) {
+    clearTimeout(returnRetryTimer)
+    returnRetryTimer = null
+  }
+}
+
+function triggerReturnRefresh() {
+  if (!running.value || remaining.value > 0)
+    return
+  if (returnAttempts >= MAX_RETURN_ATTEMPTS) {
+    syncingReturn.value = false
+    return
+  }
+  returnAttempts += 1
+  syncingReturn.value = true
+  emit('refresh')
+  clearReturnRetry()
+  returnRetryTimer = setTimeout(() => {
+    returnRetryTimer = null
+    if (running.value && remaining.value <= 0)
+      triggerReturnRefresh()
+    else
+      syncingReturn.value = false
+  }, 6000)
+}
+
+watch(remaining, (next, prev) => {
+  if (next > 0) {
+    returnAttempts = 0
+    syncingReturn.value = false
+    clearReturnRetry()
+    return
+  }
+  if (prev > 0 && next <= 0)
+    triggerReturnRefresh()
+})
+watch(running, (isRunning) => {
+  if (!isRunning) {
+    syncingReturn.value = false
+    returnAttempts = 0
+    clearReturnRetry()
+  }
+})
+
 function countClock(total: number) {
   const sec = Math.max(0, Math.floor(total))
   const hours = Math.floor(sec / 3600)
@@ -525,6 +637,19 @@ function markAvatarFailed(uid: string) {
   failedAvatars.value = new Set(failedAvatars.value).add(uid)
 }
 
+/** 收到的邀请是否已过期：对方行程已结束，或已超过结伴邀请窗口（默认出发后 60 分钟）。 */
+function receivedExpired(row: TravelInviteDto): boolean {
+  const nowSec = props.activity?.serverTime
+    ? (props.activity?.serverTime ?? 0) + tickSinceLoad.value
+    : Math.floor(nowTick.value / 1000)
+  if (row.endTime > 0 && nowSec >= row.endTime)
+    return true
+  const windowSec = Number(props.activity?.invites?.inviteWindowSec) || 3600
+  if (row.invitedAt > 0 && nowSec >= row.invitedAt + windowSec)
+    return true
+  return false
+}
+
 function inviteBlocked(): boolean {
   return !!busy.value.invite || alreadyCompanion.value || !inviteOpen.value
 }
@@ -551,7 +676,7 @@ function placePayload() {
 
 function submitPlace() {
   // 玩具是可选行囊位：没库存时允许不带玩具出发（与自动化的选法一致）
-  if (!foodId.value || !dogId.value || running.value || settlePending.value)
+  if (!foodUsableNow.value || !selectedDog.value || selectedDogBlock.value.value || running.value || settlePending.value)
     return
   // 守护与旅行只对**同一只狗**互斥（抓包「看护和收回.har」：另一只狗在旅行时
   // 仍可对空闲狗 DeployDog）。所以只有选中的正好是看家那只时才需要先收回；
@@ -566,6 +691,8 @@ function submitPlace() {
 
 function confirmRecall() {
   recallAsk.value = false
+  if (!foodUsableNow.value || !selectedDog.value || selectedDogBlock.value.value)
+    return
   emit('recall-place', placePayload())
 }
 
@@ -613,7 +740,10 @@ function submitInvite() {
         >
           {{ busy.claimSettle ? '领取中…' : '领取游历结算' }}
         </button>
-        <span v-else-if="heroClock" class="hero__clock">{{ heroClock }}</span>
+        <div v-else-if="heroClock" class="hero__timer">
+          <span class="hero__clock">{{ heroClock }}</span>
+          <small v-if="running && remaining <= 0" class="hero__syncing">即将归家，正在同步状态…</small>
+        </div>
         <button v-else type="button" class="hero__ghost" :disabled="busy.initial" @click="emit('initial')">
           {{ busy.initial ? '领取中…' : '领初始道具' }}
         </button>
@@ -935,25 +1065,30 @@ function submitInvite() {
       </div>
       </div>
 
-      <div class="picker__foot">
-        <div class="picker__summary">
-          <template v-if="selectedFood && selectedDogName !== '—'">
-            <em class="picker__chip">{{ selectedFood.name }} ×{{ foodCount }}</em>
-            <em v-if="selectedToy" class="picker__chip">{{ selectedToy.name }}</em>
-            <em v-else class="picker__chip picker__chip--muted">不带玩具</em>
-            <em class="picker__chip">{{ selectedDogName }}</em>
-            <em class="picker__chip picker__chip--time">{{ durationText(totalMinutes * 60) }}</em>
-          </template>
-          <span v-else class="picker__summary-empty">选好食物和狗狗就能出发</span>
+      <div class="picker__foot-wrap">
+        <p v-if="placeBlockReason && !running && !settlePending" class="picker__error" role="alert">
+          {{ placeBlockReason }}
+        </p>
+        <div class="picker__foot">
+          <div class="picker__summary">
+            <template v-if="selectedFood && selectedDog">
+              <em class="picker__chip">{{ selectedFood.name }} ×{{ foodCount }}</em>
+              <em v-if="selectedToy" class="picker__chip">{{ selectedToy.name }}</em>
+              <em v-else class="picker__chip picker__chip--muted">不带玩具</em>
+              <em class="picker__chip">{{ selectedDog.name }}</em>
+              <em class="picker__chip picker__chip--time">{{ durationText(totalMinutes * 60) }}</em>
+            </template>
+            <span v-else class="picker__summary-empty">选好食物和狗狗就能出发</span>
+          </div>
+          <button
+            type="button"
+            class="picker__go"
+            :disabled="running || settlePending || busy.place || !selectedDog || selectedDogBlock.value || !foodUsableNow"
+            @click="submitPlace"
+          >
+            {{ running ? `${runningDogName}旅途中，等待归家` : settlePending ? '先领取游历结算' : busy.place ? '出发中…' : '出发旅行' }}
+          </button>
         </div>
-        <button
-          type="button"
-          class="picker__go"
-          :disabled="running || settlePending || busy.place || !foodId || !dogId"
-          @click="submitPlace"
-        >
-          {{ running ? `${runningDogName}旅途中，等待归家` : settlePending ? '先领取游历结算' : busy.place ? '出发中…' : '出发旅行' }}
-        </button>
       </div>
     </section>
 
@@ -992,19 +1127,36 @@ function submitInvite() {
                 </small>
               </div>
               <div class="person__actions">
-                <button
-                  type="button"
-                  class="mini mini--primary"
-                  :disabled="busy.accept || running"
-                  @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) }); emit('accept', String(row.uid))"
-                >
-                  {{ running ? '行程中' : '去准备' }}
-                </button>
+                <template v-if="receivedExpired(row)">
+                  <span class="person__state person__state--expired">邀请已过期</span>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="mini mini--primary"
+                    :disabled="busy.accept || running || !inviteOpen"
+                    :title="!inviteOpen ? '结伴出发须在邀请窗口内（对方出发后 60 分钟内）' : '调用接口接受该好友的同游邀请'"
+                    @click="emit('accept', String(row.uid))"
+                  >
+                    {{ busy.accept ? '处理中…' : '接受邀请' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="mini"
+                    title="只把该好友填入出发准备，不会调用接受邀请接口"
+                    @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) })"
+                  >
+                    去准备
+                  </button>
+                </template>
               </div>
             </li>
           </ul>
           <p v-else class="empty-line">
             还没有收到同游邀请
+          </p>
+          <p class="coop__rule">
+            结伴出发须在邀请窗口内：「接受邀请」会提交接受请求；「去准备」仅跳转出发准备并预选伙伴，不会自动接受。
           </p>
         </div>
 
@@ -1139,7 +1291,7 @@ function submitInvite() {
     <Teleport to="body">
       <div v-if="buyFoodTarget" class="ask" @click.self="closeBuy">
         <div class="buy" role="dialog" aria-modal="true" aria-label="购买行囊食物">
-          <button type="button" class="buy__close" aria-label="关闭" @click="closeBuy">×</button>
+          <button type="button" class="buy__close" aria-label="关闭" :disabled="buyPending" @click="closeBuy">×</button>
           <h3 class="buy__title">购买</h3>
           <div class="buy__item">
             <span class="buy__art">
@@ -1177,13 +1329,16 @@ function submitInvite() {
             当前余额 {{ buyBalance.toLocaleString('zh-CN') }} {{ buyCurrency }}
             <template v-if="!buyEnough"> · 还差 {{ (buyTotal - buyBalance).toLocaleString('zh-CN') }}</template>
           </p>
+          <p v-if="buyErrorMessage" class="buy__error" role="alert">
+            {{ buyErrorMessage }}
+          </p>
           <button
             type="button"
             class="buy__ok"
-            :disabled="!buyEnough || busy.buyFood"
+            :disabled="!buyEnough || buyPending"
             @click="confirmBuy"
           >
-            {{ busy.buyFood ? '购买中…' : (!buyEnough ? `${buyCurrency}不足` : '购买并放入') }}
+            {{ buyPending ? '购买中…' : (!buyEnough ? `${buyCurrency}不足` : '购买并放入') }}
           </button>
         </div>
       </div>
@@ -3143,6 +3298,47 @@ function submitInvite() {
   color: var(--ui-subtle);
   background: var(--ui-surface-soft);
   cursor: not-allowed;
+}
+.buy__error {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 40%, var(--ui-border));
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 8%, transparent);
+}
+.picker__foot-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.picker__error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ui-danger);
+}
+.hero__timer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.hero__syncing {
+  font-size: 11.5px;
+  color: var(--ui-primary);
+}
+.person__state--expired {
+  color: var(--ui-danger);
+}
+.coop__rule {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ui-muted);
 }
 @media (prefers-reduced-motion: reduce) {
   .ask__foot button,

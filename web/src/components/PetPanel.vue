@@ -10,6 +10,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import RarityStars from '@/components/commerce/RarityStars.vue'
 import ShopBuyDialog, { type BuyDialogItem } from '@/components/commerce/ShopBuyDialog.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
@@ -41,11 +42,15 @@ const {
   giftError,
   error,
 } = storeToRefs(petStore)
-const { petShop, purchasingGoodsId, error: commerceStoreError } = storeToRefs(commerceStore)
+const { petShop, purchasingGoodsId, error: commerceStoreError, actionError: commerceActionError } = storeToRefs(commerceStore)
 
 const useCounts = reactive<Record<number, number>>({})
 const tokenRef = useStorage('admin_token', '')
 const showProtectLogs = ref(false)
+const usingFoodId = ref<string | number | null>(null)
+const refreshError = ref('')
+const activateTarget = ref<PetInfo | null>(null)
+const activateError = ref('')
 
 const isConnected = computed(() => !!status.value?.connection?.connected)
 const maxDuration = computed(() => Number(snapshot.value?.maxProtectDuration || 30 * 86400))
@@ -182,7 +187,7 @@ async function confirmBuy(count: number) {
     await Promise.all([refreshPetInfo(), commerceStore.fetchPetShop(id)])
   }
   else {
-    toastStore.error(commerceStoreError.value || '购买失败')
+    toastStore.error(commerceActionError.value || commerceStoreError.value || '购买失败')
   }
 }
 
@@ -200,7 +205,7 @@ function selectedCount(food: DogFoodInfo) {
 }
 
 function canUseFood(food: DogFoodInfo) {
-  return !!currentAccountId.value && !!activeDog.value && food.count > 0 && maxUsableCount(food) > 0 && !usingFood.value
+  return !!currentAccountId.value && !!activeDog.value && food.count > 0 && maxUsableCount(food) > 0 && !usingFood.value && usingFoodId.value === null
 }
 
 function feedTitle(food: DogFoodInfo) {
@@ -247,11 +252,8 @@ async function handlePetOperation(pet: PetInfo) {
   if (operatingDogId.value || isPetLocked(pet))
     return
   if (!pet.owned) {
-    const activated = await petStore.activateDog(currentAccountId.value, pet.id)
-    if (activated)
-      toastStore.success(`已激活 ${pet.name}`)
-    else
-      toastStore.error(error.value || '激活宠物失败')
+    activateError.value = ''
+    activateTarget.value = pet
     return
   }
   const result = pet.active
@@ -280,8 +282,53 @@ async function loadPetInfo() {
 
 async function refreshPetInfo() {
   const id = String(currentAccountId.value || '')
-  if (id)
-    await petStore.fetchPetInfo(id)
+  if (!id)
+    return
+  refreshError.value = ''
+  try {
+    const ok = await petStore.fetchPetInfo(id)
+    if (!ok && String(currentAccountId.value || '') === id)
+      refreshError.value = error.value || '请求未完成，请稍后重试'
+  }
+  catch (cause) {
+    if (String(currentAccountId.value || '') === id)
+      refreshError.value = cause instanceof Error ? cause.message : '网络错误，请稍后重试'
+  }
+}
+
+function closeActivateConfirm() {
+  if (operatingDogId.value)
+    return
+  activateTarget.value = null
+  activateError.value = ''
+}
+
+async function confirmActivate() {
+  const pet = activateTarget.value
+  const id = String(currentAccountId.value || '')
+  if (!pet || !id || operatingDogId.value)
+    return
+  activateError.value = ''
+  try {
+    const activated = await petStore.activateDog(id, pet.id)
+    if (activated) {
+      toastStore.success(`已激活 ${pet.name}`)
+      if (activateTarget.value === pet) {
+        activateTarget.value = null
+        activateError.value = ''
+      }
+    }
+    else {
+      const message = error.value || '激活宠物失败'
+      activateError.value = message
+      toastStore.error(message)
+    }
+  }
+  catch (cause) {
+    const message = cause instanceof Error ? cause.message : '激活宠物失败'
+    activateError.value = message
+    toastStore.error(message)
+  }
 }
 
 async function handleClaimGifts() {
@@ -303,17 +350,24 @@ async function handleClaimGifts() {
 }
 
 async function handleUseFood(food: DogFoodInfo) {
-  if (!canUseFood(food))
+  if (!canUseFood(food) || usingFoodId.value !== null)
     return
-  const count = selectedCount(food)
-  const result = await petStore.useDogFood(currentAccountId.value, food.id, count)
-  if (result) {
-    toastStore.success(`已从狗盆喂食 ${food.name} x${count}`)
-    if (isConnected.value)
-      await bagStore.fetchBag(currentAccountId.value)
+  usingFoodId.value = food.id
+  try {
+    const count = selectedCount(food)
+    const result = await petStore.useDogFood(currentAccountId.value, food.id, count)
+    if (result) {
+      toastStore.success(`已从狗盆喂食 ${food.name} x${count}`)
+      if (isConnected.value)
+        await bagStore.fetchBag(currentAccountId.value)
+    }
+    else {
+      toastStore.error(error.value || '使用狗粮失败')
+    }
   }
-  else {
-    toastStore.error(error.value || '使用狗粮失败')
+  finally {
+    if (usingFoodId.value === food.id)
+      usingFoodId.value = null
   }
 }
 
@@ -334,6 +388,10 @@ function setUseCount(food: DogFoodInfo, value: number | null) {
 onMounted(loadPetInfo)
 watch(currentAccountId, () => {
   showProtectLogs.value = false
+  usingFoodId.value = null
+  refreshError.value = ''
+  activateTarget.value = null
+  activateError.value = ''
   petStore.clear()
   void loadPetInfo()
 })
@@ -366,7 +424,7 @@ watch(currentAccountId, () => {
       </NButton>
     </div>
 
-    <EmptyState v-if="loading || statusLoading" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
+    <EmptyState v-if="(loading || statusLoading) && !snapshot" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
     <EmptyState v-else-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-carbon-dog-walker" />
     <EmptyState v-else-if="!isConnected" title="账号未运行" description="请先启动账号；启动后会读取宠物信息" icon="i-carbon-connection-signal-off" />
     <EmptyState v-else-if="error && !snapshot" title="获取宠物数据失败" :description="error" icon="i-carbon-warning-alt">
@@ -376,6 +434,18 @@ watch(currentAccountId, () => {
     </EmptyState>
 
     <template v-else-if="snapshot">
+      <div v-if="refreshError" class="pet-refresh-banner" role="alert">
+        <span class="pet-refresh-banner__icon i-carbon-warning-alt" aria-hidden="true" />
+        <p>
+          <strong>宠物数据刷新失败，当前展示的是上次数据</strong>
+          <small>{{ refreshError }}</small>
+        </p>
+        <div class="flex items-center gap-2">
+          <NButton size="small" secondary :loading="loading" @click="refreshPetInfo">重试</NButton>
+          <NButton size="small" quaternary aria-label="关闭刷新失败提示" @click="refreshError = ''">关闭</NButton>
+        </div>
+      </div>
+
       <!-- 看家状态：谁在看家 + 狗粮与喂食 -->
       <section class="pet-home" :class="{ 'is-idle': !activeDog }" aria-label="看家状态">
         <template v-if="activeDog">
@@ -425,13 +495,14 @@ watch(currentAccountId, () => {
                 <div class="pet-food__copy">
                   <strong>{{ food.name }}</strong>
                   <span>每份 +{{ formatFoodDuration(food.duration) }} · 库存 {{ food.count }}</span>
+                  <small v-if="!canUseFood(food) && activeDog" class="pet-food__hint">{{ feedTitle(food) }}</small>
                 </div>
                 <NInputNumber
                   :value="selectedCount(food)" :min="1" :max="Math.max(1, maxUsableCount(food))" size="small"
                   :disabled="!canUseFood(food)" class="pet-food__count" :aria-label="`${food.name}喂食份数`"
                   @update:value="value => setUseCount(food, value)"
                 />
-                <NButton size="small" type="primary" :loading="usingFood" :disabled="!canUseFood(food)" :title="feedTitle(food)" @click="handleUseFood(food)">
+                <NButton size="small" type="primary" :loading="usingFoodId === food.id" :disabled="!canUseFood(food)" :title="feedTitle(food)" @click="handleUseFood(food)">
                   喂食
                 </NButton>
               </li>
@@ -528,15 +599,18 @@ watch(currentAccountId, () => {
               <!-- 其他情况保留原获得条件描述 -->
               <p v-else class="pet-obtain-desc">{{ pet.obtainCondition || '—' }}</p>
             </div>
-            <NButton
-              class="pet-row__action" size="small"
-              :type="dogActionType(pet)"
-              secondary
-              :loading="operatingDogId === pet.id" :disabled="(!pet.owned && !pet.activatable) || !!operatingDogId"
-              :title="operationTitle(pet)" @click="handlePetOperation(pet)"
-            >
-              {{ dogActionLabel(pet) }}
-            </NButton>
+            <div class="pet-row__action-cell">
+              <NButton
+                class="pet-row__action" size="small"
+                :type="dogActionType(pet)"
+                secondary
+                :loading="operatingDogId === pet.id" :disabled="(!pet.owned && !pet.activatable) || !!operatingDogId"
+                :title="operationTitle(pet)" @click="handlePetOperation(pet)"
+              >
+                {{ dogActionLabel(pet) }}
+              </NButton>
+              <small v-if="!pet.owned && pet.activatable" class="pet-row__action-hint">消耗背包 1 张宠物卡激活</small>
+            </div>
           </li>
         </ul>
       </section>
@@ -568,6 +642,20 @@ watch(currentAccountId, () => {
     </NModal>
 
     <ShopBuyDialog v-model:show="buyShow" :item="buyItem" :pending="!!purchasingGoodsId" @confirm="confirmBuy" />
+
+    <ConfirmModal
+      :show="!!activateTarget"
+      title="确认激活宠物"
+      :message="activateTarget ? `将消耗背包中的 1 张【${activateTarget.name}】宠物卡来激活该宠物，是否继续？` : ''"
+      :loading="operatingDogId !== 0"
+      :confirm-text="activateError ? '重试激活' : '确认激活'"
+      @confirm="confirmActivate"
+      @cancel="closeActivateConfirm"
+    >
+      <p v-if="activateError" class="pet-activate-error" role="alert">
+        {{ activateError }}
+      </p>
+    </ConfirmModal>
   </div>
 </template>
 
@@ -692,6 +780,49 @@ p {
   line-height: 18px;
   font-variant-numeric: tabular-nums;
   vertical-align: 1px;
+}
+
+.pet-refresh-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 40%, var(--ui-border));
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-warning-soft);
+}
+
+.pet-refresh-banner__icon {
+  flex: none;
+  color: var(--ui-warning);
+  font-size: 18px;
+}
+
+.pet-refresh-banner p {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.pet-refresh-banner strong {
+  font-size: 13px;
+  font-weight: var(--fw-650);
+}
+
+.pet-refresh-banner small {
+  color: var(--ui-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.pet-activate-error {
+  margin-top: 12px;
+  color: var(--ui-danger);
+  font-size: 13px;
 }
 
 /* —— 看家状态卡 —— */
@@ -1221,9 +1352,28 @@ p {
   opacity: 0.75;
 }
 
+.pet-row__action-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  grid-area: action;
+}
+
 .pet-row__action {
   min-width: 72px;
-  grid-area: action;
+}
+
+.pet-row__action-hint {
+  color: var(--ui-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.pet-food__hint {
+  color: var(--ui-subtle);
+  font-size: 11px;
 }
 
 .pet-row.is-locked .pet-row__name strong,

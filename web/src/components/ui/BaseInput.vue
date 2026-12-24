@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { NInput } from 'naive-ui/es/input'
 import { NInputNumber } from 'naive-ui/es/input-number'
-import { computed, useAttrs } from 'vue'
+import { computed, useAttrs, useId } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 
-defineProps<{
+const props = defineProps<{
+  id?: string
   type?: string
   placeholder?: string
   label?: string
@@ -21,7 +22,20 @@ const emit = defineEmits<{
 }>()
 
 const attrs = useAttrs()
+const uid = useId()
 const model = defineModel<string | number>()
+const inputId = computed(() => props.id || (typeof attrs.id === 'string' ? attrs.id : '') || uid)
+
+// id 必须落在内部原生 input 上；若只透传给 NInput/NInputNumber，会落到外层 div。
+const forwardedAttrs = computed(() => {
+  const { id: _id, inputProps: _inputProps, 'input-props': _kebabInputProps, ...rest } = attrs
+  return rest
+})
+const nativeInputProps = computed(() => ({
+  ...(attrs.inputProps && typeof attrs.inputProps === 'object' ? attrs.inputProps as Record<string, unknown> : {}),
+  ...(attrs['input-props'] && typeof attrs['input-props'] === 'object' ? attrs['input-props'] as Record<string, unknown> : {}),
+  id: inputId.value,
+}))
 
 const textValue = computed({
   get: () => model.value === undefined || model.value === null ? '' : String(model.value),
@@ -45,14 +59,15 @@ const numberValue = computed<number | null>({
 
 <template>
   <div class="base-field">
-    <label v-if="label" class="base-field__label" :for="String(attrs.id || '')">
+    <label v-if="label" class="base-field__label" :for="inputId">
       {{ label }}
     </label>
     <NInputNumber
       v-if="type === 'number'"
       v-model:value="numberValue"
-      v-bind="attrs"
+      v-bind="forwardedAttrs"
       class="w-full"
+      :input-props="nativeInputProps"
       :placeholder="placeholder"
       :disabled="disabled"
       :clearable="clearable"
@@ -64,7 +79,8 @@ const numberValue = computed<number | null>({
     <NInput
       v-else
       v-model:value="textValue"
-      v-bind="attrs"
+      v-bind="forwardedAttrs"
+      :input-props="nativeInputProps"
       :type="type === 'password' ? 'password' : 'text'"
       :placeholder="placeholder"
       :disabled="disabled"

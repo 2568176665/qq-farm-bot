@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import { formatCount, formatDuration, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
@@ -26,7 +27,7 @@ const RANK: Record<Exclude<Category, 'all'>, number> = { product: 0, coop: 1, sh
 /** 设施类型：窝 6、棚 7，放养时只列出适用的设施。 */
 const PEN_TYPE: Record<string, number> = { 窝: 6, 棚: 7 }
 
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { refresh } = useRanchLoader('bag')
 const { disabled, request } = useRanchActions()
@@ -109,7 +110,13 @@ const activeMax = computed(() => {
   const pen = pens.value.find(f => f.id === destination.value)
   return pen ? Math.max(1, Math.min(owned, pen.ranch.capacity - pen.ranch.count)) : owned
 })
-const penOptions = computed(() => pens.value.filter(f => !activeItem.value?.husbandryType || Number(f.moduleType) === PEN_TYPE[activeItem.value.husbandryType]).map(f => ({
+const matchingPens = computed(() => pens.value.filter(f => !activeItem.value?.husbandryType || Number(f.moduleType) === PEN_TYPE[activeItem.value.husbandryType]))
+const fullPenHint = computed(() => {
+  const count = matchingPens.value.reduce((sum, f) => sum + (Number(f.ranch.count) || 0), 0)
+  const capacity = matchingPens.value.reduce((sum, f) => sum + (Number(f.ranch.capacity) || 0), 0)
+  return `窝和棚已住满（${count}/${capacity}），收获产物不会腾出位置：请先「放生」部分动物，或升级窝棚扩大容量。`
+})
+const penOptions = computed(() => matchingPens.value.map(f => ({
   label: `${f.name}（${f.ranch.count} / ${f.ranch.capacity}）`,
   value: f.id,
   disabled: f.ranch.count >= f.ranch.capacity,
@@ -153,7 +160,7 @@ watch(currentAccountId, () => {
       </h2>
       <div class="flex items-center gap-2">
         <span v-if="items.length" class="text-sm text-ink-3">共 {{ items.length }} 种物品</span>
-        <NButton circle quaternary size="small" title="刷新背包" aria-label="刷新背包" :loading="loading" @click="refresh">
+        <NButton circle quaternary size="small" title="刷新背包" aria-label="刷新背包" :loading="loading" :disabled="busy" @click="refresh">
           <template #icon>
             <span class="i-carbon-renew" />
           </template>
@@ -161,7 +168,7 @@ watch(currentAccountId, () => {
       </div>
     </div>
 
-    <RanchGate @retry="refresh">
+    <RanchGate view="bag" @retry="refresh">
       <EmptyState v-if="!items.length" title="牧场背包是空的" description="在牧场商店购买幼崽或罐头后会出现在这里" icon="i-carbon-box" />
 
       <div v-else class="personal-panel__card bag-card farm-card rounded-2xl">
@@ -280,9 +287,12 @@ watch(currentAccountId, () => {
       @submit="submit"
     >
       <BaseSelect v-if="activeAction?.key === 'place'" v-model="destination" label="放养到" :options="penOptions" placeholder="选择窝或棚" />
-      <p v-if="activeAction?.key === 'place' && !penOptions.some(option => !option.disabled)" class="bag-hint">
-        {{ activeItem?.husbandryType || '窝和棚' }}已住满，先收获或升级设施。
-      </p>
+      <div v-if="activeAction?.key === 'place' && !penOptions.some(option => !option.disabled)" class="bag-hint">
+        <p>{{ fullPenHint }}</p>
+        <BaseButton variant="text" size="sm" to="/ranch/personal?tab=facilities">
+          前往设施<span class="i-carbon-chevron-right" aria-hidden="true" />
+        </BaseButton>
+      </div>
     </RanchAmountDialog>
   </div>
 </template>
@@ -491,9 +501,17 @@ watch(currentAccountId, () => {
 }
 
 .bag-hint {
-  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   color: var(--ui-warning);
   font-size: 12px;
+}
+
+.bag-hint p {
+  margin: 0;
+  line-height: 1.6;
 }
 
 @media (max-width: 520px) {

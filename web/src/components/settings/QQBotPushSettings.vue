@@ -8,6 +8,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import { getApiErrorMessage } from '@/api'
+import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getPlatformClass, getPlatformLabel, useAccountStore, type Account } from '@/stores/account'
 import {
   QQ_BOT_EVENT_OPTIONS,
@@ -22,12 +23,24 @@ const store = useQqBotPushStore()
 const accountStore = useAccountStore()
 const toast = useToastStore()
 
-const local = ref<QqBotPushConfig>({ ...store.config, eventKeys: [...store.config.eventKeys] })
+function storeConfigSnapshot(): QqBotPushConfig {
+  return {
+    ...store.config,
+    eventKeys: [...store.config.eventKeys],
+    accountRoutes: JSON.parse(JSON.stringify(store.config.accountRoutes || {})),
+  }
+}
+
+const local = ref<QqBotPushConfig>(storeConfigSnapshot())
+const baseline = ref<QqBotPushConfig>(storeConfigSnapshot())
 const saving = ref(false)
 const testing = ref(false)
 const capturing = ref(false)
-const dirty = ref(false)   // 用户正在编辑，避免轮询 fetch 覆盖本地输入
-let syncing = false        // 同步标志，避免同步动作触发 dirty
+const dirtyFields = ref<Set<keyof QqBotPushConfig>>(new Set())
+const isDirty = computed(() => dirtyFields.value.size > 0)
+const restoredDraft = ref(false)
+const testConfirmOpen = ref(false)
+let skipNextLocalWatch = false // 程序内同步 local 后跳过一次持久化 watch，避免启动恢复前覆盖/清掉已存草稿
 // 删除接收用户确认
 const showDeleteConfirm = ref(false)
 const userToDelete = ref<string>('')
@@ -35,9 +48,107 @@ const deletingUser = ref(false)
 // 账号头像加载失败记录
 const accountAvatarErrors = ref<Set<string>>(new Set())
 
+function fieldEqual(a: any, b: any): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+}
+
+function recomputeDirty(persist = true) {
+  const nextDirty = new Set<keyof QqBotPushConfig>()
+  for (const key of Object.keys(local.value) as Array<keyof QqBotPushConfig>) {
+    if (!fieldEqual(local.value[key], baseline.value[key]))
+      nextDirty.add(key)
+  }
+  dirtyFields.value = nextDirty
+  if (persist)
+    persistDraft()
+}
+
+function draftStorageKey(accountId?: string | null): string {
+  return `qqbot-push-draft:${accountId || accountStore.currentAccountId || 'default'}`
+}
+
+function readStoredDraft(accountId?: string | null): Partial<QqBotPushConfig> | null {
+  try {
+    const raw = sessionStorage.getItem(draftStorageKey(accountId))
+    if (!raw)
+      return null
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && parsed.config && typeof parsed.config === 'object'
+      ? parsed.config
+      : null
+  }
+  catch {
+    return null
+  }
+}
+
+function clearStoredDraft(accountId?: string | null) {
+  try {
+    sessionStorage.removeItem(draftStorageKey(accountId))
+  }
+  catch { /* sessionStorage 不可用时忽略 */ }
+}
+
+function persistDraft() {
+  try {
+    if (isDirty.value) {
+      sessionStorage.setItem(draftStorageKey(), JSON.stringify({ savedAt: Date.now(), config: local.value }))
+    }
+    else {
+      clearStoredDraft()
+    }
+  }
+  catch { /* 存储满或隐私模式下忽略 */ }
+}
+
+function restoreDraftFromStorage(accountId?: string | null): boolean {
+  const saved = readStoredDraft(accountId)
+  if (!saved)
+    return false
+  const next: QqBotPushConfig = {
+    ...storeConfigSnapshot(),
+    ...saved,
+    eventKeys: Array.isArray(saved.eventKeys) ? [...saved.eventKeys] : [...store.config.eventKeys],
+  }
+  const edited = new Set<keyof QqBotPushConfig>()
+  for (const key of Object.keys(next) as Array<keyof QqBotPushConfig>) {
+    if (!fieldEqual(next[key], store.config[key]))
+      edited.add(key)
+  }
+  if (!edited.size) {
+    clearStoredDraft()
+    return false
+  }
+  baseline.value = storeConfigSnapshot()
+  skipNextLocalWatch = true
+  local.value = next
+  recomputeDirty(false)
+  restoredDraft.value = true
+  return true
+}
+
+function discardRestoredDraft() {
+  clearStoredDraft()
+  restoredDraft.value = false
+  dirtyFields.value = new Set()
+  syncLocalFromStore()
+}
+
 function syncLocalFromStore() {
-  syncing = true
-  local.value = { ...store.config, eventKeys: [...store.config.eventKeys] }
+  // 只同步非 dirty 字段，本地未保存的编辑不被抓包回调/选人/删除/轮询覆盖；
+  // 非 dirty 字段的基线同步推进到服务端值，dirty 字段基线保持用户编辑前的值以便撤销比对。
+  const nextBase = storeConfigSnapshot()
+  const merged: QqBotPushConfig = { ...nextBase, eventKeys: [...nextBase.eventKeys], accountRoutes: { ...nextBase.accountRoutes } }
+  for (const key of dirtyFields.value) {
+    if (Object.prototype.hasOwnProperty.call(local.value, key)) {
+      merged[key] = JSON.parse(JSON.stringify(local.value[key])) as never
+      nextBase[key] = JSON.parse(JSON.stringify(baseline.value[key])) as never
+    }
+  }
+  baseline.value = nextBase
+  skipNextLocalWatch = true
+  local.value = merged
+  recomputeDirty(false)
   // 保持当前选中用户；若尚未选中或已失效，默认选中默认接收用户
   const currentUsers: string[] = (store.status.users || []).map((u: any) => u.openid)
   if (!selectedUserOpenid.value || (currentUsers.length && !currentUsers.includes(selectedUserOpenid.value))) {
@@ -45,9 +156,9 @@ function syncLocalFromStore() {
       ? local.value.openid
       : (currentUsers[0] || '')
   }
-  dirty.value = false
-  Promise.resolve().then(() => { syncing = false })
 }
+
+useUnsavedEditGuard(isDirty, { guardRoute: true, guardReload: true })
 
 const statusText = computed(() => {
   const s = store.status
@@ -163,10 +274,15 @@ const mediaMap = computed<Record<string, string>>(() => {
 
 async function openDetails(kind: 'sent' | 'queued' | 'media') {
   detailKind.value = kind
-  detailsLoading.value = true
   detailDate.value = ''
   detailAccount.value = ''
   detailRecipient.value = ''
+  await refreshDetails()
+}
+
+async function refreshDetails() {
+  if (detailsLoading.value) return
+  detailsLoading.value = true
   try {
     details.value = await store.fetchDetails()
   } finally {
@@ -190,29 +306,58 @@ onMounted(async () => {
   // 必须等 fetch 完成后再用 store.config 初始化 local，
   // 否则会用默认空值覆盖后端已保存的 AppSecret/openid。
   await Promise.all([store.fetch().catch(() => {}), accountStore.fetchAccounts().catch(() => {})])
+  const restored = restoreDraftFromStorage()
   syncLocalFromStore()
+  if (restored)
+    toast.info('已恢复上次未保存的 QQ 推送草稿')
   store.startPolling()
 })
 
-// 轮询/捕获/切换用户后，若用户没在编辑则同步最新配置到表单
+// 轮询/捕获/切换用户后只同步非 dirty 字段，保留用户正在编辑的草稿
 watch(() => store.config, () => {
-  if (!dirty.value) syncLocalFromStore()
+  syncLocalFromStore()
 }, { deep: true })
 
-// 用户一改动表单就置 dirty，避免后台轮询覆盖未保存的输入
-watch(local, () => { if (!syncing) dirty.value = true }, { deep: true })
+// 用户一改动表单就相对基线重算 dirty 字段（深 watch 的 new/old 引用相同，不能与旧对象比），并持久化防切页签丢稿
+watch(local, () => {
+  if (skipNextLocalWatch) {
+    skipNextLocalWatch = false
+    return
+  }
+  recomputeDirty(true)
+}, { deep: true })
+
+watch(() => accountStore.currentAccountId, (newId, oldId) => {
+  if (!newId || newId === oldId) return
+  // 旧账号草稿已由 local watcher 持久化；切账号时恢复新账号对应草稿或回到服务端配置。
+  const restored = restoreDraftFromStorage(newId)
+  if (!restored) {
+    restoredDraft.value = false
+    dirtyFields.value = new Set()
+    baseline.value = storeConfigSnapshot()
+  }
+  syncLocalFromStore()
+})
 
 onUnmounted(() => {
   store.stopPolling()
+  persistDraft()
+  stopCaptureTimers()
 })
 
-async function handleSave() {
+async function handleSave(): Promise<boolean> {
+  if (saving.value) return false
   saving.value = true
   try {
-    const res = await store.save(local.value) as any
+    const res = await store.save({ ...local.value, accountRoutes: { ...(local.value.accountRoutes || {}) } }) as any
     if (res?.ok) {
-      dirty.value = false
+      clearStoredDraft()
+      restoredDraft.value = false
+      dirtyFields.value = new Set()
+      baseline.value = storeConfigSnapshot()
+      syncLocalFromStore()
       toast.success('QQ 机器人推送设置已保存')
+      return true
     }
     else toast.error(getApiErrorMessage(res, '保存失败'))
   }
@@ -222,9 +367,12 @@ async function handleSave() {
   finally {
     saving.value = false
   }
+  return false
 }
 
-async function handleTest() {
+// 后端 /api/settings/qq-bot-push/test 只调用 svc.testSend()，读取服务端已保存配置，不接受草稿参数。
+async function runTest() {
+  if (testing.value) return
   testing.value = true
   try {
     const res = await store.testSend() as any
@@ -239,14 +387,117 @@ async function handleTest() {
   }
 }
 
+async function handleTest() {
+  if (testing.value || saving.value) return
+  if (isDirty.value) {
+    testConfirmOpen.value = true
+    return
+  }
+  await runTest()
+}
+
+async function testSavedOnly() {
+  testConfirmOpen.value = false
+  await runTest()
+}
+
+async function saveThenTest() {
+  if (saving.value || testing.value) return
+  const ok = await handleSave()
+  if (ok) {
+    testConfirmOpen.value = false
+    await runTest()
+  }
+}
+
+// ---- 抓包持续监听（服务端 startCapture 仅确保网关连接，捕获结果体现在 status.users 的 lastSeenAt 更新） ----
+const CAPTURE_TIMEOUT_SEC = 120
+const captureListening = ref(false)
+const captureElapsedSec = ref(0)
+const captureStartedAt = ref(0)
+let captureClockTimer: ReturnType<typeof setInterval> | null = null
+let capturePollTimer: ReturnType<typeof setTimeout> | null = null
+let captureBaselineLastSeen = new Map<string, number>()
+let captureKnownOpenids = new Set<string>()
+let captureHadUsersAtStart = false
+
+const gatewayCaptureStatusText = computed(() => {
+  if (store.status.connected) return '网关已连接，等待 QQ 给机器人发消息'
+  if (store.status.connecting) return '正在连接网关，请稍候…'
+  return '网关尚未连接，正在尝试建立连接…'
+})
+
+function stopCaptureTimers() {
+  if (captureClockTimer) { clearInterval(captureClockTimer); captureClockTimer = null }
+  if (capturePollTimer) { clearTimeout(capturePollTimer); capturePollTimer = null }
+}
+
+function finishCapture() {
+  stopCaptureTimers()
+  captureListening.value = false
+}
+
+function cancelCapture() {
+  if (!captureListening.value) return
+  finishCapture()
+  toast.info('已取消监听')
+}
+
+function checkCaptureFound() {
+  const found = (store.status.users || []).find((u: any) => {
+    if (!captureKnownOpenids.has(u.openid)) return true
+    const before = captureBaselineLastSeen.get(u.openid) || 0
+    return Number(u.lastSeenAt || 0) > before
+  }) as any
+  if (!found) return false
+  finishCapture()
+  selectedUserOpenid.value = found.openid
+  // 尚未绑定 openid 时顺手填入草稿（需点保存生效），已有默认 openid 时不覆盖用户配置。
+  if (!local.value.openid && !dirtyFields.value.has('openid'))
+    local.value.openid = found.openid
+  toast.success(captureHadUsersAtStart
+    ? `已捕获到 QQ 消息（${found.nickname || found.openid.slice(0, 8)}），用户列表已更新`
+    : `已捕获接收用户${found.nickname ? `「${found.nickname}」` : ''}，请确认后保存设置`)
+  return true
+}
+
+async function pollCaptureOnce() {
+  if (!captureListening.value) return
+  try {
+    await store.fetch()
+  }
+  catch { /* 单次轮询失败继续下一次，直到超时或取消 */ }
+  if (!captureListening.value) return
+  if (checkCaptureFound()) return
+  if (captureElapsedSec.value >= CAPTURE_TIMEOUT_SEC) {
+    finishCapture()
+    toast.warning(`已等待 ${CAPTURE_TIMEOUT_SEC} 秒仍未收到新 QQ 消息，已结束监听，可重新点击捕获`)
+    return
+  }
+  capturePollTimer = setTimeout(() => { void pollCaptureOnce() }, 2000)
+}
+
 async function handleCapture() {
+  if (capturing.value || captureListening.value) return
   capturing.value = true
   try {
+    captureBaselineLastSeen = new Map((store.status.users || []).map((u: any) => [u.openid, Number(u.lastSeenAt || 0)]))
+    captureKnownOpenids = new Set((store.status.users || []).map((u: any) => u.openid))
+    captureHadUsersAtStart = (store.status.users || []).length > 0
     const res = await store.capture() as any
-    if (res?.ok) toast.success('已开始监听，请用 QQ 给机器人发一条消息')
+    if (res?.ok) {
+      captureStartedAt.value = Date.now()
+      captureElapsedSec.value = 0
+      captureListening.value = true
+      stopCaptureTimers()
+      captureClockTimer = setInterval(() => {
+        if (captureListening.value)
+          captureElapsedSec.value = Math.floor((Date.now() - captureStartedAt.value) / 1000)
+      }, 1000)
+      capturePollTimer = setTimeout(() => { void pollCaptureOnce() }, 1200)
+      toast.success('已开始持续监听，请用 QQ 给机器人发一条消息')
+    }
     else toast.error(getApiErrorMessage(res, '启动捕获失败'))
-    await store.fetch()
-    syncLocalFromStore()
   }
   catch (error) {
     toast.error(getApiErrorMessage(error, '启动捕获失败'))
@@ -261,8 +512,9 @@ async function handleSelectUser(openid: string) {
     const res = await store.selectUser(openid) as any
     if (res?.ok) {
       await store.fetch()
+      // 合并同步非 dirty 字段，保留本地其它未保存修改
       syncLocalFromStore()
-      toast.success('已切换接收用户')
+      toast.success('已切换默认接收用户' + (dirtyFields.value.has('openid') ? '（本地 openid 草稿已保留）' : '，请点击保存同步到草稿'))
     }
     else toast.error(getApiErrorMessage(res, '切换用户失败'))
   }
@@ -300,6 +552,7 @@ async function confirmDeleteUser() {
       await store.fetch()
       // 若删除的是当前选中用户，先置空让 syncLocalFromStore 自动选一个新的
       if (selectedUserOpenid.value === userToDelete.value) selectedUserOpenid.value = ''
+      // 只同步非 dirty 字段，不覆盖本地未保存修改
       syncLocalFromStore()
       showDeleteConfirm.value = false
     }
@@ -335,12 +588,37 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
   if (!checked) list = list.filter(o => o !== openid)
   routes[accountId] = list
   local.value.accountRoutes = routes
-  dirty.value = true
 }
 </script>
 
 <template>
   <div class="space-y-3">
+    <div
+      v-if="restoredDraft"
+      role="status"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200"
+    >
+      <span>已恢复上次未保存草稿（按当前账号暂存在本浏览器会话中），保存后正式生效。</span>
+      <BaseButton variant="secondary" size="sm" @click="discardRestoredDraft">
+        放弃草稿
+      </BaseButton>
+    </div>
+
+    <div
+      v-if="captureListening"
+      role="status"
+      aria-live="polite"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs text-blue-800 dark:border-blue-800 dark:bg-blue-900/20 dark:text-blue-200"
+    >
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="font-semibold">正在监听扫码… 已等待 {{ captureElapsedSec }} 秒</span>
+        <span class="opacity-85">{{ gatewayCaptureStatusText }}</span>
+      </div>
+      <BaseButton variant="secondary" size="sm" @click="cancelCapture">
+        取消监听
+      </BaseButton>
+    </div>
+
     <div class="grid grid-cols-1 gap-3 xl:grid-cols-4">
       <section class="farm-card rounded-lg p-3 xl:col-span-3">
       <div class="mb-3 flex items-start gap-2.5">
@@ -379,8 +657,8 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
               variant="primary"
               size="sm"
               :loading="capturing"
-              :disabled="users.length > 0"
-              :title="users.length > 0 ? '已有接收用户，请在下方「接收用户」卡片中添加' : ''"
+              :disabled="users.length > 0 || captureListening"
+              :title="users.length > 0 ? '已有接收用户，请在下方「接收用户」卡片中添加' : (captureListening ? '正在监听中，请发送 QQ 消息或取消监听' : '')"
               @click="handleCapture"
             >
               从消息捕获
@@ -469,8 +747,8 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
             点选一个用户，在下方设置哪些农场账号推送给它
           </p>
         </div>
-        <BaseButton variant="primary" size="sm" :loading="capturing" @click="handleCapture">
-          捕获新用户
+        <BaseButton variant="primary" size="sm" :loading="capturing" :disabled="captureListening" @click="handleCapture">
+          {{ captureListening ? '监听中…' : '捕获新用户' }}
         </BaseButton>
       </div>
       <div v-if="users.length" class="flex flex-wrap gap-2">
@@ -622,13 +900,15 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
       </section>
     </div>
 
-    <div class="flex flex-wrap gap-2">
-      <BaseButton variant="secondary" size="sm" :loading="testing" :disabled="!local.enabled" @click="handleTest">
+    <div class="flex flex-wrap items-center gap-2">
+      <BaseButton variant="secondary" size="sm" :loading="testing" :disabled="!local.enabled || saving" @click="handleTest">
         测试通知
       </BaseButton>
-      <BaseButton variant="primary" size="sm" :loading="saving" @click="handleSave">
+      <BaseButton variant="primary" size="sm" :loading="saving" :disabled="testing" @click="handleSave">
         保存 QQ 机器人设置
       </BaseButton>
+      <span class="text-xs text-gray-400">测试基于已保存配置</span>
+      <span v-if="isDirty" class="text-xs text-amber-600 dark:text-amber-400">有未保存的修改</span>
     </div>
 
     <p class="text-xs leading-relaxed text-gray-400">
@@ -646,6 +926,34 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
       @cancel="!deletingUser && (showDeleteConfirm = false)"
       @confirm="confirmDeleteUser"
     />
+
+    <NModal :show="testConfirmOpen" :close-on-esc="!saving && !testing" :mask-closable="!saving && !testing" @update:show="v => { if (!v && !saving && !testing) testConfirmOpen = false }">
+      <NCard
+        class="w-[min(440px,calc(100vw-32px))]"
+        role="dialog"
+        aria-modal="true"
+        title="QQ 推送配置有未保存修改"
+        :bordered="false"
+        size="medium"
+      >
+        <p class="m-0 text-sm leading-relaxed">
+          测试的是服务端已保存的配置，当前未保存修改不会生效。你可以先保存再测试，或仅测试已保存的配置。
+        </p>
+        <template #footer>
+          <div class="flex flex-wrap justify-end gap-2">
+            <BaseButton variant="ghost" size="sm" :disabled="saving || testing" @click="testConfirmOpen = false">
+              取消
+            </BaseButton>
+            <BaseButton variant="secondary" size="sm" :loading="testing" :disabled="saving" @click="testSavedOnly">
+              仅测已保存配置
+            </BaseButton>
+            <BaseButton variant="primary" size="sm" :loading="saving" :disabled="testing" @click="saveThenTest">
+              先保存再测试
+            </BaseButton>
+          </div>
+        </template>
+      </NCard>
+    </NModal>
 
     <!-- 推送记录弹窗（复用土地详情的 NModal + NCard 样式） -->
     <NModal :show="detailKind === 'sent'" @update:show="!$event && (detailKind = '')">
@@ -672,9 +980,13 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
               <button v-if="detailDate" class="ml-1 rounded-full border border-red-300 px-2 py-1 text-[11px] text-red-500 transition-colors hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:hover:bg-red-900/20" :disabled="deletingDay" @click="deleteDayRecords">{{ deletingDay ? '删除中…' : '删除当天' }}</button>
             </div>
           </div>
-          <div v-if="detailsLoading" class="py-8 text-center text-xs text-gray-400">加载中…</div>
-          <div v-else-if="!filteredRecords.length" class="py-8 text-center text-xs text-gray-400">暂无推送记录</div>
-          <div v-else class="space-y-2">
+          <div v-if="store.detailsError" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
+            <span>推送记录加载失败：{{ store.detailsError }}<template v-if="filteredRecords.length">（当前显示上次结果）</template></span>
+            <BaseButton variant="secondary" size="sm" :loading="detailsLoading" @click="refreshDetails">重试</BaseButton>
+          </div>
+          <div v-if="detailsLoading" class="py-6 text-center text-xs text-gray-400">加载中…</div>
+          <div v-else-if="!filteredRecords.length && !store.detailsError" class="py-8 text-center text-xs text-gray-400">暂无推送记录</div>
+          <div v-if="!detailsLoading && filteredRecords.length" class="space-y-2">
             <div v-for="r in filteredRecords" :key="r.id">
               <div class="mb-1 flex items-center gap-2 text-[11px] text-gray-400">
                 <span>{{ new Date(r.time).toLocaleString('zh-CN', { hour12: false }) }}</span>
@@ -699,9 +1011,13 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
             <button class="detail-chip" :class="!detailAccount ? 'detail-chip-active' : ''" @click="detailAccount = ''">全部</button>
             <button v-for="a in Array.from(new Set(details.queue.map((q: any) => String(q.accountId))))" :key="a" class="detail-chip" :class="detailAccount === a ? 'detail-chip-active' : ''" @click="detailAccount = a">{{ accountLabel(a) }}</button>
           </div>
-          <div v-if="detailsLoading" class="py-8 text-center text-xs text-gray-400">加载中…</div>
-          <div v-else-if="!filteredQueue.length" class="py-8 text-center text-xs text-gray-400">队列为空</div>
-          <div v-else class="space-y-2">
+          <div v-if="store.detailsError" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
+            <span>待发送队列加载失败：{{ store.detailsError }}<template v-if="filteredQueue.length">（当前显示上次结果）</template></span>
+            <BaseButton variant="secondary" size="sm" :loading="detailsLoading" @click="refreshDetails">重试</BaseButton>
+          </div>
+          <div v-if="detailsLoading" class="py-6 text-center text-xs text-gray-400">加载中…</div>
+          <div v-else-if="!filteredQueue.length && !store.detailsError" class="py-8 text-center text-xs text-gray-400">队列为空</div>
+          <div v-if="!detailsLoading && filteredQueue.length" class="space-y-2">
             <div v-for="(q, i) in filteredQueue" :key="i" class="rounded-lg border border-gray-200 bg-gray-50 p-2 text-xs dark:border-gray-700 dark:bg-gray-800/60">
               <div class="mb-1 flex items-center gap-2 text-[11px] text-gray-400">
                 <span>{{ accountLabel(q.accountId) }}</span>
@@ -722,9 +1038,13 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
           <span class="font-display">图标素材库 <span class="text-sm opacity-50">共 {{ details.media.length }} 张（不区分账号）</span></span>
         </template>
         <div class="push-detail-scroll dialog-scroll">
-          <div v-if="detailsLoading" class="py-8 text-center text-xs text-gray-400">加载中…</div>
-          <div v-else-if="!details.media.length" class="py-8 text-center text-xs text-gray-400">暂无素材</div>
-          <div v-else class="grid grid-cols-5 gap-2 sm:grid-cols-6">
+          <div v-if="store.detailsError" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
+            <span>素材列表加载失败：{{ store.detailsError }}</span>
+            <BaseButton variant="secondary" size="sm" :loading="detailsLoading" @click="refreshDetails">重试</BaseButton>
+          </div>
+          <div v-if="detailsLoading" class="py-6 text-center text-xs text-gray-400">加载中…</div>
+          <div v-else-if="!details.media.length && !store.detailsError" class="py-8 text-center text-xs text-gray-400">暂无素材</div>
+          <div v-if="!detailsLoading && details.media.length" class="grid grid-cols-5 gap-2 sm:grid-cols-6">
             <div v-for="m in details.media" :key="m.key" class="flex flex-col items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1.5 dark:border-gray-700 dark:bg-gray-800/60" :title="m.name">
               <img v-if="m.localPath?.startsWith('/game-config/')" :src="m.localPath" :alt="m.name" class="h-8 w-8 object-contain" loading="lazy">
               <div v-else class="i-carbon-image h-8 w-8 text-gray-300" />

@@ -38,8 +38,14 @@ let claimRevision = 0
 const toast = useToastStore()
 const bulkDialogOpen = ref(false)
 const bulkPurchasing = ref(false)
+const bulkCancelRequested = ref(false)
+const purchaseProgress = ref({ done: 0, total: 0, currentName: '' })
 const bulkPlan = ref<ReturnType<typeof planMissingSeeds> | null>(null)
 const bulkResults = ref<{ name: string, reason: string }[] | null>(null)
+const bulkCancelledCount = ref(0)
+const claimRefreshError = ref('')
+const cropDetailOpen = ref(false)
+const cropDetailItem = ref<any>(null)
 const purchaseDialogOpen = ref(false)
 const selectedSeedItem = ref<any>(null)
 const purchaseCount = ref(1)
@@ -206,12 +212,31 @@ async function purchaseSeed() {
   }
 }
 
+const bulkTotalPrice = computed(() => (bulkPlan.value?.available || []).reduce((sum, item) => sum + (Number(item.shopSeed?.price) || 0), 0))
+const bulkPurchaseCount = computed(() => bulkPlan.value?.available?.length || 0)
+const bulkSuccessCount = computed(() => (bulkResults.value || []).filter(result => !result.reason).length)
+const bulkFailCount = computed(() => (bulkResults.value || []).filter(result => result.reason).length)
+const bulkFailedResults = computed(() => (bulkResults.value || []).filter(result => result.reason))
+const bulkSummaryText = computed(() => `成功 ${bulkSuccessCount.value} 件，失败 ${bulkFailCount.value} 件，已取消 ${bulkCancelledCount.value} 件`)
+const bulkProgressPercent = computed(() => purchaseProgress.value.total > 0
+  ? Math.min(100, Math.round(purchaseProgress.value.done / purchaseProgress.value.total * 100))
+  : 0)
+
 function openBulkPurchase() {
   if (!isConnected.value || bulkPurchasing.value || purchasingSeedId.value !== null)
     return
   bulkPlan.value = planMissingSeeds(items.value)
   bulkResults.value = null
+  bulkCancelledCount.value = 0
+  bulkCancelRequested.value = false
+  purchaseProgress.value = { done: 0, total: 0, currentName: '' }
   bulkDialogOpen.value = true
+}
+
+function cancelBulkPurchase() {
+  if (!bulkPurchasing.value)
+    return
+  bulkCancelRequested.value = true
 }
 
 async function purchaseBulk() {
@@ -220,6 +245,11 @@ async function purchaseBulk() {
   const accountId = String(currentAccountId.value)
   const revision = ++purchaseRevision
   bulkPurchasing.value = true
+  bulkCancelRequested.value = false
+  bulkResults.value = null
+  bulkCancelledCount.value = 0
+  const total = bulkPlan.value.available.length
+  purchaseProgress.value = { done: 0, total, currentName: '' }
   try {
     const results = await purchaseMissingSeeds(bulkPlan.value.available, async (item) => {
       try {
@@ -233,37 +263,107 @@ async function purchaseBulk() {
       catch (cause) {
         throw new Error(getApiErrorMessage(cause, '种子购买失败'))
       }
-    }, () => revision === purchaseRevision && accountId === String(currentAccountId.value))
-    if (revision !== purchaseRevision)
+    }, () => revision === purchaseRevision && accountId === String(currentAccountId.value), {
+      onProgress: progress => { purchaseProgress.value = { ...progress } },
+      shouldCancel: () => bulkCancelRequested.value,
+    })
+    if (revision !== purchaseRevision || accountId !== String(currentAccountId.value))
       return
     bulkResults.value = results
+    bulkCancelledCount.value = Math.max(0, total - results.length)
+    if (bulkFailCount.value || bulkCancelledCount.value)
+      toast.warning(`购买结束：${bulkSummaryText.value}`)
+    else
+      toast.success(`购买完成：${bulkSummaryText.value}`)
     await refresh()
   }
-  finally {
+  catch (cause: any) {
     if (revision === purchaseRevision)
+      toast.error(getApiErrorMessage(cause, '批量购买失败'))
+  }
+  finally {
+    if (revision === purchaseRevision) {
       bulkPurchasing.value = false
+      bulkCancelRequested.value = false
+    }
   }
 }
 
-/** 卡片底部一行的短状态：能买就提示购买，否则说明种子获取限制，最后才是收藏状态。 */
+/** 卡片主状态：已收藏优先显示「已收藏」，未收藏再区分可购买/解锁条件/限购。 */
 function cropMeta(item: any) {
+  if (item?.unlocked)
+    return '已收藏'
   if (canPurchaseSeed(item))
     return '购买种子'
-  const seed = item.shopSeed
-  if (seed?.unknownMeta)
-    return '其他途径获取'
-  if (seed?.requiresUnlockCard)
-    return '需种子解锁卡'
-  if (seed?.locked)
-    return seed.requiredLevel ? `${seed.requiredLevel} 级解锁` : '尚未解锁'
-  if (seed?.soldOut)
-    return '已达限购'
-  return item.unlocked ? '已收藏' : '未收藏'
+  return seedUnavailableReason(item) || '其他途径获取'
 }
 
-async function refresh() {
-  if (currentAccountId.value && isConnected.value)
-    await illustratedStore.fetch(currentAccountId.value)
+/** 已收藏但商店受限等次要信息放到副提示，不与主状态冲突。 */
+function cropSecondaryHint(item: any) {
+  if (item?.unlocked) {
+    if (canPurchaseSeed(item))
+      return '可购买种子'
+    const seed = item.shopSeed
+    if (seed && !seed.unknownMeta) {
+      const reason = seedUnavailableReason(item)
+      return reason ? `商店：${reason}` : ''
+    }
+    return ''
+  }
+  if (!canPurchaseSeed(item))
+    return '点击查看获取方式'
+  return ''
+}
+
+function cropAcquireText(item: any) {
+  const explicit = String(item?.acquire || item?.source || item?.acquireText || '').trim()
+  if (explicit)
+    return explicit
+  const seed = item?.shopSeed
+  if (!seed || seed.unknownMeta)
+    return '其他途径获取：该种子未在商店常规上架，可通过限时活动、活动商店兑换、图鉴收藏奖励或种子解锁卡获取。'
+  if (seed.requiresUnlockCard)
+    return '需种子解锁卡：先通过图鉴等级奖励、活动奖励或商城解锁卡道具获得对应种子解锁卡，解锁后即可在种子商店购买种子。'
+  if (seed.locked)
+    return `商店 ${seed.requiredLevel || ''} 级解锁：将角色农场等级提升至 ${seed.requiredLevel || '对应'} 级后可在种子商店购买；也可通过限时活动或种子解锁卡提前获取。`
+  if (seed.soldOut || seed.remainingPurchaseCount === 0)
+    return '已达限购：本期商店可购买次数已用完，等待商店刷新重置后可再次购买，急用可关注活动兑换。'
+  if (canPurchaseSeed(item))
+    return '种子商店可直接购买：点击「购买种子」即可补充。'
+  return String(item?.description || '可通过游戏内限时活动、图鉴收藏奖励或种子商店获取。').trim()
+}
+
+function handleCropTileClick(item: any) {
+  if (canPurchaseSeed(item)) {
+    openSeedPurchase(item)
+    return
+  }
+  cropDetailItem.value = item
+  cropDetailOpen.value = true
+}
+
+function buyFromCropDetail() {
+  const item = cropDetailItem.value
+  if (!item || !canPurchaseSeed(item))
+    return
+  cropDetailOpen.value = false
+  openSeedPurchase(item)
+}
+
+async function refresh(): Promise<boolean> {
+  if (!currentAccountId.value || !isConnected.value)
+    return false
+  try {
+    const ok = await illustratedStore.fetch(currentAccountId.value)
+    if (ok !== false) {
+      claimRefreshError.value = ''
+      return true
+    }
+    return false
+  }
+  catch {
+    return false
+  }
 }
 
 async function claimRewards() {
@@ -278,13 +378,24 @@ async function claimRewards() {
       return
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '图鉴奖励领取失败'))
-    const result = response.data.data
+    const result = response.data.data || {}
     const message = result.rewards?.map((item: any) => `${item.name} ×${item.count}`).join('、') || '领取成功'
-    illustratedStore.reset()
+    claimRefreshError.value = ''
     if (result.snapshot)
       data.value = result.snapshot
+    if (!result.snapshot || result.refreshRequired) {
+      const refreshed = await refresh()
+      if (revision !== claimRevision)
+        return
+      if (!refreshed) {
+        // 领奖已成功，但最新进度没拉到：保留旧 data 并给出常驻可点击刷新条，不能报成「领取失败」。
+        claimRefreshError.value = '奖励已领取成功，但最新进度拉取失败'
+        toast.warning('奖励已领取成功，但最新进度拉取失败')
+        return
+      }
+    }
     if (result.refreshRequired)
-      toast.warning(`${message}。请刷新确认最新进度`)
+      toast.warning(`${message}。已刷新最新进度`)
     else toast.success(message)
   }
   catch (cause) {
@@ -335,14 +446,20 @@ watch(currentType, () => {
 watch([currentAccountId, isConnected], () => {
   claimRevision++
   claiming.value = false
+  claimRefreshError.value = ''
   purchaseRevision++
   purchaseDialogOpen.value = false
   bulkDialogOpen.value = false
   bulkPurchasing.value = false
+  bulkCancelRequested.value = false
   bulkPlan.value = null
   bulkResults.value = null
+  bulkCancelledCount.value = 0
+  purchaseProgress.value = { done: 0, total: 0, currentName: '' }
   selectedSeedItem.value = null
   purchasingSeedId.value = null
+  cropDetailOpen.value = false
+  cropDetailItem.value = null
   detailsOpen.value = false
   illustratedStore.reset()
 }, { flush: 'sync' })
@@ -351,17 +468,32 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
 
 <template>
   <div class="book-page">
+    <div v-if="claimRefreshError" class="book-refresh-banner" role="alert">
+      <span class="book-refresh-banner__text">{{ claimRefreshError }}</span>
+      <NButton size="small" secondary :loading="loading" @click="refresh">
+        立即刷新
+      </NButton>
+    </div>
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看图鉴进度" icon="i-carbon-user-avatar" />
     <EmptyState v-else-if="!isConnected" title="账号未运行" description="启动账号后会读取图鉴进度" icon="i-carbon-connection-signal-off" />
     <div v-else-if="loading && !data" class="book-loading" role="status" aria-label="正在读取图鉴">
       <span class="i-svg-spinners-90-ring-with-bg" />
+      <NButton size="small" secondary :loading="loading" @click="refresh">
+        刷新
+      </NButton>
     </div>
-    <EmptyState v-else-if="error" tone="error" title="图鉴读取失败" :description="error" icon="i-carbon-warning-alt">
+    <EmptyState v-else-if="error && !book" tone="error" title="图鉴读取失败" :description="error" icon="i-carbon-warning-alt">
       <NButton secondary @click="refresh">
         重新读取
       </NButton>
     </EmptyState>
     <template v-else-if="book">
+      <div v-if="error" class="book-refresh-banner" role="status">
+        <span class="book-refresh-banner__text">图鉴刷新失败（显示上次结果）：{{ error }}</span>
+        <NButton size="small" secondary :loading="loading" @click="refresh">
+          重试刷新
+        </NButton>
+      </div>
       <BookOverview
         :title="bookName"
         :icon="isMutant ? 'i-carbon-gem' : 'i-carbon-sprout'"
@@ -436,14 +568,17 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
             :image="item.image"
             :state="item.unlocked ? 'owned' : 'missing'"
             :fresh="item.isNew"
-            :interactive="canPurchaseSeed(item)"
-            :label="canPurchaseSeed(item) ? `购买${item.name}种子` : ''"
-            :meta-tone="canPurchaseSeed(item) ? 'primary' : 'muted'"
+            interactive
+            :label="canPurchaseSeed(item) ? `购买${item.name}种子` : `查看${item.name}获取方式`"
+            :meta-tone="!item.unlocked && canPurchaseSeed(item) ? 'primary' : 'muted'"
             :meta="cropMeta(item)"
-            @select="openSeedPurchase(item)"
+            @select="handleCropTileClick(item)"
           >
-            <template v-if="canPurchaseSeed(item)" #meta>
+            <template v-if="!item.unlocked && canPurchaseSeed(item)" #meta>
               <span class="i-carbon-shopping-cart" aria-hidden="true" />购买种子
+            </template>
+            <template v-if="cropSecondaryHint(item)" #extra>
+              <small class="book-tile-subhint">{{ cropSecondaryHint(item) }}</small>
             </template>
           </BookTile>
         </template>
@@ -459,21 +594,29 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
       <NModal v-model:show="bulkDialogOpen" :mask-closable="!bulkPurchasing" :close-on-esc="!bulkPurchasing">
         <NCard title="购买未收藏种子" class="max-w-2xl w-[calc(100vw-24px)]" :closable="!bulkPurchasing" @close="bulkDialogOpen = false">
           <div class="bulk-list">
-            <template v-if="bulkResults">
-              <p>购买完成：成功 {{ bulkResults.filter(result => !result.reason).length }} 种，失败 {{ bulkResults.filter(result => result.reason).length }} 种</p>
-              <div v-for="(result, index) in bulkResults" :key="index">
-                {{ result.name }}：{{ result.reason || '购买成功' }}
-              </div>
+            <template v-if="bulkResults && !bulkPurchasing">
+              <p>购买结果：{{ bulkSummaryText }}</p>
+              <details v-if="bulkFailedResults.length" class="bulk-failures">
+                <summary>查看失败明细（{{ bulkFailedResults.length }} 件）</summary>
+                <div v-for="(result, index) in bulkFailedResults" :key="index" class="bulk-failures__item">
+                  {{ result.name }}：{{ result.reason }}
+                </div>
+              </details>
+              <details class="bulk-all-results">
+                <summary>查看全部购买记录（{{ bulkResults.length }} 件）</summary>
+                <div v-for="(result, index) in bulkResults" :key="index">
+                  {{ result.name }}：{{ result.reason || '购买成功' }}
+                </div>
+              </details>
             </template>
             <template v-else>
-              <p>每种购买 1 批，按价格从低到高依次购买。余额不足或购买失败时继续尝试其余商品。</p>
+              <p>每种购买 1 批，按价格从低到高依次购买。余额不足或购买失败时继续尝试其余商品，购买中可随时取消后续请求。</p>
               <div v-for="item in bulkPlan?.available" :key="item.seedId">
                 {{ item.name }}：{{ item.shopSeed.itemCount || 1 }} 颗 · {{ item.shopSeed.price.toLocaleString() }} 金币
               </div>
               <p v-if="!bulkPlan?.available.length">
                 没有当前可购买的未收藏种子
               </p>
-              <p>预计总价：{{ (bulkPlan?.available.reduce((sum, item) => sum + item.shopSeed.price, 0) || 0).toLocaleString() }} 金币</p>
             </template>
             <template v-if="bulkPlan?.unavailable.length">
               <p>暂不可购买</p>
@@ -483,13 +626,28 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
             </template>
           </div>
           <template #footer>
-            <div class="flex justify-end gap-2">
-              <NButton secondary :disabled="bulkPurchasing" @click="bulkDialogOpen = false">
-                {{ bulkResults ? '关闭' : '取消' }}
-              </NButton>
-              <NButton v-if="!bulkResults" type="primary" :loading="bulkPurchasing" :disabled="!bulkPlan?.available.length" @click="purchaseBulk">
-                确认购买
-              </NButton>
+            <div class="bulk-footer">
+              <div class="bulk-footer__info" aria-live="polite">
+                <strong>预计总价：{{ bulkTotalPrice.toLocaleString() }} 金币（共 {{ bulkPurchaseCount }} 件）</strong>
+                <template v-if="bulkPurchasing">
+                  <span class="bulk-footer__progress-text">正在购买 {{ purchaseProgress.done }}/{{ purchaseProgress.total }}：{{ purchaseProgress.currentName }}</span>
+                  <div class="bulk-progress" role="progressbar" aria-label="批量购买进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="bulkProgressPercent">
+                    <span :style="{ width: `${bulkProgressPercent}%` }" />
+                  </div>
+                </template>
+                <span v-else-if="bulkResults" class="bulk-footer__summary">结果：{{ bulkSummaryText }}</span>
+              </div>
+              <div class="bulk-footer__actions flex flex-wrap justify-end gap-2">
+                <NButton v-if="bulkPurchasing" secondary type="warning" :disabled="bulkCancelRequested" @click="cancelBulkPurchase">
+                  {{ bulkCancelRequested ? '正在停止后续…' : '取消购买' }}
+                </NButton>
+                <NButton v-else secondary @click="bulkDialogOpen = false">
+                  {{ bulkResults ? '关闭' : '取消' }}
+                </NButton>
+                <NButton v-if="!bulkPurchasing && !bulkResults" type="primary" :disabled="!bulkPlan?.available.length" @click="purchaseBulk">
+                  确认购买
+                </NButton>
+              </div>
             </div>
           </template>
         </NCard>
@@ -513,6 +671,7 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
               <span>合计</span>
               <strong>{{ ((selectedSeedItem?.shopSeed?.price || 0) * (purchaseCount || 0)).toLocaleString() }} 金币</strong>
             </div>
+            <p class="crop-detail__acquire">{{ cropAcquireText(selectedSeedItem) }}</p>
           </div>
           <template #footer>
             <div class="flex justify-end gap-2">
@@ -569,7 +728,48 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
           </template>
         </NCard>
       </NModal>
+
+      <NModal v-model:show="cropDetailOpen">
+        <NCard :title="`${cropDetailItem?.name || ''} · 获取详情`" closable class="max-w-md w-[calc(100vw-24px)]" @close="cropDetailOpen = false">
+          <div v-if="cropDetailItem" class="crop-detail">
+            <div class="seed-purchase__item">
+              <span class="seed-purchase__well"><img v-if="cropDetailItem.image" :src="cropDetailItem.image" alt=""></span>
+              <div>
+                <strong>{{ cropDetailItem.name }}</strong>
+                <small>收藏状态：{{ cropDetailItem.unlocked ? '已收藏' : '未收藏' }}</small>
+              </div>
+            </div>
+            <p class="crop-detail__status">
+              当前状态：{{ cropMeta(cropDetailItem) }}
+              <template v-if="cropSecondaryHint(cropDetailItem)">
+                （{{ cropSecondaryHint(cropDetailItem) }}）
+              </template>
+            </p>
+            <div class="crop-detail__acquire">
+              <strong>获取途径与解锁提示</strong>
+              <p>{{ cropAcquireText(cropDetailItem) }}</p>
+              <p class="crop-detail__tip">提示：若商店需要等级解锁，提升农场等级即可购买；标注「需种子解锁卡」的作物可先在图鉴奖励或活动中获取解锁卡。也可以通过收获好友果实、活动兑换等方式补全图鉴。</p>
+            </div>
+          </div>
+          <template #footer>
+            <div class="flex flex-wrap justify-end gap-2">
+              <NButton secondary @click="cropDetailOpen = false">
+                关闭
+              </NButton>
+              <NButton v-if="canPurchaseSeed(cropDetailItem)" type="primary" @click="buyFromCropDetail">
+                购买种子
+              </NButton>
+            </div>
+          </template>
+        </NCard>
+      </NModal>
     </template>
+    <div v-else class="book-empty-fallback">
+      <p>{{ data ? `当前暂无${bookName}数据` : '暂无图鉴数据' }}</p>
+      <NButton secondary :loading="loading" @click="refresh">
+        刷新
+      </NButton>
+    </div>
   </div>
 </template>
 
@@ -583,11 +783,131 @@ watch([currentAccountId, isConnected], refresh, { immediate: true })
 }
 
 .book-loading {
-  display: grid;
+  display: flex;
   min-height: 240px;
-  place-items: center;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   color: var(--ui-primary);
   font-size: 28px;
+}
+
+.book-refresh-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 40%, transparent);
+  border-radius: 12px;
+  color: var(--ui-ink);
+  background: var(--ui-warning-soft);
+  font-size: 13px;
+}
+
+.book-refresh-banner__text {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.book-empty-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+  color: var(--ui-muted);
+}
+
+.bulk-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bulk-footer__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bulk-footer__progress-text,
+.bulk-footer__summary {
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.bulk-progress {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+}
+
+.bulk-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--ui-primary);
+  transition: width 0.2s ease;
+}
+
+.bulk-failures,
+.bulk-all-results {
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.bulk-failures summary,
+.bulk-all-results summary {
+  cursor: pointer;
+  color: var(--ui-primary);
+}
+
+.bulk-failures__item {
+  color: var(--ui-danger);
+}
+
+.book-tile-subhint {
+  display: block;
+  color: var(--ui-subtle);
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.crop-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.crop-detail__status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+
+.crop-detail__acquire {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.crop-detail__acquire p {
+  margin: 6px 0 0;
+}
+
+.crop-detail__tip {
+  color: var(--ui-muted);
 }
 
 .book-group-toggle {

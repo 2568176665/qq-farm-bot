@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
+import { watch } from 'vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 
 const props = defineProps<{
@@ -19,6 +20,32 @@ const emit = defineEmits<{
   (e: 'cancel'): void
 }>()
 
+// 防止业务方尚未同步回传 loading 时的双击/连点；重新打开弹窗时重置。
+const DUPLICATE_CONFIRM_INTERVAL = 500
+let lastConfirmAt = 0
+
+watch(() => props.show, (show) => {
+  if (show)
+    lastConfirmAt = 0
+})
+
+function handleConfirm() {
+  if (props.loading)
+    return
+  const now = Date.now()
+  if (lastConfirmAt > 0 && now - lastConfirmAt < DUPLICATE_CONFIRM_INTERVAL)
+    return
+  lastConfirmAt = now
+  emit('confirm')
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter' || event.isComposing || event.repeat || event.defaultPrevented || props.loading)
+    return
+  event.preventDefault()
+  handleConfirm()
+}
+
 function handleShowChange(show: boolean) {
   if (!show && !props.loading)
     emit('cancel')
@@ -30,7 +57,7 @@ function handleShowChange(show: boolean) {
     :show="show"
     :mask-closable="!loading"
     :close-on-esc="!loading"
-    :auto-focus="false"
+    :auto-focus="true"
     @update:show="handleShowChange"
   >
     <NCard
@@ -40,6 +67,7 @@ function handleShowChange(show: boolean) {
       :bordered="false"
       :title="title || '确认操作'"
       size="medium"
+      @keydown="handleKeydown"
     >
       <p v-if="message !== ''" class="confirm-card__message">
         {{ message ?? '确定要执行此操作吗？' }}
@@ -58,7 +86,8 @@ function handleShowChange(show: boolean) {
           <BaseButton
             :variant="type === 'danger' ? 'danger' : 'primary'"
             :loading="loading"
-            @click="emit('confirm')"
+            :disabled="loading"
+            @click="handleConfirm"
           >
             {{ confirmText || '确定' }}
           </BaseButton>

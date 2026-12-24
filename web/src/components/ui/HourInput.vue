@@ -15,8 +15,9 @@ const text = computed({
 })
 
 function step(offset: number) {
+  // 空值/无效草稿从 0 起算：+1 得 1，-1 按 24 小时循环得 23。
   if (!props.disabled)
-    model.value = ((hour.value ?? 10) + offset + 24) % 24
+    model.value = ((hour.value ?? 0) + offset + 24) % 24
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -42,7 +43,7 @@ function handleKeydown(event: KeyboardEvent) {
         'aria-valuemax': 23,
         'aria-valuenow': hour ?? undefined,
         'aria-invalid': invalid,
-        'aria-describedby': invalid ? `${id}-error` : undefined,
+        'aria-describedby': [help ? `${id}-help` : '', invalid ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined,
       }"
       @keydown="handleKeydown"
     >
@@ -57,7 +58,8 @@ function handleKeydown(event: KeyboardEvent) {
         </div>
       </template>
     </NInput>
-    <span v-if="invalid" :id="`${id}-error`" class="text-xs text-[var(--ui-danger)]" role="alert">请输入 0–23 的整数</span>
+    <span v-if="help" :id="`${id}-help`" class="mt-1 block text-xs text-[var(--ui-subtle)]">{{ help }}</span>
+    <span v-if="invalid" :id="`${id}-error`" class="mt-1 block text-xs text-[var(--ui-danger)]" role="alert">请输入 0–23 的整数</span>
   </div>
 </template>
 

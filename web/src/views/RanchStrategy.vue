@@ -5,6 +5,7 @@ import api, { getApiErrorMessage } from '@/api'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { useAccountStore } from '@/stores/account'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
@@ -41,6 +42,30 @@ const animalOptionsLoading = ref(false)
 const animalOptionsError = ref('')
 const saving = ref(false)
 const error = ref('')
+const baselineSnapshot = ref('')
+const modelAccountId = ref('')
+const draftCache = new Map<string, any>()
+const serverSettingsChanged = ref(false)
+const draftNotice = ref('')
+
+function stableSerialize(value: unknown): string {
+  if (value === null || typeof value !== 'object')
+    return JSON.stringify(value)
+  if (Array.isArray(value))
+    return `[${value.map(stableSerialize).join(',')}]`
+  const entries = Object.keys(value as Record<string, unknown>)
+    .toSorted()
+    .map(key => `${JSON.stringify(key)}:${stableSerialize((value as Record<string, unknown>)[key])}`)
+  return `{${entries.join(',')}}`
+}
+
+function modelDirtyFor(accountId: string): boolean {
+  return !!accountId && modelAccountId.value === accountId
+    && Object.keys(model.value).length > 0
+    && stableSerialize(model.value) !== baselineSnapshot.value
+}
+const isDirty = computed(() => modelDirtyFor(String(currentAccountId.value || '')))
+useUnsavedEditGuard(isDirty, { guardRoute: true, guardReload: true })
 
 const ready = computed(() => !!currentAccountId.value && loadedAccountId.value === currentAccountId.value)
 const needsAnimalOptions = computed(() => {
@@ -55,13 +80,25 @@ function ranchAutomationOnly(automation: Record<string, unknown>) {
 }
 
 function syncFromStore() {
+  serverSettingsChanged.value = false
+  draftNotice.value = ''
   if (!settings.value) {
     model.value = {}
+    modelAccountId.value = ''
+    baselineSnapshot.value = ''
     return
   }
   const next = JSON.parse(JSON.stringify(settings.value))
   next.automation = { ...next.automation }
   model.value = next
+  modelAccountId.value = String(currentAccountId.value || '')
+  baselineSnapshot.value = stableSerialize(model.value)
+}
+
+/** 放弃本地草稿，主动载入服务器最新配置。 */
+function discardDraftAndReload() {
+  draftCache.delete(String(currentAccountId.value || ''))
+  syncFromStore()
 }
 
 function showError(cause: unknown, fallback: string) {
@@ -79,23 +116,46 @@ async function load() {
       return
     if (!loaded)
       throw new Error('牧场策略读取失败')
-    syncFromStore()
+    if (accountId !== currentAccountId.value)
+      return
+    const cached = draftCache.get(accountId)
+    if (cached) {
+      draftCache.delete(accountId)
+      syncFromStore()
+      model.value = cached
+      modelAccountId.value = accountId
+      draftNotice.value = '已恢复你在此账号未保存的策略修改（尚未保存）'
+    }
+    else {
+      syncFromStore()
+    }
   }
   catch (cause) {
     showError(cause, '牧场策略读取失败')
   }
 }
 
-watch(currentAccountId, (accountId) => {
+watch(currentAccountId, (accountId, previousId) => {
+  // 切账号不直接丢草稿：按账号缓存未保存草稿，切回时自动恢复并给出提示。
+  if (previousId && previousId !== accountId && modelDirtyFor(previousId))
+    draftCache.set(previousId, JSON.parse(JSON.stringify(model.value)))
   model.value = {}
+  modelAccountId.value = ''
+  baselineSnapshot.value = ''
+  serverSettingsChanged.value = false
+  draftNotice.value = ''
   void load()
   if (accountId && !ranchAnimalOptions.value.length)
     void loadAnimalOptions()
 }, { immediate: true })
 
 watch(settings, () => {
-  if (ready.value && !saving.value)
+  if (!ready.value || saving.value)
+    return
+  if (!isDirty.value)
     syncFromStore()
+  else
+    serverSettingsChanged.value = true
 })
 
 async function loadAnimalOptions() {
@@ -145,6 +205,20 @@ async function save() {
   <div class="page-stack flex flex-col gap-4">
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后配置牧场自动化与养殖策略" icon="i-carbon-user-avatar" />
     <template v-else>
+      <div v-if="isDirty || draftNotice || serverSettingsChanged" class="flex flex-col gap-2">
+        <div v-if="serverSettingsChanged" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning" role="status">
+          <span>服务器配置已更新，你的未保存修改已保留</span>
+          <BaseButton variant="secondary" size="sm" :disabled="saving" @click="discardDraftAndReload">
+            放弃草稿并重载最新配置
+          </BaseButton>
+        </div>
+        <div v-else-if="draftNotice || isDirty" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-info-soft px-3 py-2 text-xs text-ink-2" role="status">
+          <span>{{ draftNotice || '当前有尚未保存的修改' }}</span>
+          <BaseButton variant="text" size="sm" :disabled="saving" @click="discardDraftAndReload">
+            放弃草稿并重载最新配置
+          </BaseButton>
+        </div>
+      </div>
       <p v-if="error" class="text-sm text-danger" role="alert">
         {{ error }}
       </p>
@@ -182,9 +256,12 @@ async function save() {
           :fertilizer-options="fertilizerOptions"
           @save="save"
         />
-        <div class="flex justify-end">
-          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="waitingForAnimalOptions" @click="save">
-            保存牧场策略
+        <div class="flex flex-wrap items-center justify-end gap-3">
+          <span class="text-xs" :class="isDirty ? 'text-warning font-medium' : 'text-ink-3'">
+            {{ isDirty ? '有未保存的修改' : '配置已保存，未做修改' }}
+          </span>
+          <BaseButton variant="primary" size="sm" :loading="saving" :disabled="!isDirty || waitingForAnimalOptions" @click="save">
+            {{ isDirty ? '保存牧场策略' : '已保存（无修改）' }}
           </BaseButton>
         </div>
       </template>

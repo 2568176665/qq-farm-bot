@@ -1,22 +1,26 @@
 <script setup lang="ts">
+import type { RanchView } from '@/stores/ranch'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 
-/** 首次读取失败保留重试入口；已有数据时用轻提示展示错误，待核对操作保留确认入口。 */
-defineEmits<{ retry: [] }>()
+/** 只有当前 view 的数据已加载（stateView 匹配）才渲染内容；切页加载中显示 spinner，失败显示错误与重试。 */
+const props = defineProps<{ view?: RanchView }>()
+const emit = defineEmits<{ retry: [] }>()
 const ranch = useRanchStore()
-const { state, error, busy } = storeToRefs(ranch)
+const { state, stateView, loading, error, busy } = storeToRefs(ranch)
 const toast = useToastStore()
-watch(error, (message) => {
-  if (message && state.value)
+const ready = computed(() => !!state.value && (!props.view || stateView.value === props.view))
+watch(error, (message, previous) => {
+  // 视图未就绪时由页面错误态展示；已就绪时的操作报错用轻提示提醒（不在每次挂载时重播旧错误）。
+  if (message && message !== previous && ready.value)
     toast.error(message)
-}, { immediate: true })
+})
 const { currentAccountId } = storeToRefs(useAccountStore())
 const pending = ref<{ id: string, label: string } | null>(null)
 async function acknowledge() {
@@ -31,14 +35,17 @@ async function acknowledge() {
 </script>
 
 <template>
-  <div v-if="!state && !error" class="ranch-gate__loading" role="status" aria-label="正在读取牧场">
-    <span class="i-svg-spinners-90-ring-with-bg" />
-  </div>
-  <EmptyState v-else-if="!state" tone="error" title="牧场读取失败" :description="error" icon="i-carbon-warning-alt">
-    <NButton secondary @click="$emit('retry')">
-      重新读取
-    </NButton>
-  </EmptyState>
+  <template v-if="!ready">
+    <div v-if="loading || !error" class="ranch-gate__loading" role="status" aria-label="正在读取牧场">
+      <span class="i-svg-spinners-90-ring-with-bg" />
+      <p>正在读取牧场数据，请稍候…</p>
+    </div>
+    <EmptyState v-else tone="error" title="牧场数据加载失败" :description="error" icon="i-carbon-warning-alt">
+      <NButton secondary type="primary" @click="emit('retry')">
+        重试
+      </NButton>
+    </EmptyState>
+  </template>
   <EmptyState v-else-if="!state.unlocked" title="牧场尚未开放" :description="state.reason" icon="i-carbon-locked" />
   <template v-else>
     <div v-for="operation in state.pendingOperations" :key="operation.id" class="ranch-gate__message" role="status">
@@ -66,11 +73,20 @@ async function acknowledge() {
 
 <style scoped>
 .ranch-gate__loading {
-  display: grid;
+  display: flex;
   min-height: 280px;
-  place-items: center;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   color: var(--ui-primary);
   font-size: 28px;
+}
+
+.ranch-gate__loading p {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: 13px;
 }
 
 .ranch-gate__message {

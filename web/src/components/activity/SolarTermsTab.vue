@@ -41,7 +41,7 @@ const timeStatus = computed(() => {
     return 'expired'
   return 'active'
 })
-const canClaim = computed(() => Boolean(current.value && !current.value.claimed && timeStatus.value === 'active' && !props.pending))
+const canClaim = computed(() => Boolean(current.value && current.value.claimable && !current.value.locked && !current.value.claimed && timeStatus.value === 'active' && !props.pending))
 const rewardsLocked = computed(() => timeStatus.value === 'not-started')
 const buttonLabel = computed(() => {
   if (props.pending)
@@ -52,8 +52,10 @@ const buttonLabel = computed(() => {
     return '未开始'
   if (timeStatus.value === 'expired')
     return '已过期'
+  if (current.value?.locked)
+    return '未解锁'
   if (timeStatus.value === 'active')
-    return '领取'
+    return current.value?.claimable ? '领取' : '暂不可领取'
   return '暂不可领取'
 })
 function claim() {
@@ -66,7 +68,7 @@ function claim() {
   <div class="solar-tab">
     <div v-if="solar?.terms.length" class="term-rail" aria-label="节令列表">
       <button v-for="term in solar.terms" :key="term.id" type="button" :class="{ active: term.id === selectedId, locked: term.locked }" @click="selectedId = term.id">
-        <span>{{ term.name || '—' }}</span><i v-if="term.claimable" aria-label="可领取" />
+        <span>{{ term.name || '—' }}</span><i v-if="term.claimable && !term.locked" aria-label="可领取" />
       </button>
     </div>
     <section class="solar-reward">

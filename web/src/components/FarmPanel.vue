@@ -7,6 +7,7 @@ import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import LandCard from '@/components/FarmLandCard.vue'
@@ -18,6 +19,7 @@ import { useFarmStore } from '@/stores/farm'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { isFarmOperateTimeout, summarizeFarmOperateResult } from '@/utils/farm-batch'
 import { interactionItemTargetReason } from '@/utils/interaction-item-rules'
 
 const farmStore = useFarmStore()
@@ -62,10 +64,18 @@ const currentAccountRunning = computed(() => (
 ))
 
 const operating = ref(false)
+const operatingType = ref('')
+const operateFeedback = ref<{ tone: 'success' | 'info' | 'error', message: string, canRefresh?: boolean } | null>(null)
+const operateRechecking = ref(false)
 const fertilizerConfirmVisible = ref(false)
 const bulkFertilizerType = ref<FertilizerType>('normal')
 const bulkFertilizerOptions = [{ label: '普通化肥', value: 'normal' }, { label: '有机化肥', value: 'organic' }]
-const bulkFertilizerCount = computed(() => lands.value.filter(isFertilizeCandidate).length)
+const bulkNormalFertilizerCount = computed(() => lands.value.filter(isNormalFertilizeCandidate).length)
+const bulkOrganicFertilizerCount = computed(() => lands.value.filter(canOrganicFertilize).length)
+const bulkFertilizerCount = computed(() => bulkFertilizerType.value === 'organic' ? bulkOrganicFertilizerCount.value : bulkNormalFertilizerCount.value)
+const bulkFertilizerConfirmMessage = computed(() => bulkFertilizerType.value === 'organic'
+  ? '将为所有可施有机肥的生长中作物施用一次有机化肥（有机肥不占用普通肥次数），确认施肥吗？'
+  : '将为所有普通肥剩余次数大于 0 的生长中作物施用一次普通化肥，确认施肥吗？')
 let fertilizerUiSequence = 0
 watch(currentAccountId, () => {
   fertilizerUiSequence++
@@ -162,31 +172,86 @@ function isLandFarmingCandidate(land: any) {
 }
 
 async function executeOperate() {
-  if (!currentAccountId.value || !confirmConfig.value.opType)
+  const accountId = currentAccountId.value
+  const opType = confirmConfig.value.opType
+  if (!accountId || !opType || operating.value)
     return
-  confirmVisible.value = false
   operating.value = true
+  operatingType.value = opType
+  operateFeedback.value = null
   try {
-    await farmStore.operate(currentAccountId.value, confirmConfig.value.opType)
+    const result = await farmStore.operate(accountId, opType)
+    confirmVisible.value = false
+    if (currentAccountId.value !== accountId)
+      return
+    const summary = summarizeFarmOperateResult(result)
+    operateFeedback.value = { tone: summary.hadWork ? 'success' : 'info', message: summary.message }
+    if (summary.hadWork)
+      toast.success(summary.message)
+    else
+      toast.info(summary.message)
   }
-  catch {
-    // 错误提示已由请求拦截器统一展示，避免冒泡触发重复的全局应用错误弹窗。
+  catch (cause: any) {
+    confirmVisible.value = false
+    if (currentAccountId.value !== accountId)
+      return
+    const message = getApiErrorMessage(cause, '农场操作失败，请稍后重试')
+    const timeout = isFarmOperateTimeout(cause)
+    const detail = timeout
+      ? `${message} 服务器可能仍在后台执行，请勿立即重复点击；请先点击「立即刷新土地核对」确认结果。`
+      : `操作失败：${message}`
+    operateFeedback.value = { tone: 'error', message: detail, canRefresh: true }
+    toast.error(timeout ? `${message} 服务器可能仍在后台执行，请勿立即重复点击` : detail, 8000)
   }
   finally {
     operating.value = false
+    operatingType.value = ''
   }
 }
 
+async function recheckLandsAfterOperate() {
+  const accountId = currentAccountId.value
+  if (!accountId || operateRechecking.value)
+    return
+  operateRechecking.value = true
+  try {
+    const ok = await farmStore.fetchLands(accountId)
+    if (currentAccountId.value !== accountId)
+      return
+    if (ok !== false && !error.value) {
+      toast.info('已刷新最新土地状态，请核对结果后再决定是否再次操作')
+      if (operateFeedback.value?.tone !== 'error')
+        operateFeedback.value = null
+      else
+        operateFeedback.value = { tone: 'info', message: '已刷新最新土地状态，请核对上方可收/生长数据后再操作' }
+    }
+    else {
+      toast.error(error.value || '刷新土地失败，请稍后重试')
+    }
+  }
+  catch (cause: any) {
+    toast.error(getApiErrorMessage(cause, '刷新土地失败，请稍后重试'))
+  }
+  finally {
+    operateRechecking.value = false
+  }
+}
+
+function closeOperateConfirm() {
+  if (!operating.value)
+    confirmVisible.value = false
+}
+
 function handleOperate(opType: string) {
-  if (!currentAccountId.value)
+  if (!currentAccountId.value || operating.value || !loaded.value || !!error.value)
     return
 
   const confirmMap: Record<string, string> = {
-    harvest: '确定要收获所有成熟作物吗？',
-    clear: '确定要一键务农吗？',
-    plant: '确定要一键种植吗？(根据策略配置)',
-    upgrade: '确定要升级所有可升级的土地吗？(消耗金币)',
-    all: '确定要一键全收吗？(包含收获、除草、种植等)',
+    harvest: '确定要收获所有成熟作物吗？仅收获已达成熟条件的作物，不施肥、不种植，也不解锁或升级土地。',
+    clear: '确定要一键务农吗？将浇水、除草、除虫并清理农场互动事件及可清理道具；不含收获、施肥、种植和土地升级。',
+    plant: '确定要一键种植吗？将按当前种植策略在空地和枯地上种植（按策略消耗或购买种子）；不收获、不施肥、不升级土地。',
+    upgrade: '确定升级所有可升级的土地吗？将先解锁可解锁的土地并升级可升级的土地，消耗金币解锁与升级费用。多块土地逐块处理，总耗时可能超过 10 秒。',
+    all: '确定执行一键全收吗？包含收获、除草、补肥、种植等；若开启自动升级，还会自动解锁与升级土地（消耗金币/化肥）。补肥与催熟按自动化施肥配置执行，耗时可能较长。',
   }
 
   confirmConfig.value = {
@@ -237,9 +302,9 @@ function canSelectLand(land: any) {
   if (!isValidFarmingLand(root))
     return false
   if (batchAction.value === 'normal')
-    return isFertilizeCandidate(root)
+    return isNormalFertilizeCandidate(root)
   if (batchAction.value === 'organic')
-    return isFertilizeCandidate(root) && canOrganicFertilize(root)
+    return canOrganicFertilize(root)
   if (batchAction.value === 'farming')
     return isLandFarmingCandidate(root)
   const item = selectedInteractionItem.value
@@ -260,11 +325,29 @@ function selectReason(land: any) {
   const root = landByRootId(rootIdOf(land))
   if (!root)
     return '合种主地状态待同步'
-  if (batchAction.value === 'normal' || batchAction.value === 'organic')
-    return isFertilizeCandidate(root) ? '有机化肥次数已用完' : '当前作物无需施肥'
+  if (batchAction.value === 'normal') {
+    if (!isFertilizeCandidate(root))
+      return '当前作物无需施肥'
+    return Number(root.leftInorcFertTimes ?? 0) > 0 ? '当前作物无需施肥' : '普通化肥次数已用完'
+  }
+  if (batchAction.value === 'organic')
+    return '当前作物无需施肥'
   if (batchAction.value === 'farming')
     return '当前无需务农'
-  return selectedInteractionItem.value ? '当前作物不可使用此道具，或已经使用过' : '请先选择道具'
+  const item = selectedInteractionItem.value
+  if (!item)
+    return '请先选择道具'
+  if (item.targetKind === 'farm')
+    return '该道具作用于农场整体，无需选择地块'
+  const rawReason: any = interactionItemTargetReason(item.itemId, root)
+  const ruleReason = typeof rawReason === 'string' ? rawReason : String(rawReason?.reason || '')
+  if (ruleReason)
+    return ruleReason
+  if (Number(item.count) <= 0)
+    return '道具库存不足'
+  if (hasConfirmedInteractionEffect(root, item.itemId) || usedInteractionIdSet(item.itemId).has(String(root.id)))
+    return '该地块已使用过此道具'
+  return '当前作物不可使用此道具，或已经使用过'
 }
 
 function isLandSelected(land: any) {
@@ -312,8 +395,8 @@ function chooseBatchAction(action: BatchAction) {
 }
 
 const selectedLands = computed(() => selectedIds.value.map(landByRootId).filter(Boolean) as any[])
-const normalTargets = computed(() => selectedLands.value.filter(isFertilizeCandidate))
-const organicTargets = computed(() => normalTargets.value.filter(canOrganicFertilize))
+const normalTargets = computed(() => selectedLands.value.filter(isNormalFertilizeCandidate))
+const organicTargets = computed(() => selectedLands.value.filter(canOrganicFertilize))
 const farmingTargets = computed(() => selectedLands.value.filter(isLandFarmingCandidate))
 // 道具：只取所选土地中对当前道具有效、未使用过的，按编号取前“库存”个。
 const itemTargets = computed(() => {
@@ -327,7 +410,6 @@ const itemTargets = computed(() => {
 })
 
 const availableSelectionCount = computed(() => lands.value.filter(land => !land.occupiedByMaster && canSelectLand(land)).length)
-const selectedPlotCount = computed(() => lands.value.filter(isLandSelected).length)
 /** 农场级道具不需要选地块，只要背包还有库存就可提交。 */
 const farmPlacementReady = computed(() => {
   const item = selectedInteractionItem.value
@@ -344,13 +426,11 @@ const applyLabel = computed(() => {
   return farmPlacementReady.value ? '放置到我的农场' : '使用道具'
 })
 
-watch([lands, batchAction, selectedInteractionItem, selectionBusy, showManualFertilizerButtons], () => {
-  if (selectionBusy.value)
-    return
+// 只在设置变更导致当前批量模式不可用时切换模式；绝不 deep watch lands 裁剪勾选（matureInSec 每秒都在本地递减）。
+watch(showManualFertilizerButtons, () => {
   if (!selectionOptions.value.some(option => option.value === batchAction.value))
     batchAction.value = selectionOptions.value[0]!.value
-  selectedIds.value = selectedIds.value.filter(id => canSelectLand(landByRootId(id))).slice(0, selectionLimit.value)
-}, { deep: true })
+})
 
 async function applySelection() {
   if (selectionBusy.value || !currentAccountConnected.value || !activeTargets.value.length)
@@ -418,9 +498,16 @@ function isFertilizeCandidate(land: any) {
     && Number(land?.matureInSec) > 0
 }
 
+/** 普通（无机）肥剩余次数：与后端 canApplyNormalFertilizer 的 (left || 0) > 0 对齐；proto3 中 0 不落盘解码为 null，代表本季已施完。 */
+function isNormalFertilizeCandidate(land: any) {
+  if (!isFertilizeCandidate(land))
+    return false
+  return Number(land?.leftInorcFertTimes ?? 0) > 0
+}
+
+/** 有机肥候选：只看生长中可施肥基本条件，与 leftInorcFertTimes（普通肥次数）无关。 */
 function canOrganicFertilize(land: any) {
-  const left = land?.leftInorcFertTimes
-  return left == null || Number(left) > 0
+  return isFertilizeCandidate(land)
 }
 
 function formatFertilizerRemaining(sec: number) {
@@ -478,42 +565,101 @@ async function handleFertilizeAll() {
   toast.success(`已为 ${result.successCount} 株作物施肥${skipped}${remaining ? `，${remaining}` : ''}`)
 }
 
-/** 逐块务农，前一块结束再处理下一块；任一失败不影响其余地块。 */
-async function farmSelected() {
-  const targets = farmingTargets.value.map(land => Number(land.id)).filter(Boolean)
+/** 逐块务农：支持进度条、取消剩余、失败地块清单与仅重试失败地块。 */
+const batchProgress = ref<{ current: number, total: number, landId: number | null, label: string, processed: number, completed: number, failed: number } | null>(null)
+const batchCancelRequested = ref(false)
+const batchFailedLandIds = ref<number[]>([])
+const batchResultText = ref('')
+const batchFailureReasons = ref<string[]>([])
+const batchProgressPercent = computed(() => {
+  const progress = batchProgress.value
+  if (!progress || !progress.total)
+    return 0
+  return Math.min(100, Math.max(0, Math.round(progress.processed / progress.total * 100)))
+})
+
+function cancelRemainingFarming() {
+  if (batchPending.value)
+    batchCancelRequested.value = true
+}
+
+async function farmSelected(landIdsInput?: number[]) {
+  const sourceIds = Array.isArray(landIdsInput) ? landIdsInput : farmingTargets.value.map(land => Number(land.id))
+  const targets = [...new Set(sourceIds.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))]
   if (!currentAccountId.value || batchPending.value || operating.value || !targets.length)
     return
   const accountId = currentAccountId.value
   batchPending.value = true
+  batchCancelRequested.value = false
+  batchFailedLandIds.value = []
+  batchResultText.value = ''
+  batchFailureReasons.value = []
   let done = 0
   let idle = 0
-  let failed = 0
+  let cancelled = 0
+  const failedIds: number[] = []
+  const reasons: string[] = []
   try {
-    for (const landId of targets) {
+    for (let index = 0; index < targets.length; index++) {
+      if (batchCancelRequested.value || currentAccountId.value !== accountId) {
+        cancelled = targets.length - index
+        break
+      }
+      const landId = targets[index]!
       farmingLandId.value = landId
+      batchProgress.value = { current: index + 1, total: targets.length, landId, label: `正在务农 ${index + 1}/${targets.length}（地块 #${landId}）`, processed: index, completed: done, failed: failedIds.length }
       try {
         const result = await farmStore.operate(accountId, 'clear', landId)
+        if (currentAccountId.value !== accountId)
+          return
         if (result?.hadWork)
           done++
         else
           idle++
       }
-      catch {
-        failed++
+      catch (cause: any) {
+        if (currentAccountId.value !== accountId)
+          return
+        failedIds.push(landId)
+        const reason = getApiErrorMessage(cause, '该地块务农失败')
+        if (reason && !reasons.includes(reason))
+          reasons.push(reason)
       }
-      if (currentAccountId.value !== accountId)
-        return
+      batchProgress.value = { current: index + 1, total: targets.length, landId, label: `正在务农 ${index + 1}/${targets.length}（地块 #${landId}）`, processed: index + 1, completed: done, failed: failedIds.length }
     }
   }
   finally {
     farmingLandId.value = null
     batchPending.value = false
+    batchProgress.value = null
+    batchCancelRequested.value = false
   }
-  const parts = [done && `${done} 块务农完成`, idle && `${idle} 块无需处理`, failed && `${failed} 块失败`].filter(Boolean).join('，')
-  if (failed)
-    toast.warning(parts)
+  if (currentAccountId.value !== accountId)
+    return
+  const failedPart = failedIds.length ? `失败 ${failedIds.length} 块（地块 ${failedIds.map(id => `#${id}`).join('、')}）` : '失败 0 块'
+  const parts = [`完成 ${done} 块`, `无需处理 ${idle} 块`, failedPart]
+  if (cancelled)
+    parts.push(`已取消 ${cancelled} 块`)
+  const summaryText = parts.join('，')
+  batchFailedLandIds.value = failedIds
+  batchResultText.value = summaryText
+  batchFailureReasons.value = reasons
+  if (failedIds.length)
+    toast.warning(summaryText, 8000)
+  else if (cancelled)
+    toast.info(summaryText, 6000)
   else
-    toast.success(parts || '所选土地无需务农')
+    toast.success(summaryText)
+}
+
+async function retryFailedFarming() {
+  if (batchPending.value || !batchFailedLandIds.value.length)
+    return
+  if (!currentAccountConnected.value) {
+    toast.error('账号未连接，暂时无法重试失败地块')
+    return
+  }
+  await farmSelected([...batchFailedLandIds.value])
 }
 
 function requestUseInteractionItem() {
@@ -651,6 +797,7 @@ async function refreshFarm() {
   }
 }
 
+let consumedRouteItemKey = ''
 watch(currentAccountId, () => {
   farmStore.resetLandState()
   farmingLandId.value = null
@@ -658,22 +805,35 @@ watch(currentAccountId, () => {
   selecting.value = false
   selectedIds.value = []
   lastInteractionResults.value = {}
+  batchResultText.value = ''
+  batchFailedLandIds.value = []
+  batchFailureReasons.value = []
+  operateFeedback.value = null
+  consumedRouteItemKey = ''
 })
 
 watch(interactionItems, (items) => {
-  const first = items[0]
-  if (!first) {
-    selectedInteractionItemId.value = undefined
+  const list = Array.isArray(items) ? items : []
+  if (!list.length) {
+    // 轮询短暂失败清空列表时不把用户已选道具抹成 undefined；确认无道具时再清。
+    if (!interactionItemsError.value)
+      selectedInteractionItemId.value = undefined
     return
   }
+  const accountKey = String(currentAccountId.value || '')
   const requestedItemId = String(route.query.interactionItem || '')
-  if (requestedItemId && items.some(item => String(item.itemId) === requestedItemId)) {
-    selectedInteractionItemId.value = requestedItemId
-    return
+  const routeKey = `${accountKey}:${requestedItemId}`
+  // 路由 query 道具每次进入/切账号只消费一次，后续轮询尊重用户手动改选。
+  if (consumedRouteItemKey !== routeKey) {
+    consumedRouteItemKey = routeKey
+    if (requestedItemId && list.some(item => String(item.itemId) === requestedItemId)) {
+      selectedInteractionItemId.value = requestedItemId
+      return
+    }
   }
-  if (!items.some(item => String(item.itemId) === selectedInteractionItemId.value))
-    selectedInteractionItemId.value = String(first.itemId)
-})
+  if (!list.some(item => String(item.itemId) === selectedInteractionItemId.value))
+    selectedInteractionItemId.value = String(list[0]?.itemId || '')
+}, { immediate: true })
 
 watch([currentAccountId, () => currentAccount.value?.running, currentAccountConnected], () => {
   if (!currentAccountRunning.value) {
@@ -736,10 +896,10 @@ onUnmounted(() => {
                   <CareerHarvestSteal :career="career" compact />
                 </div>
                 <div class="grid grid-cols-2 gap-2 border-t border-line pt-3">
-                  <NButton size="small" :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || !lands.some(isFertilizeCandidate)" @click="fertilizerConfirmVisible = true">
+                  <NButton size="small" :loading="fertilizePending" :disabled="operating || batchPending || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || (!bulkNormalFertilizerCount && !bulkOrganicFertilizerCount)" @click="fertilizerConfirmVisible = true">
                     一键施肥
                   </NButton>
-                  <NButton v-for="op in operations" :key="op.type" size="small" :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning" @click="handleOperate(op.type)">
+                  <NButton v-for="op in operations" :key="op.type" size="small" :loading="operating && operatingType === op.type" :disabled="operating || batchPending || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error" @click="handleOperate(op.type)">
                     {{ op.label }}
                   </NButton>
                 </div>
@@ -767,7 +927,8 @@ onUnmounted(() => {
           </NButton>
           <NButton
             v-if="!selecting"
-            :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || !lands.some(isFertilizeCandidate)"
+            :loading="fertilizePending"
+            :disabled="operating || batchPending || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error || (!bulkNormalFertilizerCount && !bulkOrganicFertilizerCount)"
             @click="fertilizerConfirmVisible = true"
           >
             <span class="i-carbon-soil-moisture" />
@@ -777,11 +938,33 @@ onUnmounted(() => {
             v-for="op in (selecting ? [] : operations)"
             :key="op.type"
             :type="op.buttonType"
-            :disabled="operating || fertilizePending || farmingLandId !== null || !currentAccountRunning"
+            :loading="operating && operatingType === op.type"
+            :disabled="operating || batchPending || fertilizePending || farmingLandId !== null || !currentAccountRunning || !loaded || !!error"
             @click="handleOperate(op.type)"
           >
             <span :class="op.icon" />
             {{ op.label }}
+          </NButton>
+        </div>
+      </div>
+
+      <div
+        v-if="operating || operateFeedback"
+        class="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 border border-line rounded-xl px-3 py-2 text-sm sm:mx-5"
+        :class="operating ? 'bg-surface2 text-ink-2' : operateFeedback?.tone === 'error' ? 'bg-danger-soft text-danger' : operateFeedback?.tone === 'success' ? 'bg-success-soft text-success' : 'bg-surface2 text-ink-2'"
+        role="status"
+        aria-live="polite"
+      >
+        <span>
+          <template v-if="operating">正在执行「{{ operations.find(op => op.type === operatingType)?.label || '农场操作' }}」，部分操作耗时较长，请稍候勿重复点击…</template>
+          <template v-else>{{ operateFeedback?.message }}</template>
+        </span>
+        <div v-if="operateFeedback?.canRefresh && !operating" class="flex items-center gap-2">
+          <NButton size="tiny" secondary :loading="operateRechecking" :disabled="!currentAccountRunning" @click="recheckLandsAfterOperate">
+            立即刷新土地核对
+          </NButton>
+          <NButton size="tiny" quaternary :disabled="operateRechecking" @click="operateFeedback = null">
+            关闭
           </NButton>
         </div>
       </div>
@@ -854,14 +1037,15 @@ onUnmounted(() => {
               </div>
               <div class="farm-selectbar" role="toolbar" aria-label="所选土地操作">
                 <div class="farm-selectbar__info" aria-live="polite">
-                  <span>已选 <b>{{ selectedIds.length }}</b> 株<span v-if="selectedPlotCount > selectedIds.length" class="farm-selectbar__coverage"> · {{ selectedPlotCount }} 块地</span></span>
+                  <span v-if="batchAction === 'item' && farmPlacementReady">已勾选 <b>{{ selectedIds.length }}</b> 块 · 农场级道具直接放置</span>
+                  <span v-else>已勾选 <b>{{ selectedIds.length }}</b> 块，当前操作适用 <b>{{ activeTargets.length }}</b> 块</span>
                   <span class="farm-selectbar__links">
                     <button type="button" :disabled="selectionBusy || !availableSelectionCount" @click="selectAllLands">全选</button>
                     <button type="button" :disabled="selectionBusy || !selectedIds.length" @click="selectedIds = []">清空</button>
                   </span>
                 </div>
-                <NButton type="primary" :disabled="selectionBusy || !currentAccountConnected || !activeTargets.length" :loading="selectionBusy" @click="applySelection">
-                  {{ applyLabel }}<span v-if="activeTargets.length" class="farm-selectbar__total">{{ activeTargets.length }}{{ batchAction === 'item' ? '个' : '株' }}</span>
+                <NButton type="primary" :disabled="selectionBusy || !currentAccountConnected || !activeTargets.length" :loading="batchPending || fertilizePending || interactionUsePending" @click="applySelection">
+                  {{ applyLabel }}<span v-if="activeTargets.length && !(batchAction === 'item' && farmPlacementReady)" class="farm-selectbar__total">{{ activeTargets.length }}块</span>
                 </NButton>
               </div>
             </div>
@@ -900,16 +1084,48 @@ onUnmounted(() => {
                 </p>
               </details>
             </div>
-            <!-- 已放置的农场级道具：常驻入口，农场刚刷新或刚清完时也能点，不依赖库存里是否有同类道具。 -->
-            <div class="farm-placement-clean">
+          </div>
+
+          <div v-if="batchPending || batchProgress || batchResultText" class="farm-batch-status mx-0 mb-3 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-xs">
+            <template v-if="batchPending || batchProgress">
+              <div class="flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite">
+                <span>
+                  {{ batchProgress?.label || '正在准备批量务农…' }}
+                  <template v-if="batchProgress">，已完成 {{ batchProgress.completed }} 块，失败 {{ batchProgress.failed }} 块</template>
+                  <template v-if="batchCancelRequested">（已请求取消剩余地块）</template>
+                </span>
+                <NButton size="tiny" secondary :disabled="batchCancelRequested" @click="cancelRemainingFarming">
+                  {{ batchCancelRequested ? '正在停止后续地块…' : '取消剩余' }}
+                </NButton>
+              </div>
+              <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface2" role="progressbar" :aria-valuenow="batchProgressPercent" aria-valuemin="0" aria-valuemax="100" aria-label="批量务农进度">
+                <i class="block h-full bg-success transition-all" :style="{ width: `${batchProgressPercent}%` }" />
+              </div>
+            </template>
+            <div v-else class="flex flex-wrap items-center justify-between gap-2">
               <span>
-                <template v-if="placedFarmItems.length > 0">农场里已放置 {{ placedFarmItems.length }} 个互动道具（{{ placedFarmItemNames }}）</template>
-                <template v-else>农场里暂无已放置的互动道具</template>
+                <b>{{ batchResultText }}</b>
+                <span v-if="batchFailureReasons.length" class="block text-ink-3">原因：{{ batchFailureReasons.join('；') }}</span>
               </span>
-              <button type="button" :disabled="cleanFarmPending" @click="cleanFarmConfirmVisible = true">
-                {{ placedFarmItems.length > 0 ? `清理互动道具（${placedFarmItems.length}）` : '检查并清理' }}
-              </button>
+              <div class="flex items-center gap-2">
+                <NButton v-if="batchFailedLandIds.length" size="small" secondary type="primary" :disabled="selectionBusy || !currentAccountConnected" @click="retryFailedFarming">
+                  重试失败地块（{{ batchFailedLandIds.length }}）
+                </NButton>
+                <NButton size="small" quaternary :disabled="selectionBusy" @click="batchResultText = ''; batchFailureReasons = []">
+                  收起
+                </NButton>
+              </div>
             </div>
+          </div>
+
+          <div v-if="selecting" class="farm-placement-clean">
+            <span>
+              <template v-if="placedFarmItems.length > 0">农场里已放置 {{ placedFarmItems.length }} 个互动道具（{{ placedFarmItemNames }}）</template>
+              <template v-else>农场里暂无已放置的互动道具</template>
+            </span>
+            <button type="button" :disabled="cleanFarmPending || batchPending" @click="cleanFarmConfirmVisible = true">
+              {{ placedFarmItems.length > 0 ? `清理互动道具（${placedFarmItems.length}）` : '检查并清理' }}
+            </button>
           </div>
 
           <div class="personal-panel__scroll custom-scrollbar" role="region" aria-label="土地列表" tabindex="0">
@@ -943,7 +1159,7 @@ onUnmounted(() => {
     <ConfirmModal
       :show="fertilizerConfirmVisible"
       title="一键施肥"
-      message="将为所有生长中的作物施用一次所选化肥，确认施肥吗？"
+      :message="bulkFertilizerConfirmMessage"
       confirm-text="确认施肥"
       :loading="fertilizePending"
       @confirm="handleFertilizeAll"
@@ -951,15 +1167,16 @@ onUnmounted(() => {
     >
       <BaseSelect v-model="bulkFertilizerType" label="化肥类型" :options="bulkFertilizerOptions" :disabled="fertilizePending" />
       <p class="mt-3 text-sm text-ink-3">
-        可施肥 {{ bulkFertilizerCount }} 株作物
+        当前肥种可施肥 {{ bulkFertilizerCount }} 株作物（普通肥 {{ bulkNormalFertilizerCount }} 株 / 有机肥 {{ bulkOrganicFertilizerCount }} 株）
       </p>
     </ConfirmModal>
     <ConfirmModal
       :show="confirmVisible"
       :title="confirmConfig.title"
       :message="confirmConfig.message"
+      :loading="operating"
       @confirm="executeOperate"
-      @cancel="confirmVisible = false"
+      @cancel="closeOperateConfirm"
     />
 
     <ConfirmModal

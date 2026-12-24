@@ -11,6 +11,7 @@ import { activityHasGameplay } from '@/components/activity/gameplays'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
 import { useAccountStore } from '@/stores/account'
 import { normalizeActivityDirectory, useActivityCenterStore } from '@/stores/activity-center'
+import { useToastStore } from '@/stores/toast'
 import PetMascot from './PetMascot.vue'
 import { useActivityClock } from './useActivityClock'
 
@@ -22,6 +23,7 @@ const emit = defineEmits<{
 
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
+const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { activities: farmActivities, season, shop, solarTerms, constellation, qixi, qingMei, charity, weather, loading: farmLoading, error: farmError, loadedAccountId: farmLoadedAccountId, serverClockOffset: farmClockOffset } = storeToRefs(activityStore)
 const { serverNow: farmNow } = useActivityClock()
@@ -43,6 +45,9 @@ const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
 })
 const yishuDateFormatter = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'short',
@@ -179,6 +184,14 @@ async function load(force = false) {
   return force ? activityStore.refresh(accountId()) : activityStore.lazyLoad(accountId())
 }
 
+async function manualRefresh() {
+  const ok = await load(true)
+  if (!ok && accountId()) {
+    const detail = error.value || (props.space === 'ranch' ? ranchError.value : '')
+    toast.error(`活动列表刷新失败${detail ? `：${detail}` : ''}，请稍后重试`)
+  }
+}
+
 watch(currentAccountId, () => {
   if (props.space === 'ranch')
     void load(true)
@@ -220,7 +233,8 @@ function isStandingActivity(activity: ActivityDirectoryItemDto) {
 const timedActivities = computed(() => displayActivities.value.filter(activity => !isStandingActivity(activity)))
 const standingActivities = computed(() => displayActivities.value.filter(isStandingActivity))
 /** 进行中与即将开始的限时活动用大卡片；已结束的折叠到往期列表。 */
-const currentActivities = computed(() => timedActivities.value.filter(activity => activityStatus(activity) !== 'ended'))
+const currentActivities = computed(() => timedActivities.value.filter(activity => activityStatus(activity) === 'active'))
+const upcomingActivities = computed(() => timedActivities.value.filter(activity => activityStatus(activity) === 'upcoming'))
 interface PastActivityRow { key: string, name: string, activity: ActivityDirectoryItemDto, ids: string[] }
 /** 同名同时间的往期条目（同一活动的多个子 ID）合并成一行，沿用目录排序。 */
 const pastActivities = computed(() => {
@@ -271,7 +285,7 @@ const pastOpen = ref(false)
 const pickerSummary = computed(() => {
   if (!hasActivities.value)
     return '按当前账号读取活动'
-  const parts = [`${currentActivities.value.length} 个进行中`]
+  const parts = [`进行中 ${currentActivities.value.length}`, `即将开始 ${upcomingActivities.value.length}`]
   if (standingActivities.value.length)
     parts.push(`${standingActivities.value.length} 项常驻`)
   if (pastActivities.value.length)
@@ -334,6 +348,21 @@ function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
     return `${end} 结束`
   return '活动时间待定'
 }
+const upcomingDateFormatter = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+function activityPeriodLabel(activity: ActivityDirectoryItemDto) {
+  if (activityStatus(activity) === 'upcoming') {
+    const startTime = validActivityTime(activity.startTime)
+    if (startTime !== null)
+      return `预计 ${upcomingDateFormatter.format(startTime)} 开启`
+  }
+  return formatActivityPeriod(activity)
+}
 const rulesSources = {
   activity: '游戏内活动说明',
   group: '游戏内活动组说明',
@@ -366,7 +395,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
           <span class="i-carbon-calendar" aria-hidden="true" />
           节令日历
         </RouterLink>
-        <NButton :loading="loading" :disabled="!currentAccountId" @click="load(true)">
+        <NButton :loading="loading" :disabled="!currentAccountId" @click="manualRefresh">
           <template #icon>
             <span class="i-carbon-renew" />
           </template>
@@ -400,6 +429,12 @@ function openActivity(activity: ActivityDirectoryItemDto) {
       </button>
     </div>
     <div v-else class="picker-sections">
+      <div v-if="error && hasActivities" class="directory-error-banner" role="alert">
+        <span>活动列表刷新失败：{{ error }}（当前显示上次结果）</span>
+        <button type="button" :disabled="loading" @click="manualRefresh">
+          重试
+        </button>
+      </div>
       <section class="picker-section" aria-labelledby="current-activities-title">
         <h3 id="current-activities-title" class="picker-section__title">
           进行中<small>{{ currentActivities.length }}</small>
@@ -419,13 +454,14 @@ function openActivity(activity: ActivityDirectoryItemDto) {
               <span class="activity-entry__status">{{ activityStatusLabel(activity) }}</span>
             </span>
             <strong>{{ activityDisplayName(activity) }}</strong>
-            <span class="activity-entry__period">{{ formatActivityPeriod(activity) }}</span>
+            <span class="activity-entry__period">{{ activityPeriodLabel(activity) }}</span>
             <span class="activity-entry__footer">
               <small>{{ activity.id }}</small>
               <span v-if="activityCanOpen(activity)">查看详情 <span class="i-carbon-arrow-right" /></span>
               <span v-else-if="activityHasRules(activity)">查看说明 <span class="i-carbon-document" /></span>
               <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
-              <span v-else>等待活动适配 <span class="i-carbon-locked" /></span>
+              <span v-else-if="activity.gameplayKey === 'yishuhuanfu'">交易时段未开放（详见活动规则）</span>
+              <span v-else>暂不可进入 <span class="i-carbon-locked" /></span>
             </span>
           </button>
         </div>
@@ -437,20 +473,49 @@ function openActivity(activity: ActivityDirectoryItemDto) {
         <div v-if="standingActivities.length" class="standing-strip" aria-label="常驻与福利">
           <span class="standing-strip__label">常驻</span>
           <component
-            :is="activityCanOpen(activity) ? 'button' : 'span'"
+            :is="activityCardInteractive(activity) ? 'button' : 'span'"
             v-for="activity in standingActivities"
             :key="activity.id"
-            :type="activityCanOpen(activity) ? 'button' : undefined"
+            :type="activityCardInteractive(activity) ? 'button' : undefined"
             class="standing-chip"
-            :class="{ 'standing-chip--supported': activityCanOpen(activity) }"
-            @click="activityCanOpen(activity) && openActivity(activity)"
+            :class="{ 'standing-chip--supported': activityCardInteractive(activity) }"
+            @click="openActivity(activity)"
           >
             <span class="standing-chip__icon" :class="isNewbieActivity(activity) ? 'i-carbon-gift' : 'i-carbon-calendar'" aria-hidden="true" />
             <strong>{{ activity.name }}</strong>
             <span class="standing-chip__desc">{{ standingDescription(activity) }}</span>
             <span class="standing-chip__meta">{{ standingPeriod(activity) }}<template v-if="isNewbieActivity(activity) && !activityCanOpen(activity)"> · 资格以游戏内为准</template></span>
-            <span v-if="activityCanOpen(activity)" class="i-carbon-arrow-right" aria-hidden="true" />
+            <span v-if="activityCardInteractive(activity)" class="i-carbon-arrow-right" aria-hidden="true" />
           </component>
+        </div>
+      </section>
+
+      <section v-if="upcomingActivities.length" class="picker-section" aria-labelledby="upcoming-activities-title">
+        <h3 id="upcoming-activities-title" class="picker-section__title">
+          即将开始<small>{{ upcomingActivities.length }}</small>
+        </h3>
+        <div class="picker-list">
+          <button
+            v-for="activity in upcomingActivities"
+            :key="activity.id"
+            type="button"
+            class="activity-entry activity-entry--upcoming"
+            :class="{ 'activity-entry--supported': activityCardInteractive(activity) }"
+            :disabled="!activityCardInteractive(activity)"
+            @click="openActivity(activity)"
+          >
+            <span class="activity-entry__topline">
+              <span class="activity-entry__icon"><PetMascot v-if="activity.gameplayKey === 'pet'" stage="puppy" class="activity-entry__pet" /><img v-else-if="activityIconSrc(activity)" :src="activityIconSrc(activity)" alt="" width="36" height="36" style="object-fit: contain"><span v-else class="i-carbon-calendar" /></span>
+              <span class="activity-entry__status">未开始</span>
+            </span>
+            <strong>{{ activityDisplayName(activity) }}</strong>
+            <span class="activity-entry__period">{{ activityPeriodLabel(activity) }}</span>
+            <span class="activity-entry__footer">
+              <small>{{ activity.id }}</small>
+              <span v-if="activityHasRules(activity)">查看说明 <span class="i-carbon-document" /></span>
+              <span v-else>活动未开始 <span class="i-carbon-locked" /></span>
+            </span>
+          </button>
         </div>
       </section>
 
@@ -558,6 +623,29 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   width: 100%;
   flex-direction: column;
   gap: 24px;
+}
+
+.directory-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(201, 95, 102, 0.3);
+  border-radius: 10px;
+  color: #9a4048;
+  background: rgba(250, 233, 234, 0.92);
+  font-size: 13px;
+}
+
+.directory-error-banner button {
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
 }
 
 .picker-section {

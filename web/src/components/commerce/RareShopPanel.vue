@@ -7,19 +7,22 @@ import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { useToastStore } from '@/stores/toast'
+import { purchaseMaxCount } from '@/utils/purchase-count'
 
 const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error, notice } = storeToRefs(commerceStore)
+const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error, actionError, notice } = storeToRefs(commerceStore)
 
 const selected = ref<RareShopSlotDto | null>(null)
-const count = ref(1)
+const countInput = ref('1')
+const showAdRefreshConfirm = ref(false)
 const loadedAt = ref(Date.now())
 const tick = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | null = null
@@ -85,16 +88,39 @@ const status = computed(() => {
   return `${formatClock(refreshAt.value)} 轮换（${left}）`
 })
 
+const purchasePending = computed(() => rarePurchasingIndex.value !== null)
 const maxCount = computed(() => {
   const slot = selected.value
   if (!slot)
-    return 1
-  // 可买上限 = 剩余颗数；余额不够时压到余额能买的数量。
-  const affordable = slot.price.count > 0 && slot.price.balance !== null
-    ? Math.floor(slot.price.balance / slot.price.count)
-    : slot.remaining
-  return Math.max(1, Math.min(slot.remaining || 1, affordable, 999))
+    return 0
+  // 上限取剩余库存、余额可负担数与硬上限的较小值；余额未知时不开放提交。
+  return purchaseMaxCount({
+    limitRemaining: slot.remaining,
+    cap: 999,
+    costs: slot.price.count > 0 ? [{ id: slot.price.id, count: slot.price.count, balance: slot.price.balance }] : [],
+  })
 })
+const numericInput = computed(() => {
+  const value = countInput.value.trim()
+  if (!/^\d+$/.test(value))
+    return null
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+})
+const countPreview = computed(() => maxCount.value < 1 ? 0 : Math.max(1, Math.min(maxCount.value, numericInput.value ?? 1)))
+const purchaseInputError = computed(() => {
+  const slot = selected.value
+  if (!slot)
+    return ''
+  if (slot.price.count > 0 && slot.price.balance == null)
+    return '货币余额未确认，请刷新稀有商店后再试'
+  if (maxCount.value < 1)
+    return '该商品已达限购或剩余可购买数量为 0'
+  if (numericInput.value === null || numericInput.value > maxCount.value)
+    return `请输入 1～${maxCount.value} 之间的整数数量`
+  return ''
+})
+const totalCostPreview = computed(() => (selected.value?.price.count || 0) * (numericInput.value ?? 1))
 
 function load() {
   commerceStore.fetchRare(String(currentAccountId.value || ''))
@@ -106,37 +132,60 @@ function canBuy(slot: RareShopSlotDto) {
 function choose(slot: RareShopSlotDto) {
   if (!canBuy(slot))
     return
+  commerceStore.clearActionError()
   selected.value = slot
-  count.value = maxCount.value
+  countInput.value = '1'
+}
+function closePurchase() {
+  if (purchasePending.value)
+    return
+  selected.value = null
+  commerceStore.clearActionError()
+}
+function setCount(value: number) {
+  countInput.value = String(Math.max(1, Math.min(Math.max(1, maxCount.value), Math.floor(value) || 1)))
 }
 
-async function refreshByAd() {
+function refreshByAd() {
+  const id = String(currentAccountId.value || '')
+  if (!id || rareRefreshing.value)
+    return
+  showAdRefreshConfirm.value = true
+}
+
+async function confirmAdRefresh() {
   const id = String(currentAccountId.value || '')
   if (!id || rareRefreshing.value)
     return
   const ok = await commerceStore.refreshRare(id)
+  showAdRefreshConfirm.value = false
   if (ok)
-    toast.success(notice.value || '稀有货架已刷新')
+    toast.success(notice.value || '商品列表已刷新')
   else
-    toast.error(error.value || '看广告刷新失败')
+    toast.error(actionError.value || '稀有货架刷新失败')
 }
 
 async function confirmPurchase() {
   const slot = selected.value
-  if (!slot)
+  if (!slot || purchasePending.value || purchaseInputError.value)
     return
-  const ok = await commerceStore.purchaseRare(String(currentAccountId.value || ''), slot, count.value)
+  // 提交前兜底夹取到 [1, maxCount] 整数；即使异常输入也绝不把越界数量发给后端。
+  const safeCount = Math.max(1, Math.min(maxCount.value, Math.floor(Number(countInput.value) || 1)))
+  countInput.value = String(safeCount)
+  const ok = await commerceStore.purchaseRare(String(currentAccountId.value || ''), slot, safeCount)
   if (ok) {
-    toast.success(notice.value || '购买成功')
     selected.value = null
+    toast.success(notice.value || '购买成功')
   }
   else {
-    toast.error(error.value || '购买失败')
+    // 失败保留弹窗与数量草稿，具体错误在弹窗内联横幅常驻显示。
+    toast.error(actionError.value || '购买失败')
   }
 }
 
 watch(currentAccountId, () => {
   selected.value = null
+  showAdRefreshConfirm.value = false
   load()
 })
 watch(rare, () => {
@@ -188,7 +237,7 @@ onBeforeUnmount(() => {
         <template #icon>
           <span class="i-carbon-video" />
         </template>
-        看广告刷新
+        {{ rareRefreshing ? '刷新处理中…' : '看广告刷新' }}
       </NButton>
     </div>
 
@@ -207,6 +256,12 @@ onBeforeUnmount(() => {
       </li>
     </ul>
 
+    <div v-if="actionError && !selected" class="shop-message" role="alert">
+      <span>{{ actionError }}</span>
+      <button type="button" title="关闭错误提示" aria-label="关闭错误提示" @click="commerceStore.clearActionError">
+        <span class="i-carbon-close" />
+      </button>
+    </div>
     <div v-if="(error && rare) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
       <span>{{ error || notice }}</span>
       <button type="button" title="关闭消息" aria-label="关闭消息" @click="commerceStore.clearMessages">
@@ -223,7 +278,12 @@ onBeforeUnmount(() => {
         重新读取
       </NButton>
     </EmptyState>
-    <EmptyState v-else-if="!rare?.goods.length" title="当前没有稀有种子" description="可点击上方「看广告刷新」换架后再来购买" icon="i-carbon-flash" />
+    <EmptyState
+      v-else-if="!rare?.goods.length"
+      title="当前没有稀有种子"
+      :description="adSupported ? '可点击上方「看广告刷新」换架后再来购买' : '当前平台不支持广告刷新，请等待自然刷新或手动刷新页面'"
+      icon="i-carbon-flash"
+    />
     <section v-else class="rare-grid" aria-live="polite">
       <article
         v-for="slot in rare.goods"
@@ -247,11 +307,13 @@ onBeforeUnmount(() => {
           <p class="rare-card__status" :class="{ 'is-warn': !slot.available }">
             {{ slot.status === 'soldout' ? '已售罄' : slot.status === 'insufficient' ? '余额不足' : slot.status === 'unavailable' ? '暂不可购买' : slot.affordable === null ? '余额未确认' : '可购买' }}
           </p>
+          <p class="rare-card__total">剩余 {{ slot.remaining }} 份 · 全买需 {{ slotTotal(slot).toLocaleString() }} {{ slot.price.name }}</p>
         </div>
         <div class="rare-card__buy">
-          <div class="rare-price" :title="`单颗 ${slot.price.count.toLocaleString()} ${slot.price.name}`">
+          <div class="rare-price" :title="`单价 ${slot.price.count.toLocaleString()} ${slot.price.name}`">
+            <span class="rare-price__label">单价</span>
             <CommerceItemImage :src="slot.price.image" :alt="slot.price.name" size="sm" />
-            <strong>{{ slotTotal(slot).toLocaleString() }}</strong>
+            <strong>{{ slot.price.count.toLocaleString() }}</strong>
           </div>
           <NButton
             size="small"
@@ -269,8 +331,11 @@ onBeforeUnmount(() => {
 
     <NModal
       :show="!!selected"
-      :auto-focus="false"
-      @update:show="show => { if (!show) selected = null }"
+      :closable="!purchasePending"
+      :mask-closable="!purchasePending"
+      :close-on-esc="!purchasePending"
+      :auto-focus="true"
+      @update:show="show => { if (!show) closePurchase() }"
     >
       <NCard
         class="rare-dialog"
@@ -279,43 +344,57 @@ onBeforeUnmount(() => {
         title="购买稀有种子"
         size="medium"
         :bordered="false"
-        :closable="true"
-        @close="selected = null"
+        :closable="!purchasePending"
+        @close="closePurchase"
       >
         <template v-if="selected">
           <div class="rare-dialog__item">
             <CommerceItemImage :src="selected.reward.image" :alt="selected.reward.name" size="md" />
             <div>
               <strong>{{ selected.reward.name }}</strong>
-              <p>每份 ×1（1 颗种子）· 单颗 {{ selected.price.name }} {{ selected.price.count.toLocaleString() }}<span v-if="selected.totalLimit > 0"> · 限购 {{ selected.boughtCount }}/{{ selected.totalLimit }}</span></p>
+              <p>每份 ×1（1 颗种子）· 单价 {{ selected.price.name }} {{ selected.price.count.toLocaleString() }}<span v-if="selected.totalLimit > 0"> · 限购 {{ selected.boughtCount }}/{{ selected.totalLimit }}</span></p>
+              <p>本格剩余 {{ selected.remaining }} 份 · 全买需 {{ slotTotal(selected).toLocaleString() }} {{ selected.price.name }}</p>
             </div>
           </div>
           <div class="rare-dialog__count">
             <span>购买数量</span>
             <div class="rare-stepper">
-              <button type="button" aria-label="减少数量" :disabled="count <= 1" @click="count = Math.max(1, count - 1)">−</button>
-              <input v-model.number="count" type="number" min="1" :max="maxCount" aria-label="购买数量">
-              <button type="button" aria-label="增加数量" :disabled="count >= maxCount" @click="count = Math.min(maxCount, count + 1)">+</button>
-              <button type="button" class="rare-stepper__max" :disabled="count >= maxCount" @click="count = maxCount">最大</button>
+              <button type="button" aria-label="减少数量" :disabled="purchasePending || countPreview <= 1" @click="setCount(countPreview - 1)">−</button>
+              <input type="number" min="1" :max="maxCount" :value="countInput" :disabled="purchasePending" aria-label="购买数量" @input="countInput = ($event.target as HTMLInputElement).value">
+              <button type="button" aria-label="增加数量" :disabled="purchasePending || maxCount < 1 || countPreview >= maxCount" @click="setCount(countPreview + 1)">+</button>
+              <button type="button" class="rare-stepper__max" :disabled="purchasePending || maxCount < 1 || countPreview >= maxCount" @click="setCount(maxCount)">最大</button>
             </div>
           </div>
           <p class="rare-dialog__total">
-            合计 {{ (selected.price.count * count).toLocaleString() }} {{ selected.price.name }}
+            合计 {{ totalCostPreview.toLocaleString() }} {{ selected.price.name }}
             <span v-if="selected.price.balance !== null">· 余额 {{ selected.price.balance.toLocaleString() }}</span>
+            <span>· 最多可买 {{ maxCount }} 份</span>
           </p>
+          <p v-if="purchaseInputError" class="rare-dialog__error" role="alert">{{ purchaseInputError }}</p>
+          <p v-if="actionError" class="rare-dialog__error" role="alert">{{ actionError }}</p>
         </template>
         <template #footer>
           <div class="rare-dialog__actions">
-            <NButton secondary @click="selected = null">
+            <NButton secondary :disabled="purchasePending" @click="closePurchase">
               取消
             </NButton>
-            <NButton type="primary" :loading="rarePurchasingIndex !== null" @click="confirmPurchase">
-              确定购买
+            <NButton type="primary" :loading="purchasePending" :disabled="purchasePending || !!purchaseInputError" @click="confirmPurchase">
+              {{ purchasePending ? '购买中…' : '确定购买' }}
             </NButton>
           </div>
         </template>
       </NCard>
     </NModal>
+
+    <ConfirmModal
+      :show="showAdRefreshConfirm"
+      title="确认看广告刷新"
+      message="将消耗本周期 1 次刷新机会并替换当前未购买商品，且需在 30 秒内完成广告校验与换架确认。确认后继续？"
+      confirm-text="确认刷新"
+      :loading="rareRefreshing"
+      @cancel="showAdRefreshConfirm = false"
+      @confirm="confirmAdRefresh"
+    />
   </div>
 </template>
 
@@ -509,6 +588,26 @@ onBeforeUnmount(() => {
 
 .rare-card__status.is-warn {
   color: var(--ui-warning);
+}
+
+.rare-card__total {
+  margin: 3px 0 0;
+  color: var(--ui-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rare-price__label {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.rare-dialog__error {
+  margin-top: 10px !important;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ui-danger) !important;
+  background: var(--ui-danger-soft);
 }
 
 .rare-card__buy {

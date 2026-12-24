@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NTab } from 'naive-ui/es/tabs'
 import { ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import BagPanel from '@/components/BagPanel.vue'
 import FarmPanel from '@/components/FarmPanel.vue'
 import PageTabs from '@/components/PageTabs.vue'
@@ -11,8 +11,14 @@ import TaskPanel from '@/components/TaskPanel.vue'
 type PersonalTab = 'farm' | 'pet' | 'bag' | 'task'
 
 const route = useRoute()
+const router = useRouter()
 const PERSONAL_TABS: PersonalTab[] = ['farm', 'pet', 'bag', 'task']
-const currentTab = ref<PersonalTab>(PERSONAL_TABS.includes(route.query.tab as PersonalTab) ? route.query.tab as PersonalTab : 'farm')
+
+function parsePersonalTab(value: unknown): PersonalTab | null {
+  return typeof value === 'string' && PERSONAL_TABS.includes(value as PersonalTab) ? value as PersonalTab : null
+}
+
+const currentTab = ref<PersonalTab>(parsePersonalTab(route.query.tab) || 'farm')
 
 const tabPanels: Record<PersonalTab, any> = {
   farm: FarmPanel,
@@ -23,9 +29,17 @@ const tabPanels: Record<PersonalTab, any> = {
 
 const visitedTabs = ref<PersonalTab[]>([currentTab.value])
 
+watch(() => route.query.tab, (queryTab) => {
+  const next = parsePersonalTab(queryTab)
+  if (next && next !== currentTab.value)
+    currentTab.value = next
+})
+
 watch(currentTab, (tab) => {
   if (!visitedTabs.value.includes(tab))
     visitedTabs.value.push(tab)
+  if (route.query.tab !== tab)
+    void router.replace({ query: { ...route.query, tab } }).catch(() => {})
 })
 </script>
 

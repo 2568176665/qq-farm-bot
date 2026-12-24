@@ -12,12 +12,12 @@ import { useActivityCenterStore } from '@/stores/activity-center'
 import { useActivityClock } from './useActivityClock'
 
 const props = defineProps<{ entryTab: ActivityTab }>()
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: [], 'update:entryTab': [tab: ActivityTab] }>()
 
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { season, shop, solarTerms, constellation, actions, tabBadges, loading, error, pendingActions } = storeToRefs(activityStore)
+const { season, shop, solarTerms, constellation, actions, tabBadges, loading, error, actionError, notice, pendingActions } = storeToRefs(activityStore)
 const activeTab = ref<ActivityTab>(props.entryTab)
 const selectedShopGoods = ref<ShopGoodsDto | null>(null)
 const { serverNow, remaining } = useActivityClock()
@@ -57,7 +57,16 @@ async function exchangeShopGoods(goodsId: string, count: number) {
 watch(activeTab, (tab) => {
   if (tab !== 'shop' && !pendingActions.value.exchange)
     selectedShopGoods.value = null
+  if (tab !== props.entryTab)
+    emit('update:entryTab', tab)
 })
+watch(() => props.entryTab, (tab) => {
+  if (tab && tab !== activeTab.value)
+    activeTab.value = tab
+})
+function dismissBanner() {
+  activityStore.clearActionMessages()
+}
 </script>
 
 <template>
@@ -71,9 +80,13 @@ watch(activeTab, (tab) => {
         <div class="activity-spinner" /><strong>正在加载活动</strong>
       </div>
       <template v-else>
-        <div v-if="error" class="activity-message" role="status">
-          <span>{{ error }}</span><button type="button" :disabled="loading" @click="refreshActivity">
+        <div v-if="error || actionError || notice" class="activity-message" :class="{ success: !!notice && !error && !actionError }" role="status">
+          <span>{{ actionError || error || notice }}</span>
+          <button v-if="error" type="button" :disabled="loading" @click="refreshActivity">
             重试
+          </button>
+          <button v-if="actionError || notice" type="button" @click="dismissBanner">
+            关闭
           </button>
         </div>
         <main class="activity-content" :class="{ 'activity-content--travel': activeTab === 'travel' }">

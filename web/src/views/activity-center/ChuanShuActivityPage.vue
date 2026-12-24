@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import ActivityShell from '@/components/activity/ActivityShell.vue'
 import { ChuanshuPassTab } from '@/components/activity/gameplays/chuanshu'
 import { useAccountStore } from '@/stores/account'
@@ -9,6 +10,7 @@ import { useTravelStore } from '@/stores/travel'
 /** 活动「川蜀纪行」只保留战令 pass；宠物旅行是长期玩法，已移到「个人 → 宠物 → 旅行」。 */
 const emit = defineEmits<{ back: [] }>()
 
+const router = useRouter()
 const accountStore = useAccountStore()
 const travelStore = useTravelStore()
 const { currentAccountId } = storeToRefs(accountStore)
@@ -41,12 +43,32 @@ async function refresh() {
   await travelStore.loadPass(id)
 }
 
+const navItems = [
+  { key: 'pass', label: '战令', current: true, travelTab: '' },
+  { key: 'trip', label: '宠物旅行', current: false, travelTab: 'trip' },
+  { key: 'map', label: '同游地图', current: false, travelTab: 'map' },
+  { key: 'memory', label: '明信片纪念', current: false, travelTab: 'memory' },
+] as const
+
+function openFeature(item: typeof navItems[number]) {
+  if (item.current || !item.travelTab)
+    return
+  void router.push({
+    path: '/personal',
+    query: { tab: 'pet', sub: 'travel', travelTab: item.travelTab },
+  })
+}
+
+let timer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   refresh()
-  const timer = setInterval(() => {
+  timer = setInterval(() => {
     now.value = Math.floor(Date.now() / 1000)
   }, 30000)
-  window.addEventListener('beforeunload', () => clearInterval(timer), { once: true })
+})
+onUnmounted(() => {
+  if (timer)
+    clearInterval(timer)
 })
 
 function claimPass() {
@@ -70,20 +92,39 @@ function claimPass() {
         </button>
       </header>
 
+      <nav class="chuanshu__nav" aria-label="川蜀玩法导航">
+        <div class="chuanshu__nav-items">
+          <button
+            v-for="item in navItems"
+            :key="item.key"
+            type="button"
+            class="chuanshu__nav-btn"
+            :class="{ 'chuanshu__nav-btn--current': item.current }"
+            :aria-current="item.current ? 'page' : undefined"
+            @click="openFeature(item)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
+        <p class="chuanshu__nav-tip">
+          宠物旅行已升级为长期玩法，位于「个人 → 宠物 → 旅行」，战令仍保留在本页。
+        </p>
+      </nav>
+
       <div v-if="!currentAccountId" class="chuanshu__state">
         请先选择账号
       </div>
       <div v-else-if="passLoading && !pass" class="chuanshu__state">
-        正在读取川蜀纪行…
+        正在读取川蜀纪行战令…
       </div>
-      <div v-else-if="error && !pass" class="chuanshu__state chuanshu__state--error">
-        <span>{{ error }}</span>
-        <button type="button" @click="refresh">
-          重试
+      <div v-else-if="!pass" class="chuanshu__state chuanshu__state--error">
+        <span>{{ error || '暂未获取到战令数据' }}</span>
+        <button type="button" :disabled="passLoading" @click="refresh">
+          {{ passLoading ? '重试中…' : '重试' }}
         </button>
       </div>
 
-      <main v-else class="chuanshu__body">
+      <main v-else-if="pass" class="chuanshu__body">
         <ChuanshuPassTab
           :pass="pass"
           :pending="pendingMap.claimPass"
@@ -158,6 +199,47 @@ function claimPass() {
   color: var(--ui-ink);
   border-color: var(--ui-border-strong);
 }
+.chuanshu__nav {
+  margin: 4px 18px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, #c96a35 36%, var(--ui-border));
+  border-radius: var(--ui-radius-card);
+  background: color-mix(in srgb, #fbeee2 55%, var(--ui-surface-solid));
+}
+.chuanshu__nav-items {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.chuanshu__nav-btn {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-ink);
+  background: var(--ui-surface-solid);
+  cursor: pointer;
+}
+.chuanshu__nav-btn:hover {
+  border-color: #c96a35;
+  color: #c96a35;
+}
+.chuanshu__nav-btn--current {
+  border-color: #c96a35;
+  color: #fff;
+  background: #c96a35;
+  cursor: default;
+}
+.chuanshu__nav-btn--current:hover {
+  color: #fff;
+}
+.chuanshu__nav-tip {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted);
+}
 .chuanshu__body {
   flex: 1;
   min-height: 0;
@@ -189,6 +271,13 @@ function claimPass() {
 @media (max-width: 720px) {
   .chuanshu__head {
     padding: 12px 12px 8px;
+  }
+  .chuanshu__nav {
+    margin: 4px 12px 0;
+    padding: 10px;
+  }
+  .chuanshu__nav-items {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .chuanshu__body {
     padding: 12px 12px 18px;

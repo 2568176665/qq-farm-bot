@@ -7,13 +7,13 @@ import type {
   CloseFriendRelationOptionDto,
 } from '@/stores/close-friend'
 import { storeToRefs } from 'pinia'
-import { useModalA11y } from '@/composables/use-modal-a11y'
-import BaseBadge from '@/components/ui/BaseBadge.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
+import { useModalA11y } from '@/composables/use-modal-a11y'
 import { useAccountStore } from '@/stores/account'
 import { useCloseFriendStore } from '@/stores/close-friend'
 import { useStatusStore } from '@/stores/status'
@@ -25,8 +25,7 @@ import { useToastStore } from '@/stores/toast'
  * 读四项：密友列表、收到的申请、可建立关系的好友、互助记录；写操作有
  * 申请 / 接受 / 拒绝 / 解除 / 改称谓 / 领取奖励 / 标记互动已读，
  * 全部走同一套后端接口与前置校验。
- * 关系类型和称谓是固定选项（客户端配置表 FriendIntimacyRelation / Remark 实证），
- * 选项由后端下发。互动记录有未读时进入页面自动标记一次已读。
+ * 关系类型和称谓是固定选项，由后端下发。互动与申请的未读徽章保留到用户主动查看或标为已读后才消除。
  * 顶部与卡片图标取自游戏内密友贴图（gui/texture/friendintimacy 图集切片）。
  */
 const accountStore = useAccountStore()
@@ -53,6 +52,7 @@ const applications = computed<CloseFriendApplicationDto[]>(() => overview.value?
 const candidates = computed<CloseFriendCandidateDto[]>(() => overview.value?.candidates?.candidates ?? [])
 const interactions = computed<CloseFriendInteractionDto[]>(() => overview.value?.interactions?.interactions ?? [])
 const unreadApplications = computed(() => overview.value?.applications?.unreadCount ?? 0)
+const unreadInteractions = computed(() => Number(overview.value?.interactions?.unread) || 0)
 const weeklies = computed(() => overview.value?.weeklies ?? [])
 
 function weeklyFor(gid: string) {
@@ -117,35 +117,99 @@ function markAvatarError(key: string) {
 }
 
 async function load(force = false) {
-  if (!currentAccountId.value)
+  const acc = String(currentAccountId.value || '')
+  if (!acc)
     return
   avatarErrors.value = new Set()
+  // 显式加载目标账号：只有这里（及首次加载）才切换 store 当前展示账号。
+  closeFriendStore.setActiveAccount(acc)
   void closeFriendStore.fetchOptions()
-  await closeFriendStore.fetchOverview(currentAccountId.value, force)
-  if (error.value) {
+  await closeFriendStore.fetchOverview(acc, force)
+  if (acc === String(currentAccountId.value || '') && error.value)
     toast.error(error.value)
-    return
-  }
-  void markInteractionsViewedIfNeeded()
-  void markApplicationsViewedIfNeeded()
 }
 
-/** 互动记录未读徽章：进入页面自动标记一次已读（每账号一次，失败静默）。 */
-const autoMarkedUnread = ref<Set<string>>(new Set())
+// ============ 未读：只有用户主动查看或点击标记后才消除徽章 ============
+const applicationsSectionRef = ref<HTMLElement | null>(null)
+const interactionsSectionRef = ref<HTMLElement | null>(null)
+const markingUnreadKind = ref<'' | 'applications' | 'interactions'>('')
+const highlightUnreadSection = ref<'' | 'applications' | 'interactions'>('')
+let highlightTimer: ReturnType<typeof setTimeout> | null = null
 
-async function markInteractionsViewedIfNeeded() {
-  const acc = String(currentAccountId.value || '')
-  const unread = Number(overview.value?.interactions?.unread) || 0
-  if (!acc || unread <= 0 || autoMarkedUnread.value.has(acc))
-    return
-  autoMarkedUnread.value = new Set(autoMarkedUnread.value).add(acc)
-  await closeFriendStore.markInteractionsViewed(Number(overview.value?.interactions?.page) || 1)
+function flashUnreadSection(kind: 'applications' | 'interactions') {
+  highlightUnreadSection.value = kind
+  if (highlightTimer)
+    clearTimeout(highlightTimer)
+  highlightTimer = setTimeout(() => { highlightUnreadSection.value = '' }, 2400)
+}
+
+async function markUnreadApplicationsByUser(showToast = true): Promise<boolean> {
+  if (markingUnreadKind.value || !currentAccountId.value)
+    return false
+  const gids = applications.value.filter(item => item.unread).map(item => String(item.gid))
+  if (gids.length === 0) {
+    if (showToast)
+      toast.info('当前列表没有未读申请')
+    return false
+  }
+  markingUnreadKind.value = 'applications'
+  try {
+    const ok = await closeFriendStore.markApplicationsViewed(gids)
+    if (!ok && showToast)
+      toast.warning('标记申请已读失败，请稍后重试')
+    else if (ok && showToast)
+      toast.success('已将申请标为已读')
+    return ok
+  }
+  finally {
+    markingUnreadKind.value = ''
+  }
+}
+
+async function markUnreadInteractionsByUser(showToast = true): Promise<boolean> {
+  if (markingUnreadKind.value || !currentAccountId.value)
+    return false
+  if (unreadInteractions.value <= 0) {
+    if (showToast)
+      toast.info('当前没有未读互动记录')
+    return false
+  }
+  markingUnreadKind.value = 'interactions'
+  try {
+    const ok = await closeFriendStore.markInteractionsViewed(Number(overview.value?.interactions?.page) || 1)
+    if (!ok && showToast)
+      toast.warning('标记互动已读失败，请稍后重试')
+    else if (ok && showToast)
+      toast.success('已将互动记录标为已读')
+    return ok
+  }
+  finally {
+    markingUnreadKind.value = ''
+  }
+}
+
+function viewUnreadApplications() {
+  applicationsSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  flashUnreadSection('applications')
+  void markUnreadApplicationsByUser(false).then(ok => {
+    if (!ok)
+      toast.warning('未能自动标记已读，可点击「全部标为已读」重试')
+  })
+}
+
+function viewUnreadInteractions() {
+  interactionsSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  flashUnreadSection('interactions')
+  void markUnreadInteractionsByUser(false).then(ok => {
+    if (!ok)
+      toast.warning('未能自动标记已读，可点击「全部标为已读」重试')
+  })
 }
 
 // ============ 写操作 ============
 const busyGid = ref('')
 
-/** 选项接口不可用时的兜底，取值来自解包配置表 FriendIntimacyRelation（已实证）。 */
+/** 选项接口不可用时的兜底选项。 */
 const FALLBACK_RELATIONS: CloseFriendRelationOptionDto[] = [
   { type: 1, name: '恋人', verified: true, maxCount: 1, minIntimacy: 100 },
   { type: 2, name: '姐妹', verified: true, maxCount: 5, minIntimacy: 100 },
@@ -189,39 +253,112 @@ function remarkOptionsOf(relationType: number) {
   return group?.options ?? []
 }
 
-async function runAction(gid: string, action: () => Promise<void>, okText: string) {
+/** 返回空字符串表示成功，否则返回错误信息；弹窗由调用方确认成功后自行关闭。 */
+async function runAction(
+  gid: string,
+  action: () => Promise<void>,
+  okText: string,
+  onError?: (message: string) => void,
+): Promise<string | null> {
   if (busyGid.value)
-    return
+    return '已有操作正在进行，请稍候'
   busyGid.value = gid
   try {
     await action()
     toast.success(okText)
+    return null
   }
   catch (cause: unknown) {
-    toast.error(getApiErrorMessage(cause, '操作失败'))
+    const message = getApiErrorMessage(cause, '操作失败')
+    toast.error(message)
+    onError?.(message)
+    return message
   }
   finally {
     busyGid.value = ''
   }
 }
 
-/** 建立关系弹窗：关系类型来自服务端下发选项，默认兄弟（唯一有抓包实证的取值）。 */
-const relationModal = ref({ show: false, gid: '', name: '', type: 3 })
+// ============ 建立关系弹窗 ============
+const relationModal = ref({ show: false, gid: '', name: '', type: 3, intimacy: 0, error: '' })
 const relationModalRef = ref<HTMLElement | null>(null)
-const relationModalA11y = useModalA11y(relationModalRef, () => relationModal.value.show, () => { relationModal.value = { ...relationModal.value, show: false } })
-function openRelation(gid: string, name: string) {
+
+function closeRelationModal(force = false) {
+  if (!force && busyGid.value)
+    return
+  relationModal.value = { ...relationModal.value, show: false, error: '' }
+}
+const relationModalA11y = useModalA11y(relationModalRef, () => relationModal.value.show, () => closeRelationModal())
+
+const relationCounts = computed(() => {
+  const counts: Record<number, number> = {}
+  for (const friend of friends.value) {
+    const type = Number(friend.relationType) || 0
+    counts[type] = (counts[type] || 0) + 1
+  }
+  return counts
+})
+
+function relationOptionState(option: CloseFriendRelationOptionDto) {
+  const maxCount = Number(option.maxCount ?? 5)
+  const minIntimacy = Number(option.minIntimacy ?? 100)
+  const currentCount = relationCounts.value[Number(option.type)] || 0
+  const currentIntimacy = Number(relationModal.value.intimacy) || 0
+  const reasons: string[] = []
+  if (currentCount >= maxCount)
+    reasons.push('已达关系人数上限')
+  if (currentIntimacy < minIntimacy)
+    reasons.push(`需亲密度 ${minIntimacy}（当前 ${currentIntimacy}）`)
+  return { maxCount, minIntimacy, currentCount, currentIntimacy, disabled: reasons.length > 0, reason: reasons.join('；') }
+}
+
+function relationOptionDisabled(type: number) {
+  const option = relationOptions.value.find(item => Number(item.type) === Number(type))
+  return !option || relationOptionState(option).disabled
+}
+
+function openRelation(gid: string, name: string, intimacy = 0) {
   if (busyGid.value)
     return
-  relationModal.value = { show: true, gid, name, type: 3 }
+  relationModal.value = { show: true, gid, name, type: 3, intimacy: Number(intimacy) || 0, error: '' }
+  if (relationOptionDisabled(relationModal.value.type)) {
+    const firstAvailable = relationOptions.value.find(item => !relationOptionState(item).disabled)
+    if (firstAvailable)
+      relationModal.value = { ...relationModal.value, type: firstAvailable.type }
+  }
+}
+
+function selectRelationType(type: number) {
+  if (busyGid.value || relationOptionDisabled(type))
+    return
+  relationModal.value = { ...relationModal.value, type, error: '' }
 }
 
 async function confirmRelation() {
   const { gid, type, show } = relationModal.value
-  if (!show)
+  if (!show || busyGid.value)
     return
-  const name = relationOptions.value.find(item => item.type === type)?.name || `类型 ${type}`
-  relationModal.value = { ...relationModal.value, show: false }
-  await runAction(gid, () => closeFriendStore.apply(gid, type), `已发送「${name}」关系申请`)
+  const accountAtStart = String(currentAccountId.value || '')
+  const option = relationOptions.value.find(item => Number(item.type) === Number(type))
+  if (!option || relationOptionState(option).disabled) {
+    relationModal.value = { ...relationModal.value, error: option ? relationOptionState(option).reason : '请选择可建立的关系类型' }
+    return
+  }
+  const name = option.name || `类型 ${type}`
+  relationModal.value = { ...relationModal.value, error: '' }
+  const failure = await runAction(
+    gid,
+    () => closeFriendStore.apply(gid, type),
+    `已发送「${name}」关系申请`,
+    message => {
+      if (relationModal.value.show && relationModal.value.gid === gid)
+        relationModal.value = { ...relationModal.value, error: message }
+    },
+  )
+  // 只有成功且弹窗仍是本次上下文才关闭；失败保留所选关系并内联显示原因。
+  if (!failure && relationModal.value.show && relationModal.value.gid === gid
+    && relationModal.value.type === type && currentAccountId.value === accountAtStart)
+    closeRelationModal(true)
 }
 
 function acceptFriend(gid: string) {
@@ -229,71 +366,186 @@ function acceptFriend(gid: string) {
 }
 
 const rejectTarget = ref<{ gid: string, name: string } | null>(null)
+const rejectError = ref('')
 
 function askReject(gid: string, name: string) {
   if (busyGid.value)
     return
+  rejectError.value = ''
   rejectTarget.value = { gid, name }
 }
 
 async function confirmReject() {
   const target = rejectTarget.value
-  if (!target)
+  if (!target || busyGid.value)
     return
-  await runAction(target.gid, () => closeFriendStore.reject(target.gid), '已拒绝密友申请')
-  rejectTarget.value = null
+  const accountAtStart = String(currentAccountId.value || '')
+  rejectError.value = ''
+  const failure = await runAction(
+    target.gid,
+    () => closeFriendStore.reject(target.gid),
+    '已拒绝密友申请',
+    message => { rejectError.value = message },
+  )
+  if (!failure && rejectTarget.value?.gid === target.gid && currentAccountId.value === accountAtStart) {
+    rejectTarget.value = null
+    rejectError.value = ''
+  }
 }
 
 const dissolveTarget = ref<{ gid: string, name: string } | null>(null)
+const dissolveError = ref('')
+
+function cancelReject() {
+  if (busyGid.value)
+    return
+  rejectTarget.value = null
+  rejectError.value = ''
+}
+
+function cancelDissolve() {
+  if (busyGid.value)
+    return
+  dissolveTarget.value = null
+  dissolveError.value = ''
+}
 
 function askDissolve(gid: string, name: string) {
   if (busyGid.value)
     return
+  dissolveError.value = ''
   dissolveTarget.value = { gid, name }
 }
 
 async function confirmDissolve() {
   const target = dissolveTarget.value
-  if (!target)
+  if (!target || busyGid.value)
     return
-  await runAction(target.gid, () => closeFriendStore.dissolve(target.gid), '已解除密友关系')
-  dissolveTarget.value = null
+  const accountAtStart = String(currentAccountId.value || '')
+  dissolveError.value = ''
+  const failure = await runAction(
+    target.gid,
+    () => closeFriendStore.dissolve(target.gid),
+    '已解除密友关系',
+    message => { dissolveError.value = message },
+  )
+  if (!failure && dissolveTarget.value?.gid === target.gid && currentAccountId.value === accountAtStart) {
+    dissolveTarget.value = null
+    dissolveError.value = ''
+  }
 }
 
-/** 称谓是固定选项，必须是服务端下发列表里的某一个；旧值不在列表内回落到第一项。 */
-const remarkModal = ref({ show: false, gid: '', name: '', value: '', relationType: 3 })
+// ============ 改称谓弹窗 ============
+const KEEP_REMARK_VALUE = '__keep_current_remark__'
+const remarkModal = ref({ show: false, gid: '', name: '', value: '', relationType: 3, currentRemark: '', error: '' })
 const remarkModalRef = ref<HTMLElement | null>(null)
-const remarkModalA11y = useModalA11y(remarkModalRef, () => remarkModal.value.show, () => { remarkModal.value = { ...remarkModal.value, show: false } })
-const remarkSelectOptions = computed(() => remarkOptionsOf(remarkModal.value.relationType).map(value => ({ label: value, value })))
+
+function closeRemarkModal(force = false) {
+  if (!force && busyGid.value)
+    return
+  remarkModal.value = { ...remarkModal.value, show: false, error: '' }
+}
+const remarkModalA11y = useModalA11y(remarkModalRef, () => remarkModal.value.show, () => closeRemarkModal())
+
+const remarkSelectOptions = computed(() => {
+  const list = remarkOptionsOf(remarkModal.value.relationType).map(value => ({ label: value, value }))
+  if (!remarkModal.value.currentRemark)
+    return list
+  return [{ label: '保持原称谓（不修改）', value: KEEP_REMARK_VALUE }, ...list]
+})
+
+const isCurrentRemarkInOptions = computed(() => remarkOptionsOf(remarkModal.value.relationType).includes(remarkModal.value.currentRemark))
+
+const canSaveRemark = computed(() => {
+  const value = String(remarkModal.value.value || '').trim()
+  return !!value
+    && value !== KEEP_REMARK_VALUE
+    && value !== remarkModal.value.currentRemark
+    && remarkOptionsOf(remarkModal.value.relationType).includes(value)
+})
 
 function openRemark(gid: string, name: string, current: string, relationType: number) {
   if (busyGid.value)
     return
   const allowed = remarkOptionsOf(relationType)
-  const value = allowed.includes(current) ? current : (allowed[0] ?? '')
-  remarkModal.value = { show: true, gid, name, value, relationType }
+  const currentValue = String(current || '').trim()
+  // 原称谓不在预设选项时绝不预填首项覆盖，默认保持原称谓；原值在选项中才默认选中原值。
+  const value = allowed.includes(currentValue)
+    ? currentValue
+    : (currentValue ? KEEP_REMARK_VALUE : '')
+  remarkModal.value = { show: true, gid, name, value, relationType, currentRemark: currentValue, error: '' }
 }
 
 async function saveRemark() {
-  const { gid, value, relationType, show } = remarkModal.value
-  if (!show || !gid)
+  const { gid, relationType, show, value } = remarkModal.value
+  if (!show || !gid || busyGid.value)
     return
+  if (String(value) === KEEP_REMARK_VALUE || !value) {
+    closeRemarkModal(true)
+    return
+  }
   const remark = String(value || '').trim()
   if (!remarkOptionsOf(relationType).includes(remark)) {
     toast.error('请从服务端下发的称谓选项里选择')
+    remarkModal.value = { ...remarkModal.value, error: '请从服务端下发的称谓选项里选择' }
     return
   }
-  remarkModal.value = { ...remarkModal.value, show: false }
-  await runAction(gid, () => closeFriendStore.setRemark(gid, remark), `称谓已改为「${remark}」`)
+  if (remark === remarkModal.value.currentRemark) {
+    closeRemarkModal(true)
+    return
+  }
+  const accountAtStart = String(currentAccountId.value || '')
+  remarkModal.value = { ...remarkModal.value, error: '' }
+  const failure = await runAction(
+    gid,
+    () => closeFriendStore.setRemark(gid, remark),
+    `称谓已改为「${remark}」`,
+    message => {
+      if (remarkModal.value.show && remarkModal.value.gid === gid)
+        remarkModal.value = { ...remarkModal.value, error: message }
+    },
+  )
+  if (!failure && remarkModal.value.show && remarkModal.value.gid === gid
+    && currentAccountId.value === accountAtStart)
+    closeRemarkModal(true)
 }
 
-// ============ 领取密友奖励 ============
-/**
- * ClaimCloseFriendReward 回包是空 body，服务端也不下发「已领取」标记，
- * 所以只能本地按 gid+时间戳去重：领过的行显示「已领取」，刷新前不重复发请求。
- */
+// ============ 领取密友奖励（按账号 sessionStorage 持久去重 + 重复领取幂等同步） ============
 const claimedKeys = ref<Set<string>>(new Set())
 const claimingKey = ref('')
+
+function claimedStorageKey(accountId: string) {
+  return `close_friend_claimed_keys:${accountId}`
+}
+
+function readPersistedClaimedKeys(accountId: string): Set<string> {
+  if (!accountId || typeof sessionStorage === 'undefined')
+    return new Set()
+  try {
+    const raw = sessionStorage.getItem(claimedStorageKey(accountId))
+    const parsed = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed.map(item => String(item || '')).filter(Boolean) : [])
+  }
+  catch {
+    return new Set()
+  }
+}
+
+function persistClaimedKeys(accountId: string, keys: Set<string>) {
+  if (!accountId || typeof sessionStorage === 'undefined')
+    return
+  try {
+    sessionStorage.setItem(claimedStorageKey(accountId), JSON.stringify(Array.from(keys).slice(-300)))
+  }
+  catch {
+    // 隐私模式或容量满时不影响本次会话内的去重。
+  }
+}
+
+function rememberClaimedKey(accountId: string, key: string) {
+  claimedKeys.value = new Set(claimedKeys.value).add(key)
+  persistClaimedKeys(accountId, claimedKeys.value)
+}
 
 function interactionKey(item: { gid: string, createdAt: number }) {
   return `${item.gid}-${item.createdAt}`
@@ -303,43 +555,65 @@ function isClaimed(item: { gid: string, createdAt: number }) {
   return claimedKeys.value.has(interactionKey(item))
 }
 
+function isAlreadyClaimedError(cause: unknown, message: string) {
+  const candidate = cause as any
+  const combined = [
+    message,
+    candidate?.message,
+    candidate?.response?.data?.error,
+    candidate?.response?.data?.message,
+  ].filter(Boolean).join(' ')
+  return /已领取|已被领取|已经领取|重复领取|奖励已领|不可重复领|already\s+(?:been\s+)?claimed|already\s+received|duplicate\s+(?:claim|reward)/i.test(combined)
+}
+
 async function claimReward(item: { gid: string, createdAt: number, eventType: number }) {
   const key = interactionKey(item)
   if (claimingKey.value || claimedKeys.value.has(key))
     return
+  const accountAtStart = String(currentAccountId.value || '')
   claimingKey.value = key
   try {
     await closeFriendStore.claimReward(item.gid, item.eventType || 1)
-    claimedKeys.value = new Set(claimedKeys.value).add(key)
+    rememberClaimedKey(accountAtStart, key)
     toast.success('奖励已领取')
   }
   catch (cause: unknown) {
-    toast.error(getApiErrorMessage(cause, '领取失败'))
+    const message = getApiErrorMessage(cause, '领取失败')
+    if (isAlreadyClaimedError(cause, message)) {
+      // 服务端判定此前已领取（如自动领取已发过）：同步本地已领状态并刷新概览，不让用户反复重试。
+      rememberClaimedKey(accountAtStart, key)
+      toast.info('该奖励此前已领取，已为你同步领取状态')
+      await closeFriendStore.fetchOverview(accountAtStart, true)
+    }
+    else {
+      toast.error(message)
+    }
   }
   finally {
     claimingKey.value = ''
   }
 }
 
-/** 申请未读：进入页面时把当前未读申请批量标记已读（每账号一次）。 */
-const autoMarkedApplications = ref<Set<string>>(new Set())
+claimedKeys.value = readPersistedClaimedKeys(String(currentAccountId.value || ''))
 
-async function markApplicationsViewedIfNeeded() {
-  const acc = String(currentAccountId.value || '')
-  if (!acc || autoMarkedApplications.value.has(acc))
-    return
-  const unread = applications.value.filter(item => item.unread).map(item => item.gid)
-  if (unread.length === 0)
-    return
-  autoMarkedApplications.value = new Set(autoMarkedApplications.value).add(acc)
-  await closeFriendStore.markApplicationsViewed(unread)
+/** 切账号立即关闭并重置所有弹窗输入与错误，避免把 A 的弹窗内容提交到 B。 */
+function closeAllDialogsForAccountSwitch() {
+  relationModal.value = { show: false, gid: '', name: '', type: 3, intimacy: 0, error: '' }
+  remarkModal.value = { show: false, gid: '', name: '', value: '', relationType: 3, currentRemark: '', error: '' }
+  rejectTarget.value = null
+  rejectError.value = ''
+  dissolveTarget.value = null
+  dissolveError.value = ''
+  if (highlightTimer)
+    clearTimeout(highlightTimer)
+  highlightUnreadSection.value = ''
+  markingUnreadKind.value = ''
 }
 
 watch(currentAccountId, () => {
-  claimedKeys.value = new Set()
-  autoMarkedUnread.value = new Set()
-  autoMarkedApplications.value = new Set()
-  load(false)
+  closeAllDialogsForAccountSwitch()
+  claimedKeys.value = readPersistedClaimedKeys(String(currentAccountId.value || ''))
+  void load(false)
 })
 onMounted(() => load(false))
 </script>
@@ -357,6 +631,10 @@ onMounted(() => load(false))
         <span class="i-carbon-user-follow self-center" />
         待处理 <strong class="text-base">{{ applications.length }}</strong> 条
         <span v-if="unreadApplications"> · {{ unreadApplications }} 未读</span>
+      </span>
+      <span v-if="unreadInteractions" class="flex items-baseline gap-1.5 border-l border-line pl-4 text-xs text-warning">
+        <span class="i-carbon-email self-center" />
+        互助记录 {{ unreadInteractions }} 未读
       </span>
       <span class="flex items-baseline gap-1.5 border-l border-line pl-4 text-xs text-ink-3">
         <span class="i-carbon-user-multiple self-center" />
@@ -428,7 +706,7 @@ onMounted(() => load(false))
               </span>
             </div>
 
-            <!-- 亲密度：数字 + 进度条 + 本周额度；粉橘果冻条配色来自游戏内亲密度条 -->
+            <!-- 亲密度：数字 + 进度条 + 本周额度；粉橘果冻条配色来自游戏内贴图 -->
             <div class="min-w-[9rem] flex-1">
               <div class="flex items-baseline gap-1.5 text-xs text-ink-2">
                 <img src="/friend-assets/icon-heart.png" alt="" width="16" height="13" class="self-center">
@@ -486,13 +764,36 @@ onMounted(() => load(false))
       </section>
 
       <!-- 收到的申请 -->
-      <section class="border border-line rounded-lg bg-surface1 shadow-1">
-        <header class="flex items-center gap-2 border-b border-line px-4 py-3">
+      <section
+        ref="applicationsSectionRef"
+        class="border rounded-lg bg-surface1 shadow-1 transition"
+        :class="highlightUnreadSection === 'applications' ? 'border-warning ring-2 ring-warning/30' : 'border-line'"
+      >
+        <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <img src="/friend-assets/icon-apply.png" alt="" width="26" height="26" class="shrink-0 drop-shadow-sm">
           <h3 class="flex-1 text-sm text-ink-2 font-semibold">
             收到的密友申请
           </h3>
-          <BaseBadge tone="warning" v-if="unreadApplications">{{ unreadApplications }} 未读</BaseBadge>
+          <BaseBadge v-if="unreadApplications" tone="warning">{{ unreadApplications }} 未读</BaseBadge>
+          <BaseButton
+            v-if="unreadApplications"
+            variant="secondary"
+            size="sm"
+            :disabled="markingUnreadKind !== ''"
+            @click="viewUnreadApplications"
+          >
+            查看未读
+          </BaseButton>
+          <BaseButton
+            v-if="unreadApplications"
+            variant="ghost"
+            size="sm"
+            :loading="markingUnreadKind === 'applications'"
+            :disabled="markingUnreadKind !== '' && markingUnreadKind !== 'applications'"
+            @click="markUnreadApplicationsByUser(true)"
+          >
+            全部标为已读
+          </BaseButton>
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ applications.length }} 条</span>
         </header>
 
@@ -583,7 +884,7 @@ onMounted(() => load(false))
                 亲密度 {{ formatNumber(cand.intimacy) }}
               </p>
             </div>
-            <BaseButton variant="secondary" size="sm" :loading="busyGid === cand.gid" :disabled="Boolean(busyGid)" @click="openRelation(cand.gid, cand.name)">
+            <BaseButton variant="secondary" size="sm" :loading="busyGid === cand.gid" :disabled="Boolean(busyGid)" @click="openRelation(cand.gid, cand.name, cand.intimacy)">
               建立关系
             </BaseButton>
           </li>
@@ -591,12 +892,36 @@ onMounted(() => load(false))
       </section>
 
       <!-- 互助记录 -->
-      <section class="border border-line rounded-lg bg-surface1 shadow-1">
-        <header class="flex items-center gap-2 border-b border-line px-4 py-3">
+      <section
+        ref="interactionsSectionRef"
+        class="border rounded-lg bg-surface1 shadow-1 transition"
+        :class="highlightUnreadSection === 'interactions' ? 'border-warning ring-2 ring-warning/30' : 'border-line'"
+      >
+        <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
           <img src="/friend-assets/icon-share.png" alt="" width="26" height="26" class="shrink-0 drop-shadow-sm">
           <h3 class="flex-1 text-sm text-ink-2 font-semibold">
             互助记录
           </h3>
+          <BaseBadge v-if="unreadInteractions" tone="warning">{{ unreadInteractions }} 未读</BaseBadge>
+          <BaseButton
+            v-if="unreadInteractions"
+            variant="secondary"
+            size="sm"
+            :disabled="markingUnreadKind !== ''"
+            @click="viewUnreadInteractions"
+          >
+            查看未读
+          </BaseButton>
+          <BaseButton
+            v-if="unreadInteractions"
+            variant="ghost"
+            size="sm"
+            :loading="markingUnreadKind === 'interactions'"
+            :disabled="markingUnreadKind !== '' && markingUnreadKind !== 'interactions'"
+            @click="markUnreadInteractionsByUser(true)"
+          >
+            全部标为已读
+          </BaseButton>
           <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-ink-3">{{ interactions.length }} 条</span>
         </header>
 
@@ -657,7 +982,7 @@ onMounted(() => load(false))
       aria-label="建立密友关系"
       tabindex="-1"
       class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 outline-none backdrop-blur-[2px]"
-      @click.self="relationModal = { ...relationModal, show: false }"
+      @click.self="closeRelationModal()"
       @keydown="relationModalA11y.onKeydown"
     >
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
@@ -666,20 +991,25 @@ onMounted(() => load(false))
           <h3 class="flex-1 text-base text-ink font-semibold">
             建立密友关系
           </h3>
-          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2" type="button" aria-label="关闭" @click="relationModal = { ...relationModal, show: false }" />
+          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2" type="button" aria-label="关闭" :disabled="Boolean(busyGid)" @click="closeRelationModal()" />
         </div>
         <div class="px-5 py-4 space-y-3">
           <p class="text-sm text-ink-3">
             选择要与 <strong class="text-ink-2">{{ relationModal.name || `GID:${relationModal.gid}` }}</strong> 建立的关系。
+            对方当前亲密度：<strong class="text-ink-2">{{ relationModal.intimacy }}</strong>。
           </p>
           <div class="grid grid-cols-2 gap-2">
             <button
               v-for="option in relationOptions"
               :key="option.type"
               type="button"
+              :disabled="relationOptionState(option).disabled || Boolean(busyGid)"
               class="border rounded-lg px-3 py-2 text-left transition"
-              :class="relationModal.type === option.type ? 'border-danger bg-danger-soft ' : 'border-line bg-surface1 hover:border-danger-border '"
-              @click="relationModal = { ...relationModal, type: option.type }"
+              :class="[
+                relationModal.type === option.type && !relationOptionState(option).disabled ? 'border-danger bg-danger-soft ' : 'border-line bg-surface1 hover:border-danger-border ',
+                relationOptionState(option).disabled ? 'cursor-not-allowed opacity-60' : '',
+              ]"
+              @click="selectRelationType(option.type)"
             >
               <span class="flex items-center gap-2">
                 <img v-if="relationIcon(option.type)" :src="relationIcon(option.type)" alt="" class="h-9 w-9 shrink-0 object-contain" loading="lazy">
@@ -689,19 +1019,26 @@ onMounted(() => load(false))
                   <span class="block text-2xs text-ink-3">
                     最多 {{ option.maxCount ?? 5 }} 位 · 需亲密度 {{ option.minIntimacy ?? 100 }}
                   </span>
+                  <span v-if="relationOptionState(option).reason" class="mt-0.5 block text-2xs text-danger">
+                    {{ relationOptionState(option).reason }}
+                  </span>
+                  <span v-else class="mt-0.5 block text-2xs text-success">已建立 {{ relationOptionState(option).currentCount }} / {{ option.maxCount ?? 5 }} 位，可建立</span>
                 </span>
               </span>
             </button>
           </div>
           <p class="text-xs text-ink-3">
-            取值来自解包的客户端配置表 FriendIntimacyRelation：1 恋人 / 2 姐妹 / 3 兄弟 / 4 农友，均需亲密度满 100。
+            每种关系有对应的亲密度门槛和人数上限，亲密度与人数条件都满足后才能选择对应关系。
+          </p>
+          <p v-if="relationModal.error" role="alert" class="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+            {{ relationModal.error }}
           </p>
         </div>
         <div class="flex justify-end gap-2 border-t border-line px-5 py-3">
-          <BaseButton variant="secondary" size="sm" @click="relationModal = { ...relationModal, show: false }">
+          <BaseButton variant="secondary" size="sm" :disabled="Boolean(busyGid)" @click="closeRelationModal()">
             取消
           </BaseButton>
-          <BaseButton variant="primary" size="sm" :loading="Boolean(busyGid)" @click="confirmRelation">
+          <BaseButton variant="primary" size="sm" :disabled="relationOptionDisabled(relationModal.type) || Boolean(busyGid)" :loading="Boolean(busyGid)" @click="confirmRelation">
             发送申请
           </BaseButton>
         </div>
@@ -717,7 +1054,7 @@ onMounted(() => load(false))
       aria-label="修改称谓"
       tabindex="-1"
       class="fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--text-1)_45%,transparent)] p-4 outline-none backdrop-blur-[2px]"
-      @click.self="remarkModal = { ...remarkModal, show: false }"
+      @click.self="closeRemarkModal()"
       @keydown="remarkModalA11y.onKeydown"
     >
       <div class="max-w-md w-full overflow-hidden border border-line rounded-2xl bg-surface1 shadow-2xl">
@@ -726,28 +1063,40 @@ onMounted(() => load(false))
           <h3 class="flex-1 text-base text-ink font-semibold">
             修改称谓
           </h3>
-          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2" type="button" aria-label="关闭" @click="remarkModal = { ...remarkModal, show: false }" />
+          <button class="i-carbon-close text-ink-3 transition hover:text-ink-2" type="button" aria-label="关闭" :disabled="Boolean(busyGid)" @click="closeRemarkModal()" />
         </div>
         <div class="px-5 py-4 space-y-3">
           <p class="text-sm text-ink-3">
-            称谓是固定选项（与游戏内「选择称谓」一致），不能自由填写。当前对象：
+            称谓需从列表中选择，不能自由填写。当前对象：
             <strong class="text-ink-2">{{ remarkModal.name || `GID:${remarkModal.gid}` }}</strong>
           </p>
-          <BaseSelect v-model="remarkModal.value" :options="remarkSelectOptions" :disabled="remarkSelectOptions.length === 0" placeholder="选择一个称谓" />
+          <p v-if="remarkModal.currentRemark" class="text-sm text-ink-2">
+            当前称谓：{{ remarkModal.currentRemark }}
+            <span v-if="!isCurrentRemarkInOptions" class="text-xs text-ink-3">（不在常用称谓列表中，不选新称谓则保持原称谓）</span>
+          </p>
+          <BaseSelect
+            v-model="remarkModal.value"
+            :options="remarkSelectOptions"
+            :disabled="remarkSelectOptions.length === 0 || Boolean(busyGid)"
+            placeholder="选择一个新称谓（不选则不修改）"
+          />
           <p class="text-xs text-ink-3">
-            <template v-if="remarkSelectOptions.length">
-              可选：{{ remarkSelectOptions.map(item => item.label).join(' / ') }}
+            <template v-if="!isCurrentRemarkInOptions">
+              保持原称谓不会发起修改；只有主动选择一个新的称谓后才会保存新值。
             </template>
             <template v-else>
-              该关系类型暂时没有可用的称谓选项。
+              可选称谓：{{ remarkOptionsOf(remarkModal.relationType).join(' / ') }}
             </template>
+          </p>
+          <p v-if="remarkModal.error" role="alert" class="rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+            {{ remarkModal.error }}
           </p>
         </div>
         <div class="flex justify-end gap-2 border-t border-line px-5 py-3">
-          <BaseButton variant="secondary" size="sm" @click="remarkModal = { ...remarkModal, show: false }">
+          <BaseButton variant="secondary" size="sm" :disabled="Boolean(busyGid)" @click="closeRemarkModal()">
             取消
           </BaseButton>
-          <BaseButton variant="primary" size="sm" :disabled="remarkSelectOptions.length === 0" :loading="Boolean(busyGid)" @click="saveRemark">
+          <BaseButton variant="primary" size="sm" :disabled="!canSaveRemark" :loading="Boolean(busyGid)" @click="saveRemark">
             保存
           </BaseButton>
         </div>
@@ -762,8 +1111,12 @@ onMounted(() => load(false))
       :loading="Boolean(rejectTarget) && busyGid === rejectTarget?.gid"
       :message="`确定拒绝 ${rejectTarget?.name || `GID:${rejectTarget?.gid}`} 的密友申请吗？`"
       @confirm="confirmReject"
-      @cancel="rejectTarget = null"
-    />
+      @cancel="cancelReject"
+    >
+      <p v-if="rejectError" role="alert" class="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+        {{ rejectError }}
+      </p>
+    </ConfirmModal>
 
     <ConfirmModal
       :show="Boolean(dissolveTarget)"
@@ -773,7 +1126,11 @@ onMounted(() => load(false))
       :loading="Boolean(dissolveTarget) && busyGid === dissolveTarget?.gid"
       :message="`确定要解除与 ${dissolveTarget?.name || `GID:${dissolveTarget?.gid}`} 的密友关系吗？\n解除后亲密度与互助记录会一并失效，需要重新申请并对方同意才能恢复。`"
       @confirm="confirmDissolve"
-      @cancel="dissolveTarget = null"
-    />
+      @cancel="cancelDissolve"
+    >
+      <p v-if="dissolveError" role="alert" class="mt-2 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+        {{ dissolveError }}
+      </p>
+    </ConfirmModal>
   </div>
 </template>

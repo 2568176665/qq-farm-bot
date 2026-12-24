@@ -71,16 +71,26 @@ test('未选账号、未运行、加载中、分区失败都有独立状态', ()
     assert.match(panel, /overview\?\.interactionsError/)
 })
 
-test('领奖与互动已读：按钮、去重、自动标记一次的契约齐备', () => {
+test('领奖与互动已读：按账号持久去重、用户查看或触发后才标记已读的契约齐备', () => {
     const panel = read('web/src/components/friends/CloseFriendPanel.vue')
-    // 领奖：本地按 gid+时间戳去重，回包空 body 服务端无已读标记
+    // 领奖：本地按 gid+时间戳去重，并按账号持久化到 sessionStorage，切页签重挂不丢
     assert.match(panel, /const claimedKeys = ref<Set<string>>\(new Set\(\)\)/)
+    assert.match(panel, /sessionStorage\.getItem\(claimedStorageKey\(accountId\)\)/)
+    assert.match(panel, /sessionStorage\.setItem\(claimedStorageKey\(accountId\)/)
+    assert.match(panel, /readPersistedClaimedKeys/)
+    assert.match(panel, /isAlreadyClaimedError/)
     assert.match(panel, /function interactionKey/)
     assert.match(panel, /isClaimed\(item\) \? '已领取' : '领奖'/)
     assert.match(panel, /claimReward\(item\.gid, item\.eventType \|\| 1\)/)
-    // 自动标记已读：每账号一次，失败静默
-    assert.match(panel, /autoMarkedUnread/)
-    assert.match(panel, /markInteractionsViewedIfNeeded/)
+    // 未读消除：不再进页面自动标记，只有用户「查看未读」或点击「全部标为已读」才调用标记接口
+    assert.doesNotMatch(panel, /autoMarkedUnread|autoMarkedApplications/)
+    const loadBody = panel.match(/async function load\(force = false\) \{([\s\S]*?)\n\}/)?.[1] || ''
+    assert.ok(loadBody.length > 0, '应存在 load 函数')
+    assert.doesNotMatch(loadBody, /markInteractionsViewed|markApplicationsViewed/)
+    assert.match(panel, /function markUnreadApplicationsByUser/)
+    assert.match(panel, /function markUnreadInteractionsByUser/)
+    assert.match(panel, /查看未读/)
+    assert.match(panel, /全部标为已读/)
     const store = read('web/src/stores/close-friend.ts')
     assert.match(store, /claimReward/)
     assert.match(store, /markInteractionsViewed/)

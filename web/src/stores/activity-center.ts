@@ -241,6 +241,7 @@ export interface WeatherResearchNodeDto {
   opened: boolean
   claimed: boolean
   claimable: boolean
+  affordable: boolean
   current: boolean
   featured: boolean
   extra: string
@@ -317,7 +318,7 @@ export interface WeatherActivityDto {
   // id is WeatherStatus.weather_type (field 1) and type is status (field 2).
   weather: { id: string, type: string, typeName: string | null, statusName: string, beginTime: number | null, endTime: number | null, active: boolean } | null
   friends: WeatherFriendDto[]
-  catalog: Array<{ id: string, item: ActivityItemDto, cost: ActivityItemDto, status: string, name: string }>
+  catalog: Array<{ id: string, item: ActivityItemDto, cost: ActivityItemDto, status: string, name: string, owned?: boolean, available: boolean, reason?: string, balance?: string, dailyLimit?: number }>
   progress: { taskId: string, current: string, target: string, item: ActivityItemDto, reward: ActivityItemDto, rewardStatus: string, status: string, active: boolean }
   tasks: Array<{ id: string, itemId: string, name: string, target: string, reward: ActivityItemDto, current: string, active: boolean }>
   research: WeatherResearchNodeDto[]
@@ -421,9 +422,11 @@ export interface QingMeiMallOfferDto {
   kind: string
   goodsId: string
   name: string
-  price: { count: number | string, name: string }
-  limit?: { typeName: string, bought: number, max: number, remaining: number } | null
+  price: { count: number | string, name: string, id?: string, balance?: string | null }
+  limit?: { type?: number, typeName: string, bought: number, max: number, remaining: number } | null
   purchasable?: boolean
+  rewards?: ActivityItemDto[]
+  unavailableReason?: string
 }
 
 export interface QingMeiActivityDto {
@@ -448,7 +451,8 @@ export interface QingMeiActivityDto {
   finished: boolean
   quotePrices: string[]
   quoteTotals: string[]
-  quoteRate?: number
+  quoteRate?: number | null
+  qingMeiUnitGold?: number | string
   mallOffers?: QingMeiMallOfferDto[]
   quote: QingMeiQuoteDto | null
   dailySeed: { claimed: boolean, grantId: string, reward: ActivityItemDto } | null
@@ -1067,7 +1071,7 @@ function normalizeQixi(value: unknown): QixiActivityDto | null {
   }
 }
 
-function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
+export function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
   if (!isRecord(value))
     return null
   const raw = value
@@ -1075,6 +1079,7 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
   const dailySeedRaw = record(raw.dailySeed)
   const quoteRaw = record(raw.quote)
   const action = (key: string) => normalizeAction(actions, {}, [key])
+  const topUnitGold = finiteNumber(first(raw.qingMeiUnitGold, raw.qingmei_unit_gold, raw.qing_mei_unit_gold))
   return {
     activityId: text(raw.activityId, raw.activity_id),
     dailyActivityId: text(raw.dailyActivityId, raw.daily_activity_id),
@@ -1092,12 +1097,14 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
         : (Array.isArray(entry.mutantEffects)
             ? entry.mutantEffects.map((effect: any) => String(effect?.name || '')).filter(Boolean)
             : [])
+      const unitGold = finiteNumber(first(entry.qingMeiUnitGold, entry.qingmei_unit_gold, entry.qing_mei_unit_gold))
       return {
         ...normalizeItem(entry),
         uid,
         key: text(entry.key, `${uid}:${mutantTypes.join(',')}`),
         mutantTypes,
         mutantTypeNames,
+        ...(unitGold !== null ? { qingMeiUnitGold: unitGold } : {}),
       }
     }),
     balance: raw.balance === null || raw.balance === undefined ? null : text(raw.balance),
@@ -1112,6 +1119,36 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {
     finished: bool(raw.finished),
     quotePrices: Array.isArray(raw.quotePrices) ? raw.quotePrices.map(String) : [],
     quoteTotals: Array.isArray(raw.quoteTotals) ? raw.quoteTotals.map(String) : [],
+    quoteRate: finiteNumber(first(raw.quoteRate, raw.quote_rate)),
+    ...(topUnitGold !== null ? { qingMeiUnitGold: topUnitGold } : {}),
+    mallOffers: records(first(raw.mallOffers, raw.mall_offers)).map((offer) => {
+      const price = record(offer.price)
+      const limit = isRecord(offer.limit) ? offer.limit : null
+      const balance = price.balance === null || price.balance === undefined ? null : text(price.balance)
+      return {
+        kind: text(offer.kind),
+        goodsId: text(offer.goodsId, offer.goods_id),
+        name: text(offer.name),
+        price: {
+          id: text(price.id),
+          count: price.count === null || price.count === undefined ? '' : text(price.count),
+          name: text(price.name),
+          balance,
+        },
+        limit: limit
+          ? {
+              type: finiteNumber(limit.type) ?? undefined,
+              typeName: text(limit.typeName, limit.type_name),
+              bought: finiteNumber(limit.bought) ?? 0,
+              max: finiteNumber(limit.max) ?? 0,
+              remaining: finiteNumber(limit.remaining) ?? 0,
+            }
+          : null,
+        purchasable: bool(offer.purchasable),
+        rewards: records(offer.rewards).map(normalizeItem),
+        unavailableReason: text(offer.unavailableReason, offer.unavailable_reason),
+      }
+    }),
     quote: Object.keys(quoteRaw).length
       ? {
           round: finiteNumber(quoteRaw.round) || 0,
@@ -1276,7 +1313,7 @@ function weatherStatusName(status: string, active: boolean) {
   return `未知状态（${status}）`
 }
 
-function normalizeWeather(value: unknown): WeatherActivityDto | null {
+export function normalizeWeather(value: unknown): WeatherActivityDto | null {
   if (!isRecord(value))
     return null
   const raw = value
@@ -1374,6 +1411,11 @@ function normalizeWeather(value: unknown): WeatherActivityDto | null {
             cost: normalizeItem(localShop.cost),
             status: text(localShop.statusCode, localShop.status_code),
             name: text(record(localShop.item).name, '天气瓶补给'),
+            owned: bool(localShop.owned),
+            available: localShop.available === undefined || localShop.available === null ? true : bool(localShop.available),
+            reason: text(localShop.reason),
+            balance: localShop.balance === null || localShop.balance === undefined ? undefined : text(localShop.balance),
+            dailyLimit: finiteNumber(localShop.dailyLimit ?? localShop.daily_limit) ?? undefined,
           }]
         : [],
       progress: {
@@ -1404,6 +1446,7 @@ function normalizeWeather(value: unknown): WeatherActivityDto | null {
         opened: !bool(node.locked),
         claimed: bool(node.completed, node.claimed),
         claimable: bool(node.availableByStatus, node.available_by_status, node.claimable),
+        affordable: node.affordable === undefined || node.affordable === null ? true : bool(node.affordable),
         current: bool(node.availableByStatus, node.available_by_status, node.current),
         featured: bool(node.featured),
         extra: text(node.field9, node.field_9, node.extra),
@@ -1491,6 +1534,9 @@ function normalizeWeather(value: unknown): WeatherActivityDto | null {
       cost: normalizeItem(entry.cost),
       status: text(entry.status),
       name: text(entry.name),
+      owned: bool(entry.owned),
+      available: entry.available === undefined || entry.available === null ? true : bool(entry.available),
+      reason: text(entry.reason),
     })),
     progress: {
       taskId: text(progress.taskId, progress.task_id),
@@ -1518,6 +1564,7 @@ function normalizeWeather(value: unknown): WeatherActivityDto | null {
       opened: bool(node.opened),
       claimed: bool(node.claimed),
       claimable: bool(node.claimable),
+      affordable: node.affordable === undefined || node.affordable === null ? true : bool(node.affordable),
       current: bool(node.current),
       featured: bool(node.featured),
       extra: text(node.extra),
@@ -1725,6 +1772,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
   const error = ref('')
   const actionError = ref('')
   const notice = ref('')
+  const noticeType = ref<'success' | 'info'>('info')
   const loadedAccountId = ref('')
   const serverClockOffset = ref(0)
   const requestVersion = ref(0)
@@ -1753,6 +1801,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
 
   const weatherFriends = ref<WeatherFriendDto[]>([])
   const weatherFriendsLoading = ref(false)
+  const weatherFriendsError = ref('')
   const weatherFriendInspectingGid = ref('')
 
   const season = computed(() => snapshot.value.season)
@@ -1780,6 +1829,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
   function clearWeatherFriends() {
     weatherFriends.value = []
     weatherFriendsLoading.value = false
+    weatherFriendsError.value = ''
     weatherFriendInspectingGid.value = ''
   }
 
@@ -1790,6 +1840,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     error.value = ''
     actionError.value = ''
     notice.value = ''
+    noticeType.value = 'info'
     loadedAccountId.value = ''
     serverClockOffset.value = 0
     clearWeatherFriends()
@@ -1799,6 +1850,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
   function clearActionMessages() {
     actionError.value = ''
     notice.value = ''
+    noticeType.value = 'info'
   }
 
   function isCurrent(version: number, accountId: string) {
@@ -1831,6 +1883,10 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     const clientStartedAt = Date.now()
     loading.value = true
     error.value = ''
+    // 切换详情或主动重读时清掉上一活动残留的动作错误与提示，避免串入新详情内联横幅。
+    actionError.value = ''
+    notice.value = ''
+    noticeType.value = 'info'
     // 详情接口会合并进当前快照，切号时先清掉旧账号快照，防止新账号失败或未返回时沿用旧状态。
     if (loadedAccountId.value !== requestedAccountId) {
       snapshot.value = normalizeActivitySnapshot({})
@@ -1954,6 +2010,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     pendingActions.value[key] = true
     actionError.value = ''
     notice.value = ''
+    noticeType.value = 'info'
     try {
       const response = await api.post(`/api/activity-center${path}`, payload, {
         headers: { 'x-account-id': requestedAccountId },
@@ -2034,8 +2091,10 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       }
       const rewards = records(resultRecord.rewards).map(normalizeItem).filter(item => item.id || item.name)
       const rewardSummary = rewards.map(item => `${item.name || item.id}${item.count ? ` ×${item.count}` : ''}`).join('、')
-      if (!options.silentSuccess)
+      if (!options.silentSuccess) {
+        noticeType.value = 'success'
         notice.value = text(resultRecord.message, record(response.data).message, rewardSummary ? `获得 ${rewardSummary}` : '操作成功')
+      }
       return resultRecord
     }
     catch (mutationError) {
@@ -2118,6 +2177,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       return false
     const version = requestVersion.value
     weatherFriendsLoading.value = true
+    weatherFriendsError.value = ''
     try {
       const response = await api.get('/api/activity-center/weather/friends', {
         headers: { 'x-account-id': requestedAccountId },
@@ -2127,11 +2187,15 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       if (!isCurrent(version, requestedAccountId))
         return false
       weatherFriends.value = records(Array.isArray(payload) ? payload : record(payload).friends).map(normalizeWeatherFriend)
+      weatherFriendsError.value = ''
       return true
     }
     catch (loadError) {
-      if (isCurrent(version, requestedAccountId))
-        actionError.value = errorMessage(loadError, '好友天气列表加载失败')
+      if (isCurrent(version, requestedAccountId)) {
+        const message = errorMessage(loadError, '好友天气列表加载失败')
+        weatherFriendsError.value = message
+        actionError.value = message
+      }
       return false
     }
     finally {
@@ -2169,6 +2233,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     weatherFriendInspectingGid.value = gid
     actionError.value = ''
     notice.value = ''
+    noticeType.value = 'info'
     try {
       const response = await api.post('/api/activity-center/weather/friends/scan', { friendGids: [gid] }, {
         headers: { 'x-account-id': requestedAccountId },
@@ -2181,6 +2246,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       const updates = records(result.friends).map(normalizeWeatherFriend)
       mergeWeatherFriends(updates)
       if (updates.length === 0) {
+        noticeType.value = 'info'
         notice.value = '好友任务正在执行，请稍后再点这位好友'
         return false
       }
@@ -2228,6 +2294,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     weather,
     weatherFriends,
     weatherFriendsLoading,
+    weatherFriendsError,
     weatherFriendInspectingGid,
     actions,
     tabBadges,
@@ -2235,6 +2302,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     error,
     actionError,
     notice,
+    noticeType,
     loadedAccountId,
     serverClockOffset,
     serverNow,

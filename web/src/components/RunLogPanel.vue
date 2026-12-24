@@ -2,7 +2,8 @@
 import { useIntervalFn } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -22,6 +23,7 @@ import {
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
+import { collapseCycles } from '@/utils/log-cycle'
 
 // 两个页面（农场概览 / 牧场面板）共用同一套日志视图，避免两处逻辑不同步
 const props = withDefaults(defineProps<{
@@ -39,7 +41,7 @@ const props = withDefaults(defineProps<{
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
 const toastStore = useToastStore()
-const { logs: statusLogs, realtimeConnected, realtimeLogsEnabled } = storeToRefs(statusStore)
+const { logs: statusLogs, realtimeConnected, realtimeLogsEnabled, logsError, logsLoading } = storeToRefs(statusStore)
 const { currentAccountId } = storeToRefs(accountStore)
 
 const modules = LOG_MODULES
@@ -50,6 +52,8 @@ const eventLabelMap = buildEventLabelMap()
 const logContainer = ref<HTMLElement | null>(null)
 const autoScroll = ref(true)
 const clearingLogs = ref(false)
+const showClearConfirm = ref(false)
+const clearLogsError = ref('')
 
 const filter = reactive({ module: '', submodule: '', event: '', keyword: '', level: '' })
 const hasActiveLogFilter = computed(() =>
@@ -57,8 +61,12 @@ const hasActiveLogFilter = computed(() =>
 )
 
 // 二级子模块选项：有父模块时跟随父模块；无父模块时展示全部子模块（去重）
+// task/system 等无子模块的父模块给出「无子模块」占位并禁用，不展示空白怪选项。
 const submoduleOptions = computed(() => {
-  if (filter.module) return SUBMODULES_BY_PARENT[filter.module] || []
+  if (filter.module) {
+    const list = SUBMODULES_BY_PARENT[filter.module] || []
+    return list.length ? list : [{ label: '无子模块', value: '' }]
+  }
   const seen = new Set<string>()
   const all: typeof LOG_MODULES = [{ label: '所有子模块', value: '' }]
   for (const list of Object.values(SUBMODULES_BY_PARENT)) {
@@ -70,11 +78,14 @@ const submoduleOptions = computed(() => {
   }
   return all
 })
+const submoduleSelectDisabled = computed(() =>
+  !!filter.module && !(SUBMODULES_BY_PARENT[filter.module]?.length),
+)
 watch(() => filter.module, () => {
-  // 父模块变化时，若当前子模块不属于新父模块则重置
+  // 父模块变化时，若当前子模块不属于新父模块则重置（同步执行，避免 change 时带着旧子模块发请求）
   if (filter.submodule && !submoduleOptions.value.some(s => s.value === filter.submodule))
     filter.submodule = ''
-})
+}, { flush: 'sync' })
 
 // 二级子模块匹配：按 module 或 event 白名单（前端过滤，后端接口不变）
 function logMatchesSubmoduleKey(log: any, key: string): boolean {
@@ -94,13 +105,46 @@ function matchSubmodule(log: any): boolean {
     .some(key => key.endsWith(`:${filter.submodule}`) && logMatchesSubmoduleKey(log, key))
 }
 
+// 与后端 /api/logs 的 module 参数口径一致（含 tag 归一化），
+// 保证任何来源写回 statusStore.logs 后都不会违反当前筛选胶囊。
+const TAG_MODULE_MAP: Record<string, string> = {
+  '农场': 'farm', '好友': 'friend', '仓库': 'warehouse',
+  '牧场': 'ranch', '任务': 'task', '系统': 'system', '错误': 'system',
+  'QQ机器人': 'qqbot',
+}
+
+function matchModuleFilter(log: any): boolean {
+  if (!filter.module) return true
+  const queryModules = (PARENT_MODULE_QUERY[filter.module] || filter.module)
+    .split(',').map(s => s.trim()).filter(Boolean)
+  const logModule = String(log?.meta?.module || '')
+  const tagModule = TAG_MODULE_MAP[String(log?.tag || '')] || ''
+  return queryModules.some(m => logModule === m || tagModule === m)
+}
+
+function matchEventFilter(log: any): boolean {
+  if (!filter.event) return true
+  return String(log?.meta?.event || '') === filter.event
+}
+
+function matchKeywordFilter(log: any): boolean {
+  const keyword = String(filter.keyword || '').trim().toLowerCase()
+  if (!keyword) return true
+  const terms = keyword.split(/\s+/).filter(Boolean)
+  const text = String(log?._searchText || `${log?.msg || ''} ${log?.tag || ''}`).toLowerCase()
+  return terms.every(term => text.includes(term))
+}
+
 // 不在聚合前截断：逐块务农日志密集，先截断会把可聚合的原始行切掉，
 // 导致聚合后实际日志远少于 maxLogs。这里取缓存的全部（最多 LOG_CACHE_LIMIT），
 // 聚合完成后再由 logGroups 截到实际显示上限。
 const allLogs = computed(() => {
   return [...(statusLogs.value || [])]
+    .filter(matchModuleFilter)
+    .filter(matchEventFilter)
     .filter(matchSubmodule)
     .filter(l => !filter.level || getLogLevel(l) === filter.level)
+    .filter(matchKeywordFilter)
     .sort((a: any, b: any) => a.ts - b.ts)
 })
 
@@ -147,117 +191,7 @@ interface LogGroup {
   logs: any[]
   dateKey: string
 }
-// 文本聚合：相邻 1 分钟内重复的「选择种子→购买种子→种植种子→农场循环」逐块循环，
-// 把同 event 的正文合并成一条（数字累加、土地号拼接），输出成和一键收货一样的文本。
-// 例如 5 次「已在 1 块地种植 (N)」→「已在 5 块地种植 (1,2,3,4,5)」。
-// 一键收货那种一次种 24 块（没有配套逐次购种）不在此列，保持原样。
-const CYCLE_EVENTS = ['选择种子', '购买种子', '种植种子', '农场循环']
-const CYCLE_WINDOW_MS = 60_000
-
-function cycleTs(log: any): number {
-  return Number(log?.ts) || Date.parse(String(log?.time || '').replace(' ', 'T')) || 0
-}
-
-// 找出从 i 开始的一个完整循环块 {logs, endIdx, inners}，失败返回 null。
-// inners = 块内被跳过的非循环日志，必须随聚合一起保留，否则会吞日志。
-function findCycle(logs: any[], i: number): { logs: any[], endIdx: number, inners: any[] } | null {
-  if (String(logs[i]?.meta?.event || '') !== CYCLE_EVENTS[0]) return null
-  const block: any[] = [logs[i]]
-  const inners: any[] = []
-  let j = i + 1
-  for (let step = 1; step < CYCLE_EVENTS.length && j < logs.length; step++) {
-    let found = -1
-    for (let k = j; k < logs.length; k++) {
-      if (String(logs[k]?.meta?.event || '') === CYCLE_EVENTS[step]) { found = k; break }
-    }
-    if (found < 0) return null
-    // j..found-1 是被跳过的非循环日志，收集起来
-    for (let k = j; k < found; k++) inners.push(logs[k])
-    block.push(logs[found])
-    j = found + 1
-  }
-  if (block.length !== CYCLE_EVENTS.length) return null
-  if (cycleTs(block[block.length - 1]) - cycleTs(block[0]) > CYCLE_WINDOW_MS) return null
-  return { logs: block, endIdx: j, inners }
-}
-
-// 把若干个循环块按 event 归并成 4 条合并日志
-function mergeCycles(blocks: any[][]): any[] {
-  const pick = (idx: number) => blocks.map(b => b[idx])
-  const pickMsg = (idx: number) => String(pick(idx)[0]?.msg || '')
-  const base = (idx: number) => pick(idx)[0]
-  const out: any[] = []
-
-  const cycles = pick(3)
-  const harvest = cycles.find(l => /收获/.test(String(l?.msg || '')))
-  const last = cycles[cycles.length - 1]
-
-  // 收获循环放最前（铲除植物之后、选择种子之前）：它是本轮先收获上一批的状态
-  if (harvest) out.push({ ...harvest })
-
-  // 选择种子：取第一条（各轮相同）
-  out.push({ ...base(0), msg: pickMsg(0) })
-  // 购买种子：累加 xN 与花费
-  const buyMsgs = pick(1).map(l => String(l?.msg || ''))
-  const buyCount = buyMsgs.reduce((s, m) => s + (Number(/x(\d+)/.exec(m)?.[1]) || 0), 0)
-  const buyGold = buyMsgs.reduce((s, m) => s + (Number(/花费\s*([\d,]+)/.exec(m)?.[1]?.replace(/,/g, '')) || 0), 0)
-  const buyName = /已购买(.+?)种子/.exec(buyMsgs[0] || '')?.[1] || ''
-  out.push({ ...base(1), msg: `已购买${buyName}种子 x${buyCount}, 花费 ${buyGold.toLocaleString('zh-CN')} 金币` })
-  // 种植种子：合并土地号列表
-  const plantMsgs = pick(2).map(l => String(l?.msg || ''))
-  const landNums: string[] = []
-  for (const m of plantMsgs) {
-    const list = /\(([^)]+)\)/.exec(m)?.[1] || ''
-    for (const n of list.split(',').map(s => s.trim()).filter(Boolean)) landNums.push(n)
-  }
-  const total = landNums.length
-  out.push({ ...base(2), msg: `已在 ${total} 块地种植 (${landNums.join(',')})` })
-
-  // 最后的种植循环：把「种植1」改成合并后的实际数量「种植N」，与上面的种植种子一致
-  if (last && last !== harvest) {
-    const lastMsg = String(last?.msg || '').replace(/种植\d+/, `种植${total}`)
-    out.push({ ...last, msg: lastMsg })
-  }
-  return out
-}
-
-function collapseCycles(logs: any[]): any[] {
-  const out: any[] = []
-  let i = 0
-  while (i < logs.length) {
-    const first = findCycle(logs, i)
-    if (first) {
-      const blocks = [first.logs]
-      let cursor = first.endIdx
-      // 所有被聚合跳过的非循环日志都要保留，否则日志条数会莫名变少
-      const skipped: any[] = [...first.inners]
-      // 归并后续循环块（允许中间夹非循环日志），1 分钟内
-      while (cursor < logs.length) {
-        const next = findCycle(logs, cursor)
-        if (next) {
-          if (cycleTs(next.logs[0]) - cycleTs(first.logs[0]) <= CYCLE_WINDOW_MS) {
-            blocks.push(next.logs)
-            skipped.push(...next.inners)
-            cursor = next.endIdx
-            continue
-          }
-          break // 超出窗口
-        }
-        // 非循环日志：暂存并跳过，继续找下一个循环
-        skipped.push(logs[cursor])
-        cursor++
-      }
-      out.push(...mergeCycles(blocks))
-      out.push(...skipped)
-      i = cursor
-      continue
-    }
-    out.push(logs[i])
-    i++
-  }
-  return out
-}
-
+// 循环聚合纯逻辑已抽到 @/utils/log-cycle（异常步骤保留原文，非循环日志按时间插回）。
 const logGroups = computed<LogGroup[]>(() => {
   const groups: LogGroup[] = []
   // 先聚合、后截断：保证显示的是 maxLogs 条「聚合后的实际日志」
@@ -288,11 +222,20 @@ function showDateDivider(index: number): boolean {
 const expandedGroups = reactive<Record<string, boolean>>({})
 function toggleGroup(key: string) { expandedGroups[key] = !expandedGroups[key] }
 
-// 关键词输入即筛（防抖 300ms）
+// 关键词输入即筛（防抖 300ms）；下拉、回车、清空胶囊、切账号立即触发时必须取消未执行的防抖 timer。
 let keywordTimer: ReturnType<typeof setTimeout> | undefined
+function cancelKeywordTimer() {
+  if (keywordTimer) {
+    clearTimeout(keywordTimer)
+    keywordTimer = undefined
+  }
+}
 watch(() => filter.keyword, () => {
-  if (keywordTimer) clearTimeout(keywordTimer)
-  keywordTimer = setTimeout(() => { loadLogs(true) }, 300)
+  cancelKeywordTimer()
+  keywordTimer = setTimeout(() => {
+    keywordTimer = undefined
+    loadLogs(true)
+  }, 300)
 })
 
 interface ActiveFilterChip { key: keyof typeof filter, label: string }
@@ -306,10 +249,12 @@ const activeFilterChips = computed<ActiveFilterChip[]>(() => {
   return chips
 })
 function removeFilter(key: keyof typeof filter) {
+  cancelKeywordTimer()
   filter[key] = ''
   loadLogs(true)
 }
 function clearAllLogFilters() {
+  cancelKeywordTimer()
   filter.module = ''
   filter.submodule = ''
   filter.event = ''
@@ -318,8 +263,8 @@ function clearAllLogFilters() {
   loadLogs(true)
 }
 
-async function loadLogs(force = false) {
-  if (!currentAccountId.value) return
+async function loadLogs(force = false): Promise<boolean> {
+  if (!currentAccountId.value) return false
   if (force || hasActiveLogFilter.value || !realtimeConnected.value) {
     // 子模块是事件级归类：对 byEvents 型子模块不传 event 给后端，改为拉全量后前端过滤
     const submoduleKey = `${filter.module}:${filter.submodule}`
@@ -327,7 +272,7 @@ async function loadLogs(force = false) {
       SUBMODULE_EVENTS[submoduleKey]
       || (!filter.module && Object.keys(SUBMODULE_EVENTS).some(k => k.endsWith(`:${filter.submodule}`)))
     )
-    await statusStore.fetchLogs(currentAccountId.value, {
+    return await statusStore.fetchLogs(currentAccountId.value, {
       // 拉满缓存冗余，保证聚合前有足够原始行；聚合后再截到 maxLogs
       limit: LOG_CACHE_LIMIT,
       module: filter.module ? (PARENT_MODULE_QUERY[filter.module] || filter.module) : undefined,
@@ -337,19 +282,22 @@ async function loadLogs(force = false) {
       isWarn: filter.level === 'warn' ? true : filter.level === 'info' ? false : undefined,
     })
   }
+  return true
 }
-function onLogFilterChange() { loadLogs(true) }
-function onLogSearchTrigger() { loadLogs(true) }
+function onLogFilterChange() { cancelKeywordTimer(); loadLogs(true) }
+function onLogSearchTrigger() { cancelKeywordTimer(); loadLogs(true) }
 
 watch(currentAccountId, async () => {
   // 强制重拉：否则「所有模块 + 实时连接」时 loadLogs 不会走 HTTP，
   // 切账号后列表停留在旧账号数据 / 部分 WS 推送上，小号会只显示农场日志
+  cancelKeywordTimer()
+  showClearConfirm.value = false
+  clearLogsError.value = ''
   await loadLogs(true)
   scrollToBottom()
 })
 watch(hasActiveLogFilter, (enabled) => {
   statusStore.setRealtimeLogsEnabled(!enabled)
-  loadLogs()
 })
 
 function onLogScroll(e: Event) {
@@ -358,19 +306,43 @@ function onLogScroll(e: Event) {
   autoScroll.value = el.scrollHeight - el.scrollTop - el.clientHeight < 50
 }
 
+function openClearConfirm() {
+  clearLogsError.value = ''
+  showClearConfirm.value = true
+}
+function closeClearConfirm() {
+  if (clearingLogs.value) return
+  showClearConfirm.value = false
+  clearLogsError.value = ''
+}
+
 async function clearLogs() {
-  if (!currentAccountId.value) return
+  if (!currentAccountId.value || clearingLogs.value) return
+  cancelKeywordTimer()
+  const accountId = String(currentAccountId.value)
   clearingLogs.value = true
+  clearLogsError.value = ''
   try {
-    const { data } = await api.delete('/api/logs')
+    const { data } = await api.delete('/api/logs', {
+      skipErrorToast: true,
+      headers: { 'x-account-id': accountId },
+    } as any)
     if (data?.ok) {
+      showClearConfirm.value = false
+      clearLogsError.value = ''
       toastStore.success('日志已清空')
-      await loadLogs(true)
+      if (String(currentAccountId.value || '') === accountId)
+        await loadLogs(true)
     } else {
-      toastStore.error(`清空失败: ${data?.error || '未知错误'}`)
+      const message = getApiErrorMessage(data, '未知错误')
+      clearLogsError.value = message
+      toastStore.error(`清空失败：${message}`)
+      // 保留确认弹窗不关闭，用户可直接点击「重试清空」。
     }
   } catch (e: any) {
-    toastStore.error(`清空失败: ${e?.response?.data?.error || e?.message || '请求失败'}`)
+    const message = getApiErrorMessage(e, '请求失败')
+    clearLogsError.value = message
+    toastStore.error(`清空失败：${message}`)
   } finally {
     clearingLogs.value = false
   }
@@ -399,10 +371,11 @@ onMounted(async () => {
   scrollToBottom()
 })
 onBeforeUnmount(() => {
-  if (keywordTimer) clearTimeout(keywordTimer)
+  cancelKeywordTimer()
   if (logScrollFrame !== undefined) window.cancelAnimationFrame(logScrollFrame)
 })
-useIntervalFn(loadLogs, 10000)
+// 10 秒轮询始终携带当前筛选参数拉取，本地 allLogs 再做一次兜底过滤。
+useIntervalFn(() => { loadLogs(true) }, 10000)
 
 function formatLogTime(timeStr: string) {
   if (!timeStr) return ''
@@ -420,7 +393,7 @@ function formatLogTime(timeStr: string) {
 
       <div class="run-log-filters">
         <BaseSelect v-model="filter.module" :options="modules" @change="onLogFilterChange" />
-        <BaseSelect v-model="filter.submodule" :options="submoduleOptions" @change="onLogFilterChange" />
+        <BaseSelect v-model="filter.submodule" :options="submoduleOptions" :disabled="submoduleSelectDisabled" @change="onLogFilterChange" />
         <BaseSelect v-model="filter.event" :options="events" @change="onLogFilterChange" />
         <BaseSelect v-model="filter.level" :options="levels" @change="onLogFilterChange" />
         <BaseInput v-model="filter.keyword" placeholder="关键词" clearable @keyup.enter="onLogSearchTrigger" @clear="onLogSearchTrigger" />
@@ -428,8 +401,9 @@ function formatLogTime(timeStr: string) {
           <BaseButton variant="primary" class="run-log-filters__icon" title="搜索日志" aria-label="搜索日志" @click="onLogSearchTrigger">
             <span class="i-carbon-search" />
           </BaseButton>
-          <BaseButton variant="secondary" class="run-log-filters__icon" title="清空日志" aria-label="清空日志" :loading="clearingLogs" @click="clearLogs">
+          <BaseButton variant="secondary" title="清空当前账号全部日志（不受筛选影响）" aria-label="清空日志" :loading="clearingLogs" @click="openClearConfirm">
             <template #icon><span class="i-carbon-trash-can" /></template>
+            清空日志
           </BaseButton>
         </div>
       </div>
@@ -441,6 +415,11 @@ function formatLogTime(timeStr: string) {
         {{ chip.label }} <span class="opacity-60">×</span>
       </button>
       <button class="run-log-chip-clear" @click="clearAllLogFilters">清除全部</button>
+    </div>
+
+    <div v-if="logsError" class="run-log-error" role="alert">
+      <span class="run-log-error__text">筛选结果加载失败：{{ logsError }}（当前显示的是上次结果）</span>
+      <BaseButton size="sm" variant="secondary" :loading="logsLoading" @click="onLogSearchTrigger">重试</BaseButton>
     </div>
 
     <div class="run-log-list" :class="listClass">
@@ -472,6 +451,18 @@ function formatLogTime(timeStr: string) {
         <span class="i-carbon-arrow-down" /> 回到最新
       </button>
     </div>
+
+    <ConfirmModal
+      :show="showClearConfirm"
+      title="确认清空运行日志？"
+      message="将删除当前账号的全部服务端运行日志（不受当前筛选影响，包括未筛选部分），不可恢复。"
+      :confirm-text="clearLogsError ? '重试清空' : '确认清空'"
+      cancel-text="取消"
+      type="danger"
+      :loading="clearingLogs"
+      @confirm="clearLogs"
+      @cancel="closeClearConfirm"
+    />
   </div>
 </template>
 
@@ -486,6 +477,8 @@ function formatLogTime(timeStr: string) {
 .run-log-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 12px; }
 .run-log-chip { border-radius: 9999px; padding: 3px 9px; font-size: 12px; background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
 .run-log-chip-clear { margin-left: 4px; font-size: 12px; color: var(--ui-primary); }
+.run-log-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--ui-danger) 30%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--ui-danger-soft) 75%, transparent); font-size: 12px; color: var(--ui-danger); }
+.run-log-error__text { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .run-log-scroll { min-height: 0; height: 100%; overflow-y: auto; padding: 6px; border-radius: var(--ui-radius-control); background: var(--ui-surface-soft); font-size: 13px; line-height: 1.55; }
 .run-log-list { position: relative; min-height: 0; }
 .run-log-date { padding: 6px 10px 4px; color: var(--ui-subtle); font-size: 11px; font-weight: 600; }

@@ -3,6 +3,7 @@ import type { PetItem } from '@/stores/pet-diary'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import ActivityShell from '@/components/activity/ActivityShell.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import { useAccountStore } from '@/stores/account'
 import { useFriendStore } from '@/stores/friend'
 import { usePetDiaryStore } from '@/stores/pet-diary'
@@ -15,9 +16,19 @@ const emit = defineEmits<{ back: [] }>()
 const accountStore = useAccountStore()
 const friends = useFriendStore()
 const diary = usePetDiaryStore()
-const { activity: pet, pending, error, notice, stale, records, plunderRecords, friend } = storeToRefs(diary)
+const { activity: pet, pending, error, notice, stale, records, plunderRecords, friend, friendLoading } = storeToRefs(diary)
 const tab = ref('home')
 const friendId = ref('')
+const battleConfirm = ref<{
+  gid: string
+  friendName: string
+  treasureId: string
+  treasureName: string
+  challengeId: string
+  costText: string
+  profitText: string
+  lossText: string
+} | null>(null)
 const logKind = ref<'interact' | 'plunder'>('interact')
 const recordEntries = computed(() => logKind.value === 'plunder' ? plunderRecords.value : records.value)
 const treasurePanel = ref<InstanceType<typeof PetTreasurePanel> | null>(null)
@@ -161,6 +172,45 @@ function accountId() {
 function load() {
   return diary.load(accountId())
 }
+const selectedFriendName = computed(() => {
+  const match = friends.friends.find(item => String(item.gid) === friendId.value)
+  return match?.name ? `${match.name}（GID ${friendId.value}）` : `GID ${friendId.value}`
+})
+const friendTreasuresReady = computed(() => !!friend.value && String(friend.value.gid) === friendId.value)
+watch(friendId, (gid) => {
+  battleConfirm.value = null
+  // 立即清掉上一位好友的列表并自动读取新好友宝藏；读取返回也有序号守卫。
+  diary.friend = null
+  if (gid)
+    void diary.readExtra('friend', gid)
+})
+function askBattle(treasure: { id: string, item: { name: string, count: string } }, preview: { challengeId: string, maxProfit: { name: string, count: string }, maxLoss: { name: string, count: string } }) {
+  if (busy.value || friendLoading.value || !friendTreasuresReady.value || !friend.value)
+    return
+  const challenge = pet.value?.balances.find(item => item.id === preview.challengeId)
+  battleConfirm.value = {
+    gid: friend.value.gid,
+    friendName: selectedFriendName.value,
+    treasureId: treasure.id,
+    treasureName: `${treasure.item.name} ×${treasure.item.count}`,
+    challengeId: preview.challengeId,
+    costText: `${challenge?.name || '挑战书'} ×1`,
+    profitText: `${preview.maxProfit.name} ×${preview.maxProfit.count}`,
+    lossText: `${preview.maxLoss.name} ×${preview.maxLoss.count}`,
+  }
+}
+async function confirmBattle() {
+  const target = battleConfirm.value
+  if (!target || pending.value || stale.value)
+    return
+  const owner = accountId()
+  await diary.operate('battle', { gid: target.gid, treasureId: target.treasureId, challengeId: target.challengeId })
+  if (owner === accountId() && !error.value) {
+    battleConfirm.value = null
+    if (friendId.value === target.gid)
+      void diary.readExtra('friend', target.gid)
+  }
+}
 function scrollToGift() {
   const viewport = scrollViewport.value
   const target = giftPanel.value
@@ -178,6 +228,7 @@ async function readLogs(kind: 'interact' | 'plunder') {
 watch(() => accountStore.currentAccountId, () => {
   exchangeDialog.value?.close()
   recordDialog.value?.close()
+  battleConfirm.value = null
   selectedGoodsId.value = ''
   selectedTermId.value = ''
   friendId.value = ''
@@ -241,6 +292,12 @@ watch(pet, (value) => {
             重新刷新
           </button>
         </p>
+        <div v-if="stale" class="pet-message pet-message--warn" role="alert">
+          <span>当前状态可能不是最新，需重新加载以核对并恢复操作。</span>
+          <button type="button" :disabled="!!pending" @click="load">
+            {{ pending === 'load' ? '重新加载中…' : '重新加载状态并恢复操作' }}
+          </button>
+        </div>
         <p v-if="notice" class="pet-message pet-message--ok" role="status">
           {{ notice }}
         </p>
@@ -401,7 +458,7 @@ watch(pet, (value) => {
                   <button type="button" class="pet-button pet-button--small" :disabled="!!pending || friends.loading" @click="loadFriends">
                     读取好友
                   </button>
-                  <select v-model="friendId" aria-label="选择夺宝好友">
+                  <select v-model="friendId" aria-label="选择夺宝好友" :disabled="!!pending && pending !== 'friend'">
                     <option value="">
                       选择好友
                     </option>
@@ -409,14 +466,21 @@ watch(pet, (value) => {
                       {{ f.name || f.gid }}
                     </option>
                   </select>
-                  <button type="button" class="pet-button pet-button--small pet-button--primary" :disabled="!!pending || !friendId || !pet.hunt.canPlunder" @click="diary.readExtra('friend', friendId)">
-                    查看宝藏
+                  <button type="button" class="pet-button pet-button--small pet-button--primary" :disabled="!!pending || friendLoading || !friendId || !pet.hunt.canPlunder" @click="diary.readExtra('friend', friendId)">
+                    {{ friendLoading ? '读取中…' : '重新查看宝藏' }}
                   </button>
                 </div>
                 <p v-if="!pet.hunt.canPlunder" class="pet-note">
                   成年并满足活动条件后开放夺宝；每日最多 {{ pet.battleLimit }} 次。
                 </p>
-                <div v-if="friend" class="pet-steal__list">
+                <p v-if="friendLoading" class="pet-note" role="status">
+                  正在读取好友【{{ selectedFriendName }}】的最新宝藏，加载期间不可夺宝…
+                </p>
+                <div v-else-if="friend && friendTreasuresReady" class="pet-steal__list">
+                  <p class="pet-steal__owner">
+                    <strong>好友【{{ selectedFriendName }}】的宝藏</strong>
+                    <small>GID {{ friend.gid }}</small>
+                  </p>
                   <p v-if="!friend.treasures.length" class="pet-empty pet-empty--inline">
                     这位好友当前没有可查看的宝藏。
                   </p>
@@ -428,7 +492,7 @@ watch(pet, (value) => {
                     <div v-for="preview in treasure.previews" :key="preview.challengeId" class="pet-steal__preview">
                       <span>{{ pet.balances.find(i => i.id === preview.challengeId)?.name || '挑战书' }} ×1</span>
                       <span>最高收益 {{ preview.maxProfit.count }} · 最大损失 {{ preview.maxLoss.count }}</span>
-                      <button type="button" class="pet-button pet-button--small" :disabled="busy || !preview.canStart || treasure.status !== 2 || !Number(pet.balances.find(i => i.id === preview.challengeId)?.count)" @click="diary.operate('battle', { gid: friend.gid, treasureId: treasure.id, challengeId: preview.challengeId })">
+                      <button type="button" class="pet-button pet-button--small" :disabled="busy || friendLoading || !preview.canStart || treasure.status !== 2 || !Number(pet.balances.find(i => i.id === preview.challengeId)?.count)" @click="askBattle(treasure, preview)">
                         发起夺宝
                       </button>
                     </div>
@@ -638,6 +702,26 @@ watch(pet, (value) => {
       </dialog>
 
       <PetTreasurePanel v-if="pet" ref="treasurePanel" :now="now" />
+
+      <ConfirmModal
+        :show="!!battleConfirm"
+        title="确认发起夺宝"
+        message="请确认夺宝对象与风险："
+        confirm-text="确认夺宝"
+        type="primary"
+        :loading="pending === 'battle'"
+        @confirm="confirmBattle"
+        @cancel="battleConfirm = null"
+      >
+        <div v-if="battleConfirm" class="mt-3 space-y-1 text-sm">
+          <p>目标好友：{{ battleConfirm.friendName }}</p>
+          <p>目标宝藏：{{ battleConfirm.treasureName }}</p>
+          <p>消耗：{{ battleConfirm.costText }}</p>
+          <p>最高收益：{{ battleConfirm.profitText }}</p>
+          <p class="text-danger font-semibold">最大可能损失：{{ battleConfirm.lossText }}</p>
+          <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
+        </div>
+      </ConfirmModal>
     </div>
   </ActivityShell>
 </template>
@@ -1528,6 +1612,24 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-ink);
   font-size: 12.5px;
+}
+
+.pet-steal__owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--pet-accent-soft);
+  color: var(--pet-ink);
+  font-size: 13px;
+}
+
+.pet-steal__owner small {
+  color: var(--pet-muted);
 }
 
 .pet-steal__list {

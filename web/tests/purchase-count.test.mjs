@@ -70,11 +70,15 @@ test('purchaseMaxCount caps by limit remaining, balance and hard cap', () => {
   }), 0)
   // 自定义硬上限
   assert.equal(purchaseMaxCount({ limitRemaining: 50, costs: [], cap: 20 }), 20)
-  // 售罄时不能提交
+  // 售罄/已达限购时不能提交：limitRemaining === 0 绝不能被当成 999 不限购
   assert.equal(purchaseMaxCount({
     limitRemaining: 0,
     costs: [{ id: 1041, count: 1, balance: 100 }],
   }), 0)
+  assert.equal(purchaseMaxCount({ limitRemaining: 0, costs: [] }), 0)
+  // 只有 null / undefined 才表示不按限购剩余截断，仍受余额可负担数约束
+  assert.equal(purchaseMaxCount({ limitRemaining: undefined, costs: [{ count: 10, balance: 35 }] }), 3)
+  assert.equal(purchaseMaxCount({ limitRemaining: null, costs: [{ count: 10, balance: 25 }] }), 2)
 })
 
 test('购买上限对非法价格、未知余额和非整数输入关闭提交，保留大整数精度', () => {

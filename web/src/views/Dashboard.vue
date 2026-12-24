@@ -22,6 +22,10 @@ const toast = useToastStore()
 const {
   status,
   diamondBalance,
+  diamondLoading,
+  diamondError,
+  loading: statusLoading,
+  error: statusError,
   realtimeConnected,
 } = storeToRefs(statusStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
@@ -290,12 +294,18 @@ async function refreshBag(force = false) {
   await bagStore.fetchBag(currentAccountId.value)
 }
 
-async function refreshDiamond() {
-  if (!currentAccountId.value || !currentAccount.value?.running)
+async function refreshDiamond(force = false) {
+  if (!currentAccountId.value)
+    return false
+  if (!force && (!currentAccount.value?.running || !status.value?.connection?.connected))
+    return false
+  return await statusStore.fetchDiamond(currentAccountId.value)
+}
+
+async function reloadStatus() {
+  if (!currentAccountId.value)
     return
-  if (!status.value?.connection?.connected)
-    return
-  await statusStore.fetchDiamond(currentAccountId.value)
+  await statusStore.fetchStatus(currentAccountId.value)
 }
 
 const lastForecastPrimeAt = new Map<string, number>()
@@ -320,20 +330,33 @@ async function primeForecast(force = false) {
   }
 }
 
-// 手动刷新：拉土地重建快照后，等 worker 下一轮 syncStatus 把重算结果推到主进程，
-// 再主动取一次状态，保证按钮松开时看到的就是最新值。
+// 手动刷新：直接 await 真实的拉土地与状态请求，不再固定假等 3.2s；
+// 请求完成即结束按钮 loading，并明确反馈成功或失败原因。
 async function refreshForecast() {
   if (forecastRefreshing.value)
     return
   const id = String(currentAccountId.value || '')
+  if (!id)
+    return
   forecastRefreshing.value = true
   try {
     const ok = await primeForecast(true)
-    if (ok && currentAccountId.value === id) {
-      await new Promise(resolve => setTimeout(resolve, 3200))
-      if (currentAccountId.value === id)
-        await statusStore.fetchStatus(id)
+    if (!ok) {
+      toast.error(`收益预估刷新失败：${farmStore.error || '无法读取土地数据'}`)
+      return
     }
+    if (currentAccountId.value !== id)
+      return
+    await statusStore.fetchStatus(id)
+    if (currentAccountId.value !== id)
+      return
+    if (statusStore.error)
+      toast.error(`收益预估刷新失败：${statusStore.error}`)
+    else
+      toast.success('收益预估已更新')
+  }
+  catch (err: any) {
+    toast.error(`收益预估刷新失败：${err?.message || '请稍后重试'}`)
   }
   finally {
     forecastRefreshing.value = false
@@ -359,7 +382,6 @@ async function refresh() {
 }
 
 watch(currentAccountId, async () => {
-  diamondBalance.value = 0
   await refresh()
   await refreshDiamond()
 })
@@ -413,7 +435,7 @@ useIntervalFn(updateCountdowns, 1000)
               <span class="ov-level">Lv.{{ status?.status?.level || 0 }}</span>
             </div>
             <div class="ov-presence">
-              <span class="ov-presence__state" :class="isOnline ? 'is-online' : 'is-offline'">{{ isOnline ? '在线' : '离线' }}</span>
+              <span class="ov-presence__state" :class="isOnline ? 'is-online' : 'is-offline'">{{ statusError && !status ? '状态读取失败' : (isOnline ? '在线' : '离线') }}</span>
               <span v-if="isOnline" class="ov-presence__item"><span class="i-carbon-time" />已运行 {{ formatDuration(localUptime) }}</span>
               <span v-if="platformLabel" class="ov-presence__item">{{ platformLabel }}</span>
             </div>
@@ -430,6 +452,13 @@ useIntervalFn(updateCountdowns, 1000)
             <template #icon>
               <span class="i-carbon-renew" />
             </template>
+          </NButton>
+        </div>
+
+        <div v-if="statusError" class="ov-status-error" role="alert">
+          <span class="min-w-0 flex-1">状态加载失败：{{ statusError }}</span>
+          <NButton size="small" secondary :loading="statusLoading" @click="reloadStatus">
+            重新加载状态
           </NButton>
         </div>
 
@@ -478,7 +507,16 @@ useIntervalFn(updateCountdowns, 1000)
           </div>
           <div class="ov-tile">
             <span class="ov-tile__label"><img class="ov-tile__img" :src="DIAMOND_ICON" alt="">钻石</span>
-            <strong class="ov-tile__value">{{ formatAssetAmount(diamondBalance) }}</strong>
+            <strong class="ov-tile__value">{{ diamondBalance === null || diamondBalance === undefined ? '--' : formatAssetAmount(diamondBalance) }}</strong>
+            <small v-if="diamondLoading" class="ov-tile__hint">钻石加载中…</small>
+            <div v-if="diamondError" class="ov-diamond-error" role="alert">
+              <small class="ov-tile__delta is-down">
+                钻石余额读取失败：{{ diamondError }}<template v-if="diamondBalance !== null && diamondBalance !== undefined">（上次余额）</template>
+              </small>
+              <NButton size="tiny" secondary :loading="diamondLoading" @click="refreshDiamond(true)">
+                重试
+              </NButton>
+            </div>
           </div>
         </div>
       </section>
@@ -895,6 +933,36 @@ useIntervalFn(updateCountdowns, 1000)
 
 .ov-tile__delta.is-down {
   color: var(--ui-danger);
+}
+
+.ov-tile__hint {
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.ov-diamond-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.ov-diamond-error small {
+  line-height: 1.4;
+}
+
+.ov-status-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 30%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-danger-soft) 80%, transparent);
+  color: var(--ui-danger);
+  font-size: 12px;
 }
 
 @media (max-width: 520px) {

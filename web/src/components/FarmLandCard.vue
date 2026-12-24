@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import MutantAnimationOverlay from '@/components/MutantAnimationOverlay.vue'
+import { getLandGrowthProgressPercent } from '@/utils/farm-batch'
 
 /**
  * 一块地的卡片。结构固定为：编号与土地类型 / 作物 / 名称 / 时间或主状态 / 进度 / 状态图标，
@@ -79,14 +80,9 @@ function formatTime(sec: number) {
   return `${h > 0 ? `${h}:` : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
-/** 已生长的比例：越接近成熟越满。 */
-const growPercent = computed(() => {
-  const total = Number(land.value.totalGrowTime) || 0
-  const remain = Number(land.value.matureInSec) || 0
-  if (total <= 0 || remain <= 0)
-    return status.value === 'harvestable' || status.value === 'stealable' ? 100 : 0
-  return Math.min(100, Math.max(3, (1 - remain / total) * 100))
-})
+/** 已生长的比例：越接近成熟越满（与 LandCard 共用同一算法）。 */
+const growPercent = computed(() => getLandGrowthProgressPercent(land.value))
+const displayGrowPercent = computed(() => isFollower.value || isEmpty.value || isLocked.value ? '--' : `${growPercent.value}%`)
 
 const seasonText = computed(() => {
   const total = Number(land.value.totalSeason) || 0
@@ -157,13 +153,21 @@ const traits = computed(() => {
     seen.add(itemId)
     list.push({ key: `i${itemId}`, kind: 'effect', icon: 'i-carbon-checkmark-outline', title: `${effect.itemName || `道具${itemId}`}：已生效` })
   }
-  const left = land.value.leftInorcFertTimes
-  if (left != null && !Number.isNaN(Number(left)) && status.value === 'growing')
-    list.push({ key: 'organic', kind: Number(left) > 0 ? 'organic' : 'organic-off', icon: 'i-carbon-chemistry', title: Number(left) > 0 ? `还可施有机肥 ${left} 次` : '已无法再施有机肥' })
+  const left = Number(land.value.leftInorcFertTimes ?? 0)
+  if (status.value === 'growing' && !Number.isNaN(left)) {
+    const title = left > 0 ? `普通肥剩 ${left} 次` : '普通肥次数已用完'
+    list.push({ key: 'normal-fertilizer', kind: left > 0 ? 'organic' : 'organic-off', icon: 'i-carbon-chemistry', title })
+  }
   return list
 })
 
 // 状态行宽度有限：最多 4 个图标，超出合并为 “+N”。需处理的问题排在最前，永远可见。
+const normalFertText = computed(() => {
+  if (status.value !== 'growing' || isFollower.value || isEmpty.value || isLocked.value)
+    return ''
+  const left = Number(land.value.leftInorcFertTimes ?? 0)
+  return Number.isNaN(left) ? '' : (left > 0 ? `普通肥剩 ${left} 次` : '普通肥已用完')
+})
 const MAX_TAGS = 4
 const allTags = computed(() => [
   ...needs.value.map(item => ({ ...item, group: 'need' as const, kind: item.key, image: '' })),
@@ -252,21 +256,38 @@ const ariaLabel = computed(() => {
       <span v-if="seasonText && !isFollower && !isLocked && !isEmpty" class="plot__season">{{ seasonText }}</span>
     </div>
 
-    <div class="plot__bar" aria-hidden="true">
+    <div
+      class="plot__bar"
+      role="progressbar"
+      :aria-label="`生长进度 ${displayGrowPercent}`"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-valuenow="isFollower || isEmpty || isLocked ? undefined : growPercent"
+      :title="`生长进度 ${displayGrowPercent}`"
+    >
       <i :style="{ width: `${isFollower || isEmpty || isLocked ? 0 : growPercent}%` }" />
     </div>
+    <div class="plot__progress-text">生长进度 {{ displayGrowPercent }}</div>
+    <div v-if="normalFertText" class="px-2.5 pb-1 text-[11px] text-ink-3">{{ normalFertText }}</div>
 
     <footer class="plot__tags" :title="allTitle || undefined">
       <template v-for="(item, index) in visibleTags" :key="item.key">
         <i v-if="index > 0 && item.group === 'trait' && visibleTags[index - 1]?.group === 'need'" class="plot__sep" />
         <span v-if="item.group === 'need'" class="plot__need" :class="`is-${item.kind}`" :title="item.title"><span :class="item.icon" /></span>
-        <span v-else class="plot__trait" :class="`is-${item.kind}`" :title="item.title">
+        <span v-else class="plot__trait" :class="`is-${item.kind}`" :title="item.title" :aria-label="item.title">
           <img v-if="item.image" :src="item.image" alt="" @error="markMutantFailed(item.key)" loading="lazy">
           <span v-else :class="item.icon" />
         </span>
       </template>
       <span v-if="hiddenTags.length" class="plot__more" :title="hiddenTitle">+{{ hiddenTags.length }}</span>
     </footer>
+
+    <p
+      v-if="selectable"
+      class="plot__selection-reason"
+      :class="{ 'is-visible': selectionDisabled && !!selectionLabel }"
+      :title="selectionDisabled ? (selectionLabel || '这块地当前不能选择') : undefined"
+    >{{ selectionDisabled && selectionLabel ? selectionLabel : '' }}</p>
   </article>
 </template>
 
@@ -358,7 +379,13 @@ const ariaLabel = computed(() => {
 }
 .plot--disabled {
   cursor: not-allowed;
-  opacity: 0.42;
+  border-style: dashed;
+}
+.plot--disabled .plot__crop,
+.plot--disabled .plot__name,
+.plot--disabled .plot__time,
+.plot--disabled .plot__bar {
+  opacity: 0.45;
 }
 
 .plot__top {
@@ -516,6 +543,33 @@ const ariaLabel = computed(() => {
   border-radius: inherit;
   background: linear-gradient(90deg, #9fd17d, var(--ui-primary));
   transition: width 0.4s ease;
+}
+
+.plot__progress-text {
+  width: 100%;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--ui-subtle);
+  font-size: 9px;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.plot__selection-reason {
+  width: 100%;
+  height: 28px;
+  margin: 4px 0 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ui-warning);
+  font-size: 10px;
+  font-weight: var(--fw-650);
+  line-height: 13px;
+  text-align: center;
+  word-break: break-word;
 }
 
 .plot__tags {

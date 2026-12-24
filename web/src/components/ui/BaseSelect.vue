@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { NSelect } from 'naive-ui/es/select'
-import { computed, useAttrs } from 'vue'
+import { computed, ref, useAttrs, useId } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 
-defineProps<{
+const props = defineProps<{
+  id?: string
   label?: string
   options?: { label: string, value: string | number, disabled?: boolean }[]
   disabled?: boolean
@@ -18,8 +19,25 @@ const emit = defineEmits<{
 }>()
 
 const attrs = useAttrs()
+const uid = useId()
 const model = defineModel<string | number>()
 const selectValue = computed(() => model.value ?? null)
+const selectId = computed(() => props.id || (typeof attrs.id === 'string' ? attrs.id : '') || uid)
+const selectRef = ref<{ focus: () => void, focusInput?: () => void } | null>(null)
+
+function focusSelect() {
+  if (props.disabled)
+    return
+  if (props.filterable && selectRef.value?.focusInput)
+    selectRef.value.focusInput()
+  else
+    selectRef.value?.focus()
+}
+
+function handleLabelClick(event: MouseEvent) {
+  event.preventDefault()
+  focusSelect()
+}
 
 function updateValue(value: string | number | null) {
   if (value === null)
@@ -31,11 +49,13 @@ function updateValue(value: string | number | null) {
 
 <template>
   <div class="base-field">
-    <label v-if="label" class="base-field__label">
+    <label v-if="label" class="base-field__label" :for="selectId" @click="handleLabelClick">
       {{ label }}
     </label>
     <NSelect
+      ref="selectRef"
       v-bind="attrs"
+      :id="selectId"
       :value="selectValue"
       :options="options || []"
       :disabled="disabled"

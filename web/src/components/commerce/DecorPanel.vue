@@ -16,10 +16,11 @@ const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { decor, decorLoading, equippingSkinId, purchasingGoodsId, error, notice } = storeToRefs(commerceStore)
+const { decor, decorLoading, equippingSkinId, purchasingGoodsId, error, actionError, notice } = storeToRefs(commerceStore)
 
+// 槽位编号与 ItemInfo 201xxx~209xxx 场景装扮一一对应，不再把 3/4/5 都叫「装饰」。
 const SLOT_NAMES: Record<number, string> = {
-  1: '小屋', 2: '木牌', 3: '装饰', 4: '装饰', 5: '装饰', 6: '仓库', 7: '街道', 8: '其他',
+  1: '小屋', 2: '木牌', 3: '栅栏', 4: '摆件', 5: '狗屋', 6: '仓库', 7: '街道', 8: '围栏', 9: '远山',
 }
 
 const slots = computed(() => {
@@ -41,7 +42,11 @@ const activityOwned = computed(() => (decor.value?.activityDecor || []).filter(d
 
 async function equipActivity(item: ActivityDecorDto) {
   if (!item.owned || item.equipped) return
-  await equip({ skinId: item.skinId, slotType: 0, name: item.name, image: item.image, rarity: item.rarity, rarityColor: item.rarityColor, isNew: false, equipped: false } as DecorItemDto)
+  const owned = (decor.value?.owned || []).find(d => d.skinId === item.skinId)
+  const prefix = Math.floor(Number(item.itemId) / 1000)
+  const inferredSlot = prefix >= 201 && prefix <= 209 ? prefix - 200 : 0
+  const slotType = owned?.slotType || item.slotType || inferredSlot || 1
+  await equip({ skinId: item.skinId, slotType, name: item.name, image: item.image, rarity: item.rarity, rarityColor: item.rarityColor, isNew: false, equipped: false } as DecorItemDto)
 }
 
 const buyShow = ref(false)
@@ -70,15 +75,15 @@ async function confirmBuy(count: number) {
   if (!g) return
   const ok = await commerceStore.buyShopGoods(id, 4, g, count)
   if (ok) { toast.success(`购买成功：${g.name}`); buyShow.value = false }
-  else toast.error(error.value || '购买失败')
+  else toast.error(actionError.value || '购买失败')
 }
 
 async function equip(item: DecorItemDto) {
   const id = String(currentAccountId.value || '')
   if (!id || item.equipped) return
-  const ok = await commerceStore.equipDecor(id, item.skinId, item.slotType)
+  const ok = await commerceStore.equipDecor(id, item.skinId, item.slotType || 1)
   if (ok) toast.success(`已装备：${item.name}`)
-  else toast.error(error.value || '装备失败')
+  else toast.error(actionError.value || '装备失败')
 }
 
 function load() {
@@ -104,10 +109,16 @@ onMounted(load)
       </div>
     </NCard>
 
-    <div v-if="notice && !error" class="decor-notice">{{ notice }}</div>
+    <div v-if="actionError" class="decor-error-banner" role="alert">
+      <span>{{ actionError }}</span>
+      <button type="button" aria-label="关闭错误提示" title="关闭" @click="commerceStore.clearActionError">×</button>
+    </div>
+    <div v-if="notice && !actionError" class="decor-notice">{{ notice }}</div>
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="装扮按当前账号读取" icon="i-carbon-user-avatar" />
-    <EmptyState v-else-if="error" title="场景装扮加载失败" :description="error" icon="i-carbon-warning" tone="error" />
+    <EmptyState v-else-if="error" title="场景装扮加载失败" :description="error" icon="i-carbon-warning" tone="error">
+      <NButton secondary :loading="decorLoading" @click="load">重试加载</NButton>
+    </EmptyState>
     <EmptyState v-else-if="!decorLoading && slots.length === 0 && shopDecor.length === 0 && activityTotal === 0"
       title="暂无场景装扮" description="该账号还没有已拥有的场景装扮" icon="i-carbon-paint-brush" />
 
@@ -190,13 +201,15 @@ onMounted(load)
       </NCard>
     </template>
 
-    <ShopBuyDialog v-model:show="buyShow" :item="buyItem" :pending="!!purchasingGoodsId" @confirm="confirmBuy" />
+    <ShopBuyDialog v-model:show="buyShow" :item="buyItem" :pending="!!purchasingGoodsId" :error="buyShow ? actionError : ''" @confirm="confirmBuy" />
   </div>
 </template>
 
 <style scoped>
 .decor-head { margin-bottom: 12px; }
 .decor-notice { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; color: #2a9d4b; background: rgba(42,157,75,0.1); }
+.decor-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; color: var(--ui-danger); background: var(--ui-danger-soft); }
+.decor-error-banner button { border: 0; background: transparent; color: inherit; font-size: 16px; cursor: pointer; }
 .decor-slot { margin-bottom: 12px; }
 .decor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
 .decor-item {

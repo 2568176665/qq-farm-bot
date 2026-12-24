@@ -142,7 +142,9 @@ function createDataProvider(options: DataProviderOptions) {
         operateCollections: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateCollections', action, input),
         getRanchState: (accountRef: string, view: string, shopId?: number, hostGid?: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRanchState', view, shopId, hostGid),
         runManualRanchPatrol: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'runManualRanchPatrol'),
-        clearRanchIllustratedNew: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'clearRanchIllustratedNew'),
+        clearRanchIllustratedNew: (accountRef: string, input?: { kind?: string; scope?: number }) => input === undefined
+            ? callWorkerApi(resolveAccountRefId(accountRef), 'clearRanchIllustratedNew')
+            : callWorkerApi(resolveAccountRefId(accountRef), 'clearRanchIllustratedNew', input),
         prepareRanchAction: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'prepareRanchAction', action, input),
         operateRanch: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateRanch', action, input),
         claimIllustratedRewards: (accountRef: string, type: number) => callWorkerApi(resolveAccountRefId(accountRef), 'claimIllustratedRewards', type),

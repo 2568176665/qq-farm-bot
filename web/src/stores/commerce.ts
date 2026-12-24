@@ -28,6 +28,10 @@ export interface MallGoodsDto {
   isFree: boolean
   limit: PurchaseLimitDto | null
   isLimited: boolean
+  activityOnly?: boolean
+  activitySource?: string
+  source?: string
+  productType?: number
   discountText: string
   isDiscounted: boolean
   discountEndTime: number
@@ -140,6 +144,7 @@ export interface ShopDecorDto extends RarityDto {
 export interface ActivityDecorDto extends RarityDto {
   itemId: number
   skinId: number
+  slotType?: number
   name: string
   image: string
   source: string
@@ -170,6 +175,7 @@ export interface PetShopGoodsDto extends RarityDto {
   currency: CurrencyDto | null
   price: number
   originalPrice: number
+  balance?: number | null
   bought: number
   owned: boolean
   unlocked: boolean
@@ -233,7 +239,11 @@ export const useCommerceStore = defineStore('commerce', () => {
   const rarePurchasingIndex = ref<number | null>(null)
   const mysteryPurchasing = ref(false)
   const purchasingGoodsId = ref<number | null>(null)
-  const error = ref('')
+  /** 页面初始/列表拉取失败（error 保留为兼容别名），不用于单次写操作失败。 */
+  const loadError = ref('')
+  const error = loadError
+  /** 单次购买/装备/刷新失败，仅写入内联操作横幅与弹窗，绝不抹掉已加载列表。 */
+  const actionError = ref('')
   const notice = ref('')
   let requestVersion = 0
   let mallAccountId = ''
@@ -245,7 +255,17 @@ export const useCommerceStore = defineStore('commerce', () => {
   }
 
   function clearMessages() {
-    error.value = ''
+    loadError.value = ''
+    actionError.value = ''
+    notice.value = ''
+  }
+
+  function clearActionError() {
+    actionError.value = ''
+  }
+
+  function clearOperationMessages() {
+    actionError.value = ''
     notice.value = ''
   }
 
@@ -314,7 +334,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     mallAccountId = id
     mallLoading.value = true
     mysteryLoading.value = false
-    clearMessages()
+    loadError.value = ''
     try {
       const response = await api.get(propsShop ? '/api/props-shop' : '/api/game-mall', {
         headers: { 'x-account-id': id },
@@ -350,7 +370,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     const propsShop = mall.value?.shopId === 4
     const version = requestVersion
     purchasingGoodsId.value = goods.id
-    clearMessages()
+    clearOperationMessages()
     try {
       const response = await api.post(propsShop ? '/api/props-shop/purchase' : '/api/game-mall/purchase', {
         goodsId: goods.id,
@@ -381,7 +401,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
     catch (cause: any) {
       if (String(localStorage.getItem('current_account_id') || '') === id)
-        error.value = getApiErrorMessage(cause, '购买失败')
+        actionError.value = getApiErrorMessage(cause, '购买失败')
       return false
     }
     finally {
@@ -401,7 +421,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     mysteryAccountId = id
     mysteryLoading.value = true
     mallLoading.value = false
-    clearMessages()
+    loadError.value = ''
     try {
       const response = await api.get('/api/mystery-shop', {
         headers: { 'x-account-id': id },
@@ -429,7 +449,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     if (!id || mysteryPurchasing.value)
       return false
     mysteryPurchasing.value = true
-    clearMessages()
+    clearOperationMessages()
     try {
       const response = await api.post('/api/mystery-shop/purchase', { npcId }, {
         headers: { 'x-account-id': id },
@@ -453,7 +473,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
     catch (cause: any) {
       if (String(localStorage.getItem('current_account_id') || '') === id)
-        error.value = getApiErrorMessage(cause, '购买失败')
+        actionError.value = getApiErrorMessage(cause, '购买失败')
       return false
     }
     finally {
@@ -466,7 +486,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     if (!id) return
     const version = ++requestVersion
     decorLoading.value = true
-    clearMessages()
+    loadError.value = ''
     try {
       const response = await api.get('/api/decor-state', {
         headers: { 'x-account-id': id },
@@ -475,7 +495,19 @@ export const useCommerceStore = defineStore('commerce', () => {
       if (!isCurrent(version, id)) return
       if (!response.data?.ok)
         throw new Error(getApiErrorMessage(response.data, '场景装扮加载失败'))
-      decor.value = response.data.data
+      const data = response.data.data as DecorStateDto
+      const ownedSlotById = new Map((data.owned || []).map(item => [item.skinId, item.slotType]))
+      const slotFor = (item: ActivityDecorDto) => {
+        const prefix = Math.floor(Number(item.itemId) / 1000)
+        return ownedSlotById.get(item.skinId) || (prefix >= 201 && prefix <= 209 ? prefix - 200 : 0) || item.slotType || 1
+      }
+      data.activityDecor = (data.activityDecor || []).map(item => ({ ...item, slotType: slotFor(item) }))
+      data.activityGroups = {}
+      for (const item of data.activityDecor) {
+        const source = item.source || item.acquire || '其他'
+        ;(data.activityGroups[source] ||= []).push(item)
+      }
+      decor.value = data
     }
     catch (cause: any) {
       if (!isCurrent(version, id)) return
@@ -491,7 +523,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     if (!id) return
     const version = ++requestVersion
     petShopLoading.value = true
-    clearMessages()
+    loadError.value = ''
     try {
       const response = await api.get('/api/pet-shop', {
         headers: { 'x-account-id': id },
@@ -517,7 +549,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     if (!id) return
     const version = ++requestVersion
     petDecorLoading.value = true
-    clearMessages()
+    loadError.value = ''
     try {
       const response = await api.get('/api/pet-decor', {
         headers: { 'x-account-id': id },
@@ -543,10 +575,11 @@ export const useCommerceStore = defineStore('commerce', () => {
     const id = String(accountId || '').trim()
     if (!id || String(localStorage.getItem('current_account_id') || '') !== id)
       return false
-    error.value = ''
+    clearOperationMessages()
+    const targetSlotType = Number(slotType) || 1
     equippingSkinId.value = skinId
     try {
-      const response = await api.post('/api/decor-equip', { skinId, slotType }, {
+      const response = await api.post('/api/decor-equip', { skinId, slotType: targetSlotType }, {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
@@ -558,7 +591,7 @@ export const useCommerceStore = defineStore('commerce', () => {
       return true
     } catch (cause: any) {
       if (String(localStorage.getItem('current_account_id') || '') === id)
-        error.value = getApiErrorMessage(cause, '装备失败')
+        actionError.value = getApiErrorMessage(cause, '装备失败')
       return false
     } finally {
       equippingSkinId.value = null
@@ -570,7 +603,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     const id = String(accountId || '').trim()
     if (!id || String(localStorage.getItem('current_account_id') || '') !== id)
       return false
-    error.value = ''
+    clearOperationMessages()
     purchasingGoodsId.value = 'goodsId' in goods ? goods.goodsId : goods.id
     try {
       const response = await api.post('/api/shop-buy', {
@@ -595,7 +628,7 @@ export const useCommerceStore = defineStore('commerce', () => {
       return true
     } catch (cause: any) {
       if (String(localStorage.getItem('current_account_id') || '') === id)
-        error.value = getApiErrorMessage(cause, '购买失败')
+        actionError.value = getApiErrorMessage(cause, '购买失败')
       return false
     } finally {
       purchasingGoodsId.value = null
@@ -615,7 +648,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     rareLoading.value = true
     mallLoading.value = false
     mysteryLoading.value = false
-    clearMessages()
+    loadError.value = ''
     try {
       const response = await api.get('/api/rare-shop', {
         headers: { 'x-account-id': id },
@@ -645,7 +678,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     const version = ++requestVersion
     rareRefreshing.value = true
     rareAccountId = id
-    clearMessages()
+    clearOperationMessages()
     try {
       const response = await api.post('/api/rare-shop/refresh', {}, {
         headers: { 'x-account-id': id },
@@ -659,12 +692,12 @@ export const useCommerceStore = defineStore('commerce', () => {
       if (!response.data?.ok)
         throw new Error(getApiErrorMessage(response.data, '广告刷新失败'))
       rare.value = response.data.data
-      notice.value = '已看完广告，稀有货架已刷新'
+      notice.value = '商品列表已刷新'
       return true
     }
     catch (cause: any) {
       if (isCurrent(version, id))
-        error.value = getApiErrorMessage(cause, '广告刷新失败')
+        actionError.value = getApiErrorMessage(cause, '稀有货架刷新失败')
       return false
     }
     finally {
@@ -677,7 +710,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     if (!id || rarePurchasingIndex.value !== null)
       return false
     rarePurchasingIndex.value = slot.index
-    clearMessages()
+    clearOperationMessages()
     try {
       const response = await api.post('/api/rare-shop/purchase', {
         index: slot.index,
@@ -705,7 +738,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
     catch (cause: any) {
       if (String(localStorage.getItem('current_account_id') || '') === id)
-        error.value = getApiErrorMessage(cause, '购买失败')
+        actionError.value = getApiErrorMessage(cause, '购买失败')
       return false
     }
     finally {
@@ -732,9 +765,12 @@ export const useCommerceStore = defineStore('commerce', () => {
     mysteryPurchasing,
     purchasingGoodsId,
     error,
+    loadError,
+    actionError,
     notice,
     reset,
     clearMessages,
+    clearActionError,
     fetchMall,
     purchaseMall,
     fetchMystery,

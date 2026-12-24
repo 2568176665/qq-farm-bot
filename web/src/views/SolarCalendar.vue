@@ -17,9 +17,17 @@ const toast = useToastStore()
 const data = ref<any>(null)
 const busy = ref(false)
 const error = ref('')
+const actionError = ref('')
 const seasonId = ref(0)
 const questionId = ref(0)
 const answer = ref<number | null>(null)
+const answerResult = ref<{
+  correct: boolean
+  selectedText: string
+  correctAnswerText: string
+  rewardText: string
+  refreshRequired: boolean
+} | null>(null)
 const receivedAt = ref(Date.now())
 const tick = ref(Date.now())
 let sequence = 0
@@ -33,8 +41,10 @@ const season = computed(() => data.value?.seasons.find((v: any) => v.id === seas
 // 所以未归属任何季度的事件始终跟随当前季度一起展示。
 const events = computed<any[]>(() => filterSolarEvents(data.value?.events || [], season.value, data.value?.seasons || []))
 const question = computed(() => data.value?.events.find((v: any) => v.id === questionId.value))
-watch([() => question.value?.question, () => question.value?.quizVersion], () => {
+watch([() => question.value?.id, () => question.value?.question, () => question.value?.quizVersion], () => {
   answer.value = null
+  answerResult.value = null
+  actionError.value = ''
 }, { flush: 'sync' })
 const nextBoundary = computed(() => {
   const snapshotTime = Number(data.value?.serverTime || 0)
@@ -64,7 +74,21 @@ function poemOf(event: any) {
   return lunarOf(event) ? lines.slice(1) : lines
 }
 function distance(seconds: number) {
-  return seconds >= 86400 ? `${Math.ceil(seconds / 86400)}天` : seconds >= 3600 ? `${Math.ceil(seconds / 3600)}小时` : `${Math.max(1, Math.ceil(seconds / 60))}分钟`
+  const safe = Math.max(0, Number(seconds) || 0)
+  if (safe >= 86400) {
+    const days = Math.floor(safe / 86400)
+    const hours = Math.floor((safe % 86400) / 3600)
+    return hours > 0 ? `${days}天${hours}小时` : `${days}天`
+  }
+  if (safe >= 3600) {
+    const hours = Math.floor(safe / 3600)
+    const minutes = Math.round((safe % 3600) / 60)
+    if (minutes >= 60)
+      return `${hours + 1}小时`
+    return minutes > 0 ? `${hours}小时${minutes}分` : `${hours}小时`
+  }
+  const minutes = Math.round(safe / 60)
+  return minutes >= 60 ? '1小时' : `${Math.max(1, minutes)}分钟`
 }
 function phase(event: any) {
   if (event.directClaimed && (!event.question || event.quizClaimed))
@@ -103,14 +127,53 @@ function available(event: any, quiz = false) {
 }
 function openQuestion(event: any) {
   answer.value = null
+  answerResult.value = null
+  actionError.value = ''
   questionId.value = event.id
+}
+function closeQuestion() {
+  if (busy.value)
+    return
+  questionId.value = 0
+  answer.value = null
+  answerResult.value = null
+  actionError.value = ''
+}
+function formatOptionLabel(options: string[], index: number | null | undefined) {
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= options.length)
+    return '未知选项'
+  const option = options[index]
+  if (typeof option !== 'string')
+    return '未知选项'
+  const parts = optionParts(option, index)
+  return `${parts.letter}. ${parts.text}`
+}
+function submitCurrentAnswer() {
+  if (!question.value || answer.value === null || answerResult.value)
+    return
+  return request('answer', {
+    id: question.value.id,
+    optionIndex: answer.value,
+    expectedQuestion: question.value.question,
+    expectedQuizVersion: question.value.quizVersion,
+  })
 }
 async function request(action = '', input: any = {}) {
   if (!currentAccountId.value || !connected.value || busy.value)
     return
+  const targetQuestionId = action === 'answer' ? Number(input.id || questionId.value) : 0
+  const beforeEvent = targetQuestionId
+    ? (data.value?.events || []).find((v: any) => v.id === targetQuestionId) || question.value
+    : null
+  const beforeOptions = [...(beforeEvent?.options || [])]
+  const beforeAnswerIndex = beforeEvent?.answerIndex
+  const selectedIndex = action === 'answer' ? Number(input.optionIndex) : null
+
   const revision = ++sequence
   busy.value = true
   error.value = ''
+  if (action)
+    actionError.value = ''
   try {
     const options = { headers: { 'x-account-id': currentAccountId.value }, skipErrorToast: true } as any
     const response = action ? await api.post(`/api/solar-calendar/${action}`, input, options) : await api.get('/api/solar-calendar', options)
@@ -119,28 +182,59 @@ async function request(action = '', input: any = {}) {
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '节令日历请求失败'))
     const result = response.data.data
-    if (action) {
+    const nextCalendar = action ? result.calendar : result
+    // action 返回 refreshRequired 时 calendar 可能为 null：保留旧日历，绝不把 data 清成 null。
+    if (nextCalendar) {
+      data.value = nextCalendar
+      receivedAt.value = Date.now()
+      tick.value = receivedAt.value
+      const seasons = data.value.seasons || []
+      if (!seasons.some((v: any) => v.id === seasonId.value)) {
+        const target = (data.value.events || []).find((v: any) => !v.directClaimed && v.endTime >= now.value)?.id || data.value.defaultEventId
+        seasonId.value = seasons.find((v: any) => v.eventIds.includes(target))?.id || seasons.at(-1)?.id || 0
+      }
+    }
+
+    if (action === 'answer') {
+      const updatedEvent = (data.value?.events || []).find((v: any) => v.id === targetQuestionId) || beforeEvent
+      const answerOptions = updatedEvent?.options?.length ? updatedEvent.options : beforeOptions
+      const rawCorrectIndex = updatedEvent?.answerIndex
+      const correctIndex = typeof rawCorrectIndex === 'number' && Number.isInteger(rawCorrectIndex) && rawCorrectIndex >= 0
+        ? rawCorrectIndex
+        : beforeAnswerIndex
+      const rewardText = result.rewards?.map((v: any) => `${v.name} ×${v.count}`).join('、') || ''
+      questionId.value = targetQuestionId
+      answerResult.value = {
+        correct: !!result.correct,
+        selectedText: formatOptionLabel(answerOptions, selectedIndex),
+        correctAnswerText: formatOptionLabel(answerOptions, correctIndex),
+        rewardText,
+        refreshRequired: !!result.refreshRequired,
+      }
+      if (result.correct) {
+        const text = rewardText ? `回答正确，获得：${rewardText}` : '回答正确'
+        if (result.refreshRequired)
+          toast.warning(`${text}。请稍后刷新确认最新进度`)
+        else toast.success(text)
+      }
+      else {
+        toast.info(result.refreshRequired ? '回答错误，进度刷新延迟；正确答案已在弹窗中给出' : '回答错误，正确答案已在弹窗中给出')
+      }
+    }
+    else if (action) {
       questionId.value = 0
-      const text = result.rewards?.map((v: any) => `${v.name} ×${v.count}`).join('、') || (action === 'answer' && !result.correct ? '明日再来' : '领取成功')
+      const text = result.rewards?.map((v: any) => `${v.name} ×${v.count}`).join('、') || '领取成功'
       if (result.refreshRequired)
         toast.warning(`${text}。请刷新确认最新进度`)
       else toast.success(text)
-    }
-    data.value = action ? result.calendar : result
-    receivedAt.value = Date.now()
-    tick.value = receivedAt.value
-    if (!data.value?.seasons.some((v: any) => v.id === seasonId.value)) {
-      const target = data.value?.events.find((v: any) => !v.directClaimed && v.endTime >= now.value)?.id || data.value?.defaultEventId
-      seasonId.value = data.value?.seasons.find((v: any) => v.eventIds.includes(target))?.id || data.value?.seasons.at(-1)?.id || 0
     }
   }
   catch (cause) {
     if (revision === sequence) {
       error.value = getApiErrorMessage(cause, '节令日历请求失败')
       if (action) {
+        actionError.value = error.value
         toast.error(error.value)
-        data.value = null
-        questionId.value = 0
       }
     }
   }
@@ -162,6 +256,8 @@ watch([currentAccountId, connected], () => {
   busy.value = false
   questionId.value = 0
   answer.value = null
+  answerResult.value = null
+  actionError.value = ''
   seasonId.value = 0
   error.value = ''
   refreshedBoundary = 0
@@ -182,14 +278,25 @@ onUnmounted(() => sequence++)
       </NButton>
     </header>
 
+    <div v-if="currentAccountId && connected && error" class="solar-error-banner" role="alert">
+      <span class="i-carbon-warning-alt" aria-hidden="true" />
+      <span class="min-w-0 flex-1">{{ error }}<template v-if="data">（当前保留上次加载的日历数据）</template></span>
+      <NButton size="small" secondary :loading="busy" @click="request()">
+        重试
+      </NButton>
+    </div>
+
     <div v-if="!currentAccountId || !connected" class="solar-empty">
       <span class="i-carbon-calendar" />
       <strong>{{ !currentAccountId ? '请先选择账号' : '请先启动账号' }}</strong>
       <small>节令进度按当前账号读取</small>
     </div>
-    <div v-else-if="error || !data" class="solar-empty">
+    <div v-else-if="!data" class="solar-empty">
       <span :class="busy ? 'i-carbon-renew animate-spin' : 'i-carbon-calendar'" />
-      <strong>{{ error || (busy ? '正在读取节令日历' : '暂未获取到节令日历') }}</strong>
+      <strong>{{ busy ? '正在读取节令日历' : error ? '节令日历加载失败' : '暂未获取到节令日历' }}</strong>
+      <NButton v-if="error && !busy" size="small" secondary @click="request()">
+        重新加载
+      </NButton>
     </div>
 
     <template v-if="data">
@@ -218,7 +325,7 @@ onUnmounted(() => sequence++)
         <div v-if="season.rewards.length" class="season-bar__reward">
           <span class="line-label">集齐奖励</span>
           <span class="chips">
-            <span v-for="item in season.rewards" :key="item.id" class="chip" :title="`${item.name} ×${item.count}`"><CommerceItemImage :src="item.image" :alt="item.name" size="sm" /><b>{{ item.count }}</b></span>
+            <span v-for="item in season.rewards" :key="item.id" class="chip" :title="`${item.name} ×${item.count}`"><CommerceItemImage :src="item.image" :alt="item.name" size="sm" /><b>{{ item.count }}</b><span class="chip__name">{{ item.name }}</span></span>
           </span>
           <NButton size="small" :type="season.canClaim ? 'primary' : 'default'" :disabled="busy || !season.canClaim" @click="request('season', { id: season.id })">
             {{ season.claimed ? '已领取' : season.canClaim ? '领取' : '集齐后可领' }}
@@ -250,7 +357,7 @@ onUnmounted(() => sequence++)
             <div class="reward-line">
               <span class="line-label">节令奖励</span>
               <span class="chips">
-                <span v-for="item in event.rewards" :key="item.id" class="chip" :title="`${item.name} ×${item.count}`"><CommerceItemImage :src="item.image" :alt="item.name" size="sm" /><b>{{ item.count }}</b></span>
+                <span v-for="item in event.rewards" :key="item.id" class="chip" :title="`${item.name} ×${item.count}`"><CommerceItemImage :src="item.image" :alt="item.name" size="sm" /><b>{{ item.count }}</b><span class="chip__name">{{ item.name }}</span></span>
               </span>
               <NButton size="small" :type="available(event) ? 'primary' : 'default'" :disabled="!available(event)" @click="request('claim', { id: event.id })">
                 {{ stateText(event) }}
@@ -259,7 +366,7 @@ onUnmounted(() => sequence++)
             <div v-if="event.question" class="reward-line">
               <span class="line-label">答题奖励</span>
               <span class="chips">
-                <span v-for="item in event.questionRewards" :key="item.id" class="chip" :title="`${item.name} ×${item.count}`"><CommerceItemImage :src="item.image" :alt="item.name" size="sm" /><b>{{ item.count }}</b></span>
+                <span v-for="item in event.questionRewards" :key="item.id" class="chip" :title="`${item.name} ×${item.count}`"><CommerceItemImage :src="item.image" :alt="item.name" size="sm" /><b>{{ item.count }}</b><span class="chip__name">{{ item.name }}</span></span>
               </span>
               <NButton size="small" :type="available(event, true) ? 'primary' : 'default'" secondary :disabled="!available(event, true)" @click="openQuestion(event)">
                 {{ stateText(event, true) }}
@@ -273,8 +380,8 @@ onUnmounted(() => sequence++)
       </ol>
     </template>
 
-    <NModal v-if="question" :show="true" :mask-closable="!busy" :close-on-esc="!busy" @update:show="!busy && (questionId = 0)">
-      <NCard :title="`${question.name} · 节令问答`" :closable="!busy" class="solar-question" role="dialog" aria-modal="true" :aria-label="question.name" @close="questionId = 0">
+    <NModal v-if="question" :show="true" :mask-closable="!busy" :close-on-esc="!busy" @update:show="value => { if (!value) closeQuestion() }">
+      <NCard :title="`${question.name} · 节令问答`" :closable="!busy" class="solar-question" role="dialog" aria-modal="true" :aria-label="question.name" @close="closeQuestion">
         <div class="question-scroll dialog-scroll">
           <p class="question-text">
             {{ question.question }}
@@ -285,17 +392,38 @@ onUnmounted(() => sequence++)
               :key="index"
               :class="{ selected: answer === index, correct: question.answerIndex === index, wrong: question.wrongOptions.includes(index) }"
             >
-              <input v-model="answer" type="radio" name="solar-answer" :value="index" :disabled="busy || question.wrongOptions.includes(index)">
+              <input v-model="answer" type="radio" name="solar-answer" :value="index" :disabled="busy || !!answerResult || question.wrongOptions.includes(index)">
               <b class="answer-options__letter">{{ optionParts(option, index).letter }}</b>
               <span class="answer-options__text">{{ optionParts(option, index).text }}</span>
               <small v-if="question.answerIndex === index" class="answer-options__correct">正确答案</small>
               <small v-else-if="question.wrongOptions.includes(index)">已答错</small>
             </label>
           </div>
+
+          <div v-if="actionError" class="answer-error" role="alert">
+            提交失败：{{ actionError }}。请检查网络后重新提交。
+          </div>
+
+          <div
+            v-if="answerResult"
+            class="answer-result"
+            :class="answerResult.correct ? 'answer-result--ok' : 'answer-result--wrong'"
+            role="status"
+          >
+            <strong>{{ answerResult.correct ? '回答正确' : '回答错误' }}</strong>
+            <p v-if="!answerResult.correct">你的选择：{{ answerResult.selectedText }}</p>
+            <p>正确答案：{{ answerResult.correctAnswerText }}</p>
+            <p v-if="answerResult.rewardText">获得奖励：{{ answerResult.rewardText }}</p>
+            <p v-else-if="!answerResult.correct" class="answer-result__muted">本次未获得奖励，明日可再来作答。</p>
+            <p v-if="answerResult.refreshRequired" class="answer-result__muted">日历进度稍后更新，关闭后可点击页面「刷新」确认。</p>
+          </div>
         </div>
         <template #footer>
-          <NButton block type="primary" :loading="busy" :disabled="answer === null || !available(question, true)" @click="request('answer', { id: question.id, optionIndex: answer, expectedQuestion: question.question, expectedQuizVersion: question.quizVersion })">
-            提交答案
+          <NButton v-if="answerResult" block type="primary" @click="closeQuestion">
+            知道了
+          </NButton>
+          <NButton v-else block type="primary" :loading="busy" :disabled="answer === null || !available(question, true)" @click="submitCurrentAnswer">
+            {{ actionError ? '重新提交' : '提交答案' }}
           </NButton>
         </template>
       </NCard>
@@ -635,6 +763,24 @@ onUnmounted(() => sequence++)
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
+.chip__name {
+  color: var(--ui-ink);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.solar-error-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-card);
+  color: var(--ui-danger);
+  background: var(--ui-surface-strong);
+  font-size: 13px;
+}
 .chip :deep(.item-image) {
   width: 30px;
   height: 30px;
@@ -785,6 +931,42 @@ onUnmounted(() => sequence++)
   background: var(--ui-primary-soft);
   font-weight: var(--fw-600);
   white-space: nowrap;
+}
+.answer-error {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft, var(--ui-bg-soft));
+  font-size: 13px;
+  line-height: 1.6;
+}
+.answer-result {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.answer-result strong {
+  font-size: 15px;
+}
+.answer-result p {
+  margin: 0;
+}
+.answer-result--ok {
+  border-color: color-mix(in srgb, var(--ui-primary) 45%, var(--ui-border));
+  background: var(--ui-primary-soft);
+}
+.answer-result--wrong {
+  background: var(--ui-bg-soft);
+}
+.answer-result__muted {
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 
 @media (max-width: 600px) {

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 
 export interface CollectionReward { itemId: number, name: string, count: string, image: string }
+export interface CollectionStarCost extends CollectionReward { owned?: string, available?: string }
 export interface CollectionBuff { id: number, name: string, value: number, description: string }
 export interface CollectionItem {
   id: number
@@ -18,7 +19,7 @@ export interface CollectionItem {
   displayed: boolean
   wished: boolean
   requirements: string[]
-  nextStarCosts: CollectionReward[]
+  nextStarCosts: CollectionStarCost[]
   unlocked: boolean
   canUpgrade: boolean
 }

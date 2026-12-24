@@ -16,17 +16,19 @@ import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 
 const ranch = useRanchStore()
-const { state, loading, error } = storeToRefs(ranch)
+const { state, stateView, loading, busy } = storeToRefs(ranch)
 const { currentAccountId } = storeToRefs(useAccountStore())
 const toast = useToastStore()
-const { disabled, request, requestDirect } = useRanchActions()
+const { disabled, pending: actionPending, request, requestDirect } = useRanchActions()
 
 const friends = ref<any[]>([])
 const listLoaded = ref(false)
 const expandedGid = ref<string | null>(null)
 const detailsByGid = ref<Record<string, any>>({})
 const errorsByGid = ref<Record<string, string>>({})
-const loadingGid = ref('')
+/** 各好友土地详情的局部加载状态：不用全局 ranch.loading，避免查看详情把全行按钮锁灰。 */
+const detailLoadingByGid = ref<Record<string, boolean>>({})
+const detailSeqByGid: Record<string, number> = {}
 const grassDialogGid = ref('')
 const query = ref('')
 const showBlacklist = ref(false)
@@ -175,7 +177,9 @@ function resetExpandedState() {
   expandedGid.value = null
   detailsByGid.value = {}
   errorsByGid.value = {}
-  loadingGid.value = ''
+  detailLoadingByGid.value = {}
+  for (const key of Object.keys(detailSeqByGid))
+    detailSeqByGid[key] = (detailSeqByGid[key] || 0) + 1
   grassDialogGid.value = ''
 }
 
@@ -230,22 +234,26 @@ async function loadList(id: string) {
   }
 }
 
-// 打开面板即满足“打开好友面板”任务条件：先静默上报，再读取好友列表。
+// 先加载好友列表立即展示；「打开好友面板」任务上报在列表出来后再后台静默执行。
 async function enter(id: string) {
   const current = () => alive && id === String(currentAccountId.value || '')
   ranch.reset(id)
   await nextTick()
   if (!current())
     return
-  const quote = await ranch.quote(id, 'reportEntry', { entry: 'friends' })
-  if (quote && !quote.skipped && current())
-    await ranch.execute(id, 'reportEntry', { entry: 'friends' }, quote.expected, { quiet: true })
+  await loadList(id)
   if (!current())
     return
-  const reportError = error.value
-  await loadList(id)
-  if (current() && reportError && !error.value && state.value?.unlocked)
-    error.value = reportError
+  void (async () => {
+    try {
+      const quote = await ranch.quote(id, 'reportEntry', { entry: 'friends' }, { quiet: true, background: true })
+      if (quote && !quote.skipped && current())
+        await ranch.execute(id, 'reportEntry', { entry: 'friends' }, quote.expected, { quiet: true, background: true })
+    }
+    catch {
+      // 后台静默上报失败不打断好友列表浏览，也不写全局 error
+    }
+  })()
 }
 
 watch(currentAccountId, (id) => {
@@ -265,22 +273,39 @@ watch(currentAccountId, (id) => {
 }, { immediate: true })
 
 async function fetchFriendDetail(id: string, gid: string) {
-  loadingGid.value = gid
+  if (detailLoadingByGid.value[gid])
+    return
+  const seq = (detailSeqByGid[gid] || 0) + 1
+  detailSeqByGid[gid] = seq
+  detailLoadingByGid.value = { ...detailLoadingByGid.value, [gid]: true }
   if (errorsByGid.value[gid]) {
     const nextErrors = { ...errorsByGid.value }
     delete nextErrors[gid]
     errorsByGid.value = nextErrors
   }
   try {
-    await ranch.load(id, 'friends', undefined, gid)
-    if (!alive || id !== String(currentAccountId.value || ''))
+    const { data } = await api.get('/api/ranch', {
+      params: { view: 'friends', hostGid: gid },
+      headers: { 'x-account-id': id },
+      timeout: 45000,
+      skipErrorToast: true,
+    } as any)
+    if (!data?.ok)
+      throw new Error(getApiErrorMessage(data, '好友牧场读取失败'))
+    if (!alive || id !== String(currentAccountId.value || '') || detailSeqByGid[gid] !== seq)
       return
-    if (!detailsByGid.value[gid] && error.value)
-      errorsByGid.value = { ...errorsByGid.value, [gid]: error.value }
+    if (data.data?.friendRanch)
+      detailsByGid.value = { ...detailsByGid.value, [gid]: data.data.friendRanch }
+    if (state.value && stateView.value === 'friends')
+      state.value = { ...state.value, ...data.data, friends: state.value.friends || friends.value }
+  }
+  catch (cause) {
+    if (alive && id === String(currentAccountId.value || '') && detailSeqByGid[gid] === seq)
+      errorsByGid.value = { ...errorsByGid.value, [gid]: getApiErrorMessage(cause, '好友牧场读取失败') }
   }
   finally {
-    if (loadingGid.value === gid)
-      loadingGid.value = ''
+    if (detailSeqByGid[gid] === seq)
+      detailLoadingByGid.value = { ...detailLoadingByGid.value, [gid]: false }
   }
 }
 
@@ -294,7 +319,10 @@ function collapseFriend(gid: string) {
 async function toggle(friend: any, event: Event) {
   const gid = String(friend.gid ?? '')
   const id = String(currentAccountId.value || '')
-  if (!id || !gid || disabled.value || blacklistedSet.value.has(Number(gid)))
+  if (!id || !gid || blacklistedSet.value.has(Number(gid)))
+    return
+  // 同一行详情正在加载时忽略重复点击；其它行不受该行 loading 影响，可随时切换查看。
+  if (detailLoadingByGid.value[gid])
     return
   if (expandedGid.value === gid) {
     collapseFriend(gid)
@@ -314,7 +342,7 @@ async function toggle(friend: any, event: Event) {
 
 async function refreshFriend(gid: string) {
   const id = String(currentAccountId.value || '')
-  if (!id || !gid || disabled.value)
+  if (!id || !gid || busy.value || detailLoadingByGid.value[gid])
     return
   await fetchFriendDetail(id, gid)
 }
@@ -337,7 +365,7 @@ function submitGrass(count: number) {
 
 async function reloadList() {
   const id = String(currentAccountId.value || '')
-  if (id && !disabled.value) {
+  if (id && !busy.value && !actionPending.value) {
     resetExpandedState()
     void loadBlacklist()
     await loadList(id)
@@ -368,7 +396,7 @@ async function reloadList() {
           </template>
           {{ showBlacklist ? '返回好友' : '牧场黑名单' }}
         </NButton>
-        <NButton secondary :title="showBlacklist ? '刷新黑名单' : '刷新好友'" :aria-label="showBlacklist ? '刷新黑名单' : '刷新好友'" :loading="showBlacklist ? blacklistLoading : loading && !loadingGid" :disabled="showBlacklist ? blacklistBusy : disabled && !loading" @click="showBlacklist ? loadBlacklist() : reloadList()">
+        <NButton secondary :title="showBlacklist ? '刷新黑名单' : '刷新好友'" :aria-label="showBlacklist ? '刷新黑名单' : '刷新好友'" :loading="showBlacklist ? blacklistLoading : loading && !listLoaded" :disabled="showBlacklist ? blacklistBusy : busy || !!actionPending" @click="showBlacklist ? loadBlacklist() : reloadList()">
           <template #icon>
             <span class="i-carbon-renew" />
           </template>
@@ -407,11 +435,14 @@ async function reloadList() {
       </div>
     </div>
 
-    <RanchGate v-else @retry="reloadList">
-      <div v-if="loading && !listLoaded" class="friends__loading" role="status" aria-label="正在读取好友">
-        <span class="i-svg-spinners-90-ring-with-bg" />
+    <RanchGate v-else view="friends" @retry="reloadList">
+      <div v-if="blacklistError" class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger" role="alert">
+        <span>黑名单读取失败，请重试（未读取前暂时无法加入黑名单）</span>
+        <NButton size="tiny" secondary type="primary" :loading="blacklistLoading" @click="loadBlacklist">
+          重试
+        </NButton>
       </div>
-      <EmptyState v-else-if="listLoaded && !friends.length" title="暂无好友" description="添加游戏好友后可以互相拜访牧场" icon="i-carbon-user-multiple" />
+      <EmptyState v-if="listLoaded && !friends.length" title="暂无好友" description="添加游戏好友后可以互相拜访牧场" icon="i-carbon-user-multiple" />
       <EmptyState v-else-if="listLoaded && !visibleEntries.length" title="没有匹配的好友" description="换个昵称或 GID 试试" icon="i-carbon-search" />
 
       <div v-else class="friends__list">
@@ -423,7 +454,7 @@ async function reloadList() {
           :avatar-url="entry.friend.avatarUrl"
           :expanded="entry.expanded"
           :dimmed="entry.blacklisted"
-          :disabled="disabled || entry.blacklisted"
+          :disabled="entry.blacklisted || !!detailLoadingByGid[entry.gid]"
           :described-by="entry.statusId"
           :tags-id="entry.statusId"
           :toggle-aria-label="`${entry.friend.name}${entry.blacklisted ? '（已拉黑）' : ''}，查看牧场`"
@@ -460,7 +491,7 @@ async function reloadList() {
           </template>
 
           <div class="friend-shelves">
-            <div v-if="loadingGid === entry.gid && !entry.detail" class="flex justify-center py-6">
+            <div v-if="detailLoadingByGid[entry.gid] && !entry.detail" class="flex justify-center py-6" role="status">
               <span class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
             </div>
             <template v-else-if="entry.detail">
@@ -533,8 +564,8 @@ async function reloadList() {
                       circle
                       title="刷新好友牧场"
                       aria-label="刷新好友牧场"
-                      :loading="loadingGid === entry.gid"
-                      :disabled="disabled"
+                      :loading="!!detailLoadingByGid[entry.gid]"
+                      :disabled="busy || !!detailLoadingByGid[entry.gid]"
                       @click="refreshFriend(entry.gid)"
                     >
                       <template #icon>
@@ -619,9 +650,12 @@ async function reloadList() {
                 </p>
               </section>
             </template>
-            <p v-else-if="entry.error" class="friend-shelves__notice" role="alert">
-              {{ entry.error }}
-            </p>
+            <div v-else-if="entry.error" class="friend-shelves__notice flex flex-wrap items-center justify-between gap-2" role="alert">
+              <span>{{ entry.error }}</span>
+              <NButton size="tiny" secondary type="primary" :loading="!!detailLoadingByGid[entry.gid]" @click="fetchFriendDetail(String(currentAccountId || ''), entry.gid)">
+                重试
+              </NButton>
+            </div>
           </div>
         </FriendListCard>
       </div>

@@ -44,6 +44,7 @@ const parsed = computed(() => {
   let title = ''
   let subtitle = ''
   const events: Array<EventRow & { body: Segment[]; count: string }> = []
+  const plainLines: Segment[][] = []
   for (const raw of lines) {
     const line = raw.trimEnd()
     if (line.startsWith('## ')) { title = line.slice(3).trim(); continue }
@@ -62,12 +63,18 @@ const parsed = computed(() => {
       events.push({ label, icons, friend, body: [], count })
       continue
     }
-    if (line.trim() && events.length) {
-      const lastEvent = events[events.length - 1]
-      if (lastEvent) lastEvent.body.push(...parseSegments(line.trim()))
+    if (line.trim()) {
+      if (events.length) {
+        const lastEvent = events[events.length - 1]
+        if (lastEvent) lastEvent.body.push(...parseSegments(line.trim()))
+      }
+      else {
+        // 纯文本消息（没有 `- ` 列表行）也作为正文逐行展示，避免标题下空白。
+        plainLines.push(parseSegments(line.trim()))
+      }
     }
   }
-  return { title, subtitle, events }
+  return { title, subtitle, events, plainLines }
 })
 </script>
 
@@ -76,7 +83,15 @@ const parsed = computed(() => {
     <div class="mb-1 flex items-baseline justify-between gap-2">
       <span class="font-semibold text-gray-900 dark:text-gray-100">{{ parsed.title || '农场动态' }}</span>
     </div>
-    <div class="mb-2 text-xs text-gray-400 dark:text-gray-500">{{ parsed.subtitle }}</div>
+    <div v-if="parsed.subtitle" class="mb-2 text-xs text-gray-400 dark:text-gray-500">{{ parsed.subtitle }}</div>
+    <div v-if="parsed.plainLines.length" class="space-y-1 text-xs leading-5 text-gray-700 dark:text-gray-200">
+      <div v-for="(lineSegs, idx) in parsed.plainLines" :key="`p${idx}`" class="flex flex-wrap items-center gap-0.5">
+        <template v-for="(seg, j) in lineSegs" :key="`ps${j}`">
+          <img v-if="seg.type === 'img' && imgSrc(seg)" :src="imgSrc(seg)" :alt="seg.name" class="inline-block h-4 w-4 align-middle" loading="lazy">
+          <span v-else-if="seg.type === 'text'">{{ seg.text }}</span>
+        </template>
+      </div>
+    </div>
     <div class="space-y-2">
       <div v-for="(ev, i) in parsed.events" :key="i">
         <div class="flex flex-wrap items-center gap-1">

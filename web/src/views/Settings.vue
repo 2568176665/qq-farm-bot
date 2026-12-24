@@ -2,11 +2,13 @@
 import type { AutomationSettingsFormModel } from '@/components/settings/AutomationSettingsForm.vue'
 import type { ReleasesSummary, RollbackReleaseItem } from '@/components/settings/ReleaseRollbackPanel.vue'
 import type { PushChannelChange } from '@/stores/setting'
+import type { BulkBatchResult } from '@/utils/bulk-account-settings.mjs'
 import { NButton } from 'naive-ui/es/button'
+import { NCheckbox, NCheckboxGroup } from 'naive-ui/es/checkbox'
 import { NTab } from 'naive-ui/es/tabs'
 import { NTimePicker } from 'naive-ui/es/time-picker'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
@@ -29,9 +31,8 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useUnsavedEditGuard } from '@/composables/useUnsavedEditGuard'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
-import { saveBulkAccountSettings } from '@/utils/bulk-account-settings.mjs'
+import { saveBulkAccountSettingsBatch } from '@/utils/bulk-account-settings.mjs'
 import { useAppUpdateStore } from '@/stores/app-update'
-import { useQqBotPushStore } from '@/stores/qqBotPush'
 import { getPushChannelLabel, normalizeOfflineConfig, useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
@@ -55,7 +56,6 @@ const userStore = useUserStore()
 const settingStore = useSettingStore()
 const statusStore = useStatusStore()
 const appUpdateStore = useAppUpdateStore()
-const qqBotStore = useQqBotPushStore()
 const toast = useToastStore()
 
 type SettingsTab = 'account' | 'strategy' | 'automation' | 'system'
@@ -120,7 +120,7 @@ function showAlert(message: string, type: 'primary' | 'danger' = 'primary') {
 }
 
 // ==================== 账号管理 ====================
-const { accounts, loading: accountsLoading, currentAccountId } = storeToRefs(accountStore)
+const { accounts, currentAccountId } = storeToRefs(accountStore)
 const { status: runtimeStatus } = storeToRefs(statusStore)
 const analyticsSortByMap: Record<string, string> = {
   max_exp: 'exp',
@@ -162,21 +162,67 @@ function handleAccountAvatarError(account: any) {
 const stoppedAccounts = computed(() => accounts.value.filter((acc: any) => !isAccountActive(acc)))
 const stoppedAccountsCount = computed(() => stoppedAccounts.value.length)
 
+const passwordCardRef = ref<HTMLElement | null>(null)
+const passwordCardHighlight = ref(false)
+let passwordHighlightTimer: ReturnType<typeof setTimeout> | null = null
+
+function scrollToPasswordCard(highlight = false) {
+  if (activeTab.value !== 'system')
+    activeTab.value = 'system'
+  void nextTick(() => {
+    const el = passwordCardRef.value || (typeof document !== 'undefined' ? document.getElementById('admin-password-card') : null)
+    if (el && typeof el.scrollIntoView === 'function') {
+      try {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+      catch {
+        el.scrollIntoView()
+      }
+    }
+    if (highlight) {
+      passwordCardHighlight.value = true
+      if (passwordHighlightTimer)
+        clearTimeout(passwordHighlightTimer)
+      passwordHighlightTimer = setTimeout(() => {
+        passwordCardHighlight.value = false
+      }, 6000)
+    }
+  })
+}
+
 onMounted(async () => {
-  await accountStore.fetchAccounts()
-  if (!currentAccountId.value && accounts.value.length > 0 && accounts.value[0]) {
-    accountStore.selectAccount(String(accounts.value[0].id))
+  // 系统配置优先并发启动，不被账号列表或策略设置的串行等待/异常阻断
+  const systemConfigPromise = loadSystemConfig()
+  void loadDevicePresets()
+  void loadUpdateStatus()
+
+  if (localStorage.getItem('mustChangeAdminPassword') === '1') {
+    activeTab.value = 'system'
+    await nextTick()
+    scrollToPasswordCard(true)
   }
-  if (currentAccountId.value)
-    await loadStrategyData(currentAccountId.value)
-  else
-    await settingStore.fetchSettings('')
-  await Promise.all([loadSystemConfig(), loadDevicePresets(), loadUpdateStatus()])
+
+  try {
+    await accountStore.fetchAccounts()
+    if (!currentAccountId.value && accounts.value.length > 0 && accounts.value[0]) {
+      accountStore.selectAccount(String(accounts.value[0].id))
+    }
+    if (currentAccountId.value)
+      await loadStrategyData(currentAccountId.value)
+    else
+      await settingStore.fetchSettings('')
+  }
+  catch (e: any) {
+    console.error('加载账号策略设置失败:', e)
+    settingsLoadError.value = getApiErrorMessage(e, '账号设置加载失败')
+  }
+
+  await systemConfigPromise
 })
 
 function openSettings(account: any) {
-  accountStore.selectAccount(account.id)
-  router.push('/settings')
+  accountStore.selectAccount(String(account.id))
+  router.push({ path: '/settings', query: { tab: 'account' } })
 }
 
 function openAddModal() {
@@ -208,15 +254,46 @@ async function confirmDelete() {
   }
 }
 
+const togglingIds = ref<Set<string>>(new Set())
+
+function isAccountToggleDisabled(account: any) {
+  const id = String(account?.id || '')
+  const state = account?.runtimeState
+  return togglingIds.value.has(id)
+    || isAccountBusy(account)
+    || state === 'relogin_waiting'
+    || state === 'stopping'
+}
+
+function getAccountToggleLabel(account: any) {
+  const state = account?.runtimeState
+  if (state === 'logging_in' || state === 'relogin_waiting')
+    return '登录中…'
+  if (state === 'stopping')
+    return '停止中…'
+  return isAccountActive(account) ? '停止' : '启动'
+}
+
 async function toggleAccount(account: any) {
-  // 登录中 / 停止中再点会与未完成的状态切换撞车，直接忽略。
-  if (isAccountBusy(account))
+  if (isAccountToggleDisabled(account))
     return
-  if (isAccountActive(account)) {
-    await accountStore.stopAccount(account.id)
+  const id = String(account.id)
+  togglingIds.value = new Set(togglingIds.value).add(id)
+  try {
+    if (isAccountActive(account)) {
+      await accountStore.stopAccount(account.id)
+    }
+    else {
+      await accountStore.startAccount(account.id)
+    }
   }
-  else {
-    await accountStore.startAccount(account.id)
+  catch (e: any) {
+    toast.error(getApiErrorMessage(e, '切换账号运行状态失败'))
+  }
+  finally {
+    const next = new Set(togglingIds.value)
+    next.delete(id)
+    togglingIds.value = next
   }
 }
 
@@ -238,22 +315,36 @@ function openClearStoppedConfirm() {
   showClearStoppedConfirm.value = true
 }
 
+const clearStoppedFailures = ref<string[]>([])
+
 async function confirmClearStopped() {
   clearStoppedLoading.value = true
+  clearStoppedFailures.value = []
   try {
-    const stoppedIds = stoppedAccounts.value.map((acc: any) => acc.id)
+    const targets = stoppedAccounts.value.map((acc: any) => ({
+      id: acc.id,
+      name: String(acc.name || acc.nick || acc.id),
+    }))
     let deletedCount = 0
-    for (const id of stoppedIds) {
+    const failures: string[] = []
+    for (const target of targets) {
       try {
-        await accountStore.deleteAccount(id)
+        await accountStore.deleteAccount(target.id)
         deletedCount++
       }
-      catch (e) {
-        console.error(`删除账号 ${id} 失败:`, e)
+      catch (e: any) {
+        console.error(`删除账号 ${target.id} 失败:`, e)
+        failures.push(`${target.name}：${getApiErrorMessage(e, e?.message || '删除失败')}`)
       }
     }
     showClearStoppedConfirm.value = false
-    showAlert(`成功清理 ${deletedCount} 个已停止的账号`, 'primary')
+    if (failures.length === 0) {
+      toast.success(`成功清理 ${deletedCount} 个已停止的账号`)
+    }
+    else {
+      clearStoppedFailures.value = failures
+      toast.warning(`成功清理 ${deletedCount} 个，失败 ${failures.length} 个`, 6000)
+    }
     await accountStore.fetchAccounts()
   }
   finally {
@@ -275,6 +366,9 @@ interface SeedOptionItem {
 
 const seedOptions = ref<SeedOptionItem[]>([])
 const seedOptionsRevision = ref(0)
+const seedOptionsError = ref<string | null>(null)
+const seedOptionsLoading = ref(false)
+const settingsLoadError = ref('')
 const strategySaving = ref(false)
 const bulkAccountSettingsSaving = ref(false)
 let strategyLoadRevision = 0
@@ -433,11 +527,12 @@ function setBagSeedLandTypes(seedId: number, types: string[]) {
   localStrategySettings.value.bagSeedLandTypes = next
 }
 
-function setBagSeedDefaultLandTypes(types: string[]) {
+function setBagSeedDefaultLandTypes(types: Array<string | number>) {
   // 不勾或勾满全部类型都等价于不限制，统一存空数组。
+  const values = (types || []).map(String)
   const normalized = fertilizerLandTypeOptions
     .map(option => option.value)
-    .filter(value => types.includes(value))
+    .filter(value => values.includes(value))
   localStrategySettings.value.bagSeedDefaultLandTypes = normalized.length === fertilizerLandTypeOptions.length ? [] : normalized
 }
 
@@ -468,17 +563,21 @@ function isAccountConnected(accountId: string) {
     && runtimeStatus.value?.connection?.connected === true
 }
 
-async function fetchSeedOptions(accountId: string) {
+async function fetchSeedOptions(accountId: string, force = false) {
   if (
     !accountId
     || !isAccountConnected(accountId)
-    || seedOptionsRequestAccountId === accountId
-    || seedOptionsLoadedAccountId === accountId
+    || (!force && seedOptionsRequestAccountId === accountId)
+    || (!force && seedOptionsLoadedAccountId === accountId)
   ) {
+    if (accountId && accountId === currentAccountId.value && !isAccountConnected(accountId) && !seedOptionsLoadedAccountId)
+      seedOptionsError.value = '当前账号未连接游戏，暂时无法读取种子列表'
     return
   }
   const requestRevision = ++seedOptionsRequestRevision
   seedOptionsRequestAccountId = accountId
+  seedOptionsLoading.value = true
+  seedOptionsError.value = null
   try {
     const { data } = await api.get('/api/seeds', {
       headers: { 'x-account-id': accountId },
@@ -486,31 +585,42 @@ async function fetchSeedOptions(accountId: string) {
     } as any)
     if (requestRevision !== seedOptionsRequestRevision || accountId !== currentAccountId.value)
       return
-    seedOptions.value = data?.ok ? (data.data || []) : []
-    seedOptionsRevision.value++
-    if (accountId === currentAccountId.value)
+    if (data?.ok) {
+      seedOptions.value = data.data || []
+      seedOptionsError.value = null
       seedOptionsLoadedAccountId = accountId
+    }
+    else {
+      seedOptions.value = []
+      seedOptionsError.value = getApiErrorMessage(data, '种子列表加载失败')
+    }
+    seedOptionsRevision.value++
   }
-  catch {
+  catch (e: any) {
     if (requestRevision === seedOptionsRequestRevision && accountId === currentAccountId.value) {
       seedOptions.value = []
+      seedOptionsError.value = getApiErrorMessage(e, '种子列表加载失败')
       seedOptionsRevision.value++
-      seedOptionsLoadedAccountId = accountId
+      // 失败绝不标记为已加载完成，重连或手动重试时可重新拉取
     }
   }
   finally {
+    if (requestRevision === seedOptionsRequestRevision)
+      seedOptionsLoading.value = false
     if (seedOptionsRequestAccountId === accountId)
       seedOptionsRequestAccountId = ''
   }
 }
 
-async function fetchBagSeeds(accountId = currentAccountId.value) {
+async function fetchBagSeeds(accountId = currentAccountId.value, force = false) {
   if (
     !accountId
     || !isAccountConnected(accountId)
-    || bagSeedsRequestAccountId === accountId
-    || bagSeedsLoadedAccountId === accountId
+    || (!force && bagSeedsRequestAccountId === accountId)
+    || (!force && bagSeedsLoadedAccountId === accountId)
   ) {
+    if (accountId && accountId === currentAccountId.value && !isAccountConnected(accountId) && bagSeedsLoadedAccountId !== accountId)
+      bagSeedsError.value = '当前账号未连接游戏，暂时无法读取背包种子'
     return
   }
   const requestRevision = ++bagSeedsRequestRevision
@@ -525,30 +635,55 @@ async function fetchBagSeeds(accountId = currentAccountId.value) {
     } as any)
     if (requestRevision !== bagSeedsRequestRevision || accountId !== currentAccountId.value)
       return
-    if (res.data.ok) {
+    if (res.data?.ok) {
       bagSeeds.value = (res.data.data || []).filter((seed: BagSeedItem) => seed.plantSize >= 1)
+      bagSeedsError.value = null
+      bagSeedsLoadedAccountId = accountId
     }
     else {
       bagSeeds.value = []
-      bagSeedsError.value = getApiErrorMessage(res.data, '加载失败')
-      bagSeedsLoadedAccountId = accountId
+      bagSeedsError.value = getApiErrorMessage(res.data, '背包种子加载失败')
     }
-    if (accountId === currentAccountId.value)
-      bagSeedsLoadedAccountId = accountId
   }
   catch (e: any) {
-    e.message = getApiErrorMessage(e, '加载失败')
     if (requestRevision === bagSeedsRequestRevision && accountId === currentAccountId.value) {
-      bagSeedsError.value = e.message || '加载失败'
-      bagSeedsLoadedAccountId = accountId
+      bagSeeds.value = []
+      bagSeedsError.value = getApiErrorMessage(e, '背包种子加载失败')
+      // 失败不写入 bagSeedsLoadedAccountId，允许手动重试
     }
   }
   finally {
-    if (requestRevision === bagSeedsRequestRevision && accountId === currentAccountId.value)
+    if (requestRevision === bagSeedsRequestRevision)
       bagSeedsLoading.value = false
     if (bagSeedsRequestAccountId === accountId)
       bagSeedsRequestAccountId = ''
   }
+}
+
+async function retrySeedOptions() {
+  const accountId = currentAccountId.value
+  if (!accountId)
+    return
+  if (!isAccountConnected(accountId)) {
+    seedOptionsError.value = '当前账号未连接游戏，连接后才能加载种子数据'
+    toast.warning('当前账号离线，连接后才能加载种子数据')
+    return
+  }
+  seedOptionsLoadedAccountId = ''
+  await fetchSeedOptions(accountId, true)
+}
+
+async function retryBagSeeds() {
+  const accountId = currentAccountId.value
+  if (!accountId)
+    return
+  if (!isAccountConnected(accountId)) {
+    bagSeedsError.value = '当前账号未连接游戏，连接后才能加载背包种子'
+    toast.warning('当前账号离线，连接后才能加载背包种子')
+    return
+  }
+  bagSeedsLoadedAccountId = ''
+  await fetchBagSeeds(accountId, true)
 }
 
 function materializeVisibleBagSeedOrder() {
@@ -721,7 +856,21 @@ watch(() => [localStrategySettings.value.plantingStrategy, currentAccountId.valu
   }
 }, { immediate: true })
 
+const isCurrentAccountConnected = computed(() => !!currentAccountId.value && isAccountConnected(currentAccountId.value))
+const seedOptionsUnavailable = computed(() =>
+  !currentAccountId.value
+  || !isCurrentAccountConnected.value
+  || Boolean(seedOptionsError.value),
+)
+
 const preferredSeedOptions = computed(() => {
+  if (seedOptionsUnavailable.value) {
+    return [{
+      label: '种子数据未加载（点击重试）',
+      value: Number(localStrategySettings.value.preferredSeedId || 0),
+      disabled: false,
+    }]
+  }
   const options: { label: string, value: number, disabled?: boolean }[] = [{ label: '自动选择', value: 0, disabled: false }]
   options.push(...seedOptions.value.map(seed => ({
     label: `${seed.requiredLevel}级 ${seed.name} (${seed.price}金)`,
@@ -729,6 +878,19 @@ const preferredSeedOptions = computed(() => {
     disabled: seed.locked || seed.soldOut,
   })))
   return options
+})
+
+const strategyPreviewRetryable = computed(() =>
+  !strategyPreviewLabel.value
+  && !seedOptionsLoading.value
+  && (seedOptionsUnavailable.value || seedOptions.value.length === 0 || Boolean(seedOptionsError.value)),
+)
+const strategyPreviewDisplayText = computed(() => {
+  if (strategyPreviewLabel.value)
+    return strategyPreviewLabel.value
+  if (seedOptionsLoading.value)
+    return '种子数据加载中…'
+  return '种子数据未加载（点击重试）'
 })
 
 const strategyPreviewLabel = ref<string | null>(null)
@@ -840,13 +1002,26 @@ function syncLocalStrategySettings() {
   }
 }
 
-async function loadStrategyData(accountId = currentAccountId.value) {
+async function loadStrategyData(accountId = currentAccountId.value): Promise<boolean> {
   if (!accountId)
-    return
+    return false
   const requestRevision = ++strategyLoadRevision
-  const loaded = await settingStore.fetchSettings(accountId)
-  if (!loaded || requestRevision !== strategyLoadRevision || accountId !== currentAccountId.value)
-    return
+  if (accountId === currentAccountId.value)
+    settingsLoadError.value = ''
+  let loaded = false
+  try {
+    loaded = await settingStore.fetchSettings(accountId)
+  }
+  catch (e: any) {
+    if (requestRevision === strategyLoadRevision && accountId === currentAccountId.value)
+      settingsLoadError.value = getApiErrorMessage(e, '账号设置请求失败，请重试')
+    return false
+  }
+  if (!loaded || requestRevision !== strategyLoadRevision || accountId !== currentAccountId.value) {
+    if (!loaded && requestRevision === strategyLoadRevision && accountId === currentAccountId.value)
+      settingsLoadError.value = '服务端未返回有效的账号设置，请重新加载本页设置'
+    return false
+  }
   syncLocalStrategySettings()
   syncLocalAutomationSettings()
   syncLocalOfflineSettings(true)
@@ -856,6 +1031,22 @@ async function loadStrategyData(accountId = currentAccountId.value) {
       fetchBagSeeds(accountId),
     ])
   }
+  return true
+}
+
+async function reloadCurrentAccountSettings() {
+  const accountId = currentAccountId.value
+  if (!accountId) {
+    toast.warning('请先选择要加载设置的账号')
+    return
+  }
+  const loaded = await loadStrategyData(accountId)
+  if (accountId !== currentAccountId.value)
+    return
+  if (loaded)
+    toast.success('本页设置已重新加载')
+  else
+    toast.error(settingsLoadError.value || '本页设置重新加载失败')
 }
 
 async function refreshPlantingSeedSources() {
@@ -865,14 +1056,14 @@ async function refreshPlantingSeedSources() {
   seedOptionsLoadedAccountId = ''
   bagSeedsLoadedAccountId = ''
   await Promise.all([
-    fetchSeedOptions(accountId),
-    fetchBagSeeds(accountId),
+    fetchSeedOptions(accountId, true),
+    fetchBagSeeds(accountId, true),
   ])
 }
 
 async function saveStrategySettings() {
   const accountId = currentAccountId.value
-  if (!accountId)
+  if (!accountId || bulkAccountSettingsSaving.value)
     return
   strategySaving.value = true
   try {
@@ -886,6 +1077,8 @@ async function saveStrategySettings() {
       return
     if (res.ok) {
       syncLocalStrategySettings()
+      accountDraftCache.delete(String(accountId))
+      hasRestoredDraft.value = false
       showAlert('策略设置已保存', 'primary')
     }
     else {
@@ -901,47 +1094,98 @@ async function saveStrategySettings() {
   }
 }
 
+const showBulkSaveConfirm = ref(false)
+const bulkSaveCancelRequested = ref(false)
+const bulkSaveProgress = ref<{ current: number, total: number, accountName: string } | null>(null)
+const bulkSaveReport = ref<BulkBatchResult | null>(null)
+
+function openBulkSaveConfirm() {
+  if (bulkAccountSettingsSaving.value || strategySaving.value || automationSaving.value || accounts.value.length === 0)
+    return
+  showBulkSaveConfirm.value = true
+}
+
+function cancelBulkAccountSettingsSave() {
+  bulkSaveCancelRequested.value = true
+}
+
 /** 将当前账号的策略与自动化设置依次保存到全部账号。 */
 async function saveSettingsToAllAccounts() {
   if (bulkAccountSettingsSaving.value || accounts.value.length === 0)
     return
+  showBulkSaveConfirm.value = false
   bulkAccountSettingsSaving.value = true
-  let succeeded = 0
-  let pending = 0
-  let stopped = 0
-  const failed: string[] = []
-  const notices: string[] = []
+  bulkSaveCancelRequested.value = false
+  bulkSaveReport.value = null
+  const total = accounts.value.length
+  bulkSaveProgress.value = { current: 0, total, accountName: '' }
   const baseConfig = {
     ...JSON.parse(JSON.stringify(localStrategySettings.value)),
     ...JSON.parse(JSON.stringify(localAutomationSettings.value)),
   }
   try {
-    for (const account of accounts.value) {
-      const accountId = String(account.id)
-      const accountName = String(account.name || account.nick || account.id)
-      try {
-        const result = await saveBulkAccountSettings(api, accountId, baseConfig)
-        succeeded++
-        if (result.status === 'unconfirmed')
-          pending++
-        else if (result.status === 'stopped')
-          stopped++
-        if (result.warning)
-          notices.push(`${accountName}：${result.warning}`)
-      }
-      catch (error: any) {
-        failed.push(`${accountName}：${error.message || '处理失败'}`)
-      }
-    }
-    const summary = `批量保存完成：成功 ${succeeded}/${accounts.value.length} 个账号（运行中待确认 ${pending} 个、停止状态下次启动生效 ${stopped} 个）${notices.length ? `；提示：${notices.join('；')}` : ''}${failed.length ? `；失败：${failed.join('；')}` : ''}`
-    showAlert(summary, failed.length ? 'danger' : 'primary')
+    const report = await saveBulkAccountSettingsBatch(api, accounts.value, baseConfig, {
+      onProgress(current, _total, accountName) {
+        bulkSaveProgress.value = { current, total: _total, accountName }
+      },
+      shouldCancel: () => bulkSaveCancelRequested.value,
+    })
+    bulkSaveReport.value = report
+    const summary = report.cancelled
+      ? `批量保存已取消：成功 ${report.succeededCount}/${total} 个，失败 ${report.failedCount} 个，未执行 ${report.cancelledCount} 个`
+      : `批量保存完成：成功 ${report.succeededCount}/${total} 个账号（运行中待确认 ${report.unconfirmedCount} 个、停止状态下次启动生效 ${report.stoppedCount} 个），失败 ${report.failedCount} 个`
+    if (report.failedCount > 0 || report.cancelled)
+      toast.warning(summary, 6000)
+    else
+      toast.success(summary, 5000)
+  }
+  catch (error: any) {
+    toast.error(getApiErrorMessage(error, '批量保存失败'))
   }
   finally {
     bulkAccountSettingsSaving.value = false
   }
 }
 
-watch(currentAccountId, (accountId) => {
+interface AccountSettingsDraft {
+  strategy?: typeof localStrategySettings.value
+  automation?: AutomationSettingsFormModel
+  offline?: typeof localOffline.value
+}
+
+const accountDraftCache = new Map<string, AccountSettingsDraft>()
+const hasRestoredDraft = ref(false)
+const restoredDraftAccountId = ref('')
+
+function discardRestoredDraft() {
+  syncLocalStrategySettings()
+  syncLocalAutomationSettings()
+  syncLocalOfflineSettings(true)
+  if (currentAccountId.value)
+    accountDraftCache.delete(String(currentAccountId.value))
+  hasRestoredDraft.value = false
+  restoredDraftAccountId.value = ''
+  toast.info('已放弃未保存草稿，恢复为已保存设置')
+}
+
+watch(currentAccountId, async (accountId, oldAccountId) => {
+  // 切换前把旧账号尚未保存的草稿按账号缓存，切回时恢复
+  if (oldAccountId && String(oldAccountId) !== String(accountId || '')) {
+    const draft: AccountSettingsDraft = {}
+    if (savedStrategySnapshot.value && JSON.stringify(localStrategySettings.value) !== savedStrategySnapshot.value)
+      draft.strategy = JSON.parse(JSON.stringify(localStrategySettings.value))
+    if (savedAutomationSnapshot.value && JSON.stringify(localAutomationSettings.value) !== savedAutomationSnapshot.value)
+      draft.automation = JSON.parse(JSON.stringify(localAutomationSettings.value))
+    if (savedOfflineSnapshot.value && getOfflineGeneralSnapshot(localOffline.value) !== savedOfflineSnapshot.value)
+      draft.offline = JSON.parse(JSON.stringify(localOffline.value))
+    if (draft.strategy || draft.automation || draft.offline)
+      accountDraftCache.set(String(oldAccountId), draft)
+    else
+      accountDraftCache.delete(String(oldAccountId))
+  }
+
+  hasRestoredDraft.value = false
+  restoredDraftAccountId.value = ''
   savedOfflineSnapshot.value = ''
   savedAutomationSnapshot.value = ''
   savedStrategySnapshot.value = ''
@@ -950,14 +1194,43 @@ watch(currentAccountId, (accountId) => {
   draggingBagSeedId.value = null
   bagSeeds.value = []
   bagSeedsError.value = null
-  seedOptions.value = []
-  seedOptionsRequestAccountId = ''
-  seedOptionsLoadedAccountId = ''
+  bagSeedsLoading.value = false
+  bagSeedsRequestRevision++
   bagSeedsRequestAccountId = ''
   bagSeedsLoadedAccountId = ''
+  seedOptions.value = []
+  seedOptionsError.value = null
+  seedOptionsLoading.value = false
+  seedOptionsRequestRevision++
+  seedOptionsRequestAccountId = ''
+  seedOptionsLoadedAccountId = ''
   strategyPreviewLabel.value = null
-  if (accountId)
-    loadStrategyData(accountId)
+  fertilizerBuyResult.value = null
+  automationSaveNotice.value = null
+  lastFertilizerBuyRequest = null
+  settingsLoadError.value = ''
+
+  if (accountId) {
+    const loadedOk = await loadStrategyData(accountId)
+    if (accountId !== currentAccountId.value)
+      return
+    const draft = accountDraftCache.get(String(accountId))
+    if (draft && loadedOk) {
+      if (draft.strategy)
+        localStrategySettings.value = JSON.parse(JSON.stringify(draft.strategy))
+      if (draft.automation)
+        localAutomationSettings.value = JSON.parse(JSON.stringify(draft.automation))
+      if (draft.offline) {
+        localOffline.value = {
+          ...localOffline.value,
+          ...JSON.parse(JSON.stringify(draft.offline)),
+        }
+      }
+      hasRestoredDraft.value = true
+      restoredDraftAccountId.value = String(accountId)
+      toast.info('已恢复你上次未保存的草稿', 6000)
+    }
+  }
 })
 
 watch(() => [
@@ -1113,7 +1386,49 @@ function syncLocalAutomationSettings() {
   }
 }
 
+const showFertilizerBuyConfirm = ref(false)
+const automationSaveNotice = ref<{ type: 'primary' | 'danger', text: string } | null>(null)
+const fertilizerBuyResult = ref<{ status: 'loading' | 'success' | 'error', text: string } | null>(null)
+const fertilizerBuyRetrying = ref(false)
+let lastFertilizerBuyRequest: { accountId: string, payload: Record<string, any> } | null = null
+
+function willTriggerFertilizerBuy() {
+  return !inRanch.value && Boolean(
+    localAutomationSettings.value.automation.fertilizer_buy_organic
+    || localAutomationSettings.value.automation.fertilizer_buy_normal,
+  )
+}
+
+function buildFertilizerBuyPayload(source = localAutomationSettings.value) {
+  return {
+    buyOrganic: Boolean(source.automation.fertilizer_buy_organic),
+    buyNormal: Boolean(source.automation.fertilizer_buy_normal),
+    organicCount: source.fertilizerBuyOrganicCount,
+    organicThresholdHours: source.fertilizerBuyOrganicThresholdHours,
+    normalCount: source.fertilizerBuyNormalCount,
+    normalThresholdHours: source.fertilizerBuyNormalThresholdHours,
+  }
+}
+
 async function saveAutomationSettings() {
+  const accountId = currentAccountId.value
+  if (!accountId || automationSaving.value || bulkAccountSettingsSaving.value)
+    return
+  if (willTriggerFertilizerBuy()) {
+    showFertilizerBuyConfirm.value = true
+    return
+  }
+  await executeSaveAutomationSettings()
+}
+
+async function confirmSaveAutomationWithFertilizer() {
+  if (automationSaving.value)
+    return
+  showFertilizerBuyConfirm.value = false
+  await executeSaveAutomationSettings()
+}
+
+async function executeSaveAutomationSettings() {
   const accountId = currentAccountId.value
   if (!accountId)
     return
@@ -1138,42 +1453,85 @@ async function saveAutomationSettings() {
       return
     if (res.ok) {
       syncLocalAutomationSettings()
-      showAlert('自动控制设置已保存', 'primary')
+      accountDraftCache.delete(String(accountId))
+      hasRestoredDraft.value = false
+      // 保存结果固定在「保存结果区」展示，不被化肥购买结果覆盖
+      automationSaveNotice.value = { type: 'primary', text: '自动控制设置已保存' }
+      toast.success('自动控制设置已保存')
 
-      // 如果启用了自动购买化肥，立即检测并购买
       if (!inRanch.value && (payload.automation.fertilizer_buy_organic || payload.automation.fertilizer_buy_normal)) {
-        try {
-          const buyRes = await api.post('/api/fertilizer/check-and-buy', {
-            buyOrganic: payload.automation.fertilizer_buy_organic,
-            buyNormal: payload.automation.fertilizer_buy_normal,
-            organicCount: payload.fertilizerBuyOrganicCount,
-            organicThresholdHours: payload.fertilizerBuyOrganicThresholdHours,
-            normalCount: payload.fertilizerBuyNormalCount,
-            normalThresholdHours: payload.fertilizerBuyNormalThresholdHours,
-          }, {
-            headers: { 'x-account-id': accountId },
-          })
-          if (accountId === currentAccountId.value && buyRes.data?.ok) {
-            const totalBought = (buyRes.data.organicBought || 0) + (buyRes.data.normalBought || 0)
-            if (totalBought > 0)
-              showAlert(`已自动购买 ${totalBought} 个化肥`, 'primary')
-          }
-        }
-        catch (e) {
-          console.error('检测购买化肥失败', e)
-        }
+        const buyPayload = buildFertilizerBuyPayload()
+        lastFertilizerBuyRequest = { accountId, payload: buyPayload }
+        await runFertilizerAutoBuy(accountId, buyPayload)
       }
     }
     else {
       const message = res.unconfirmed && res.saved
         ? `自动控制已保存，但运行进程尚未确认应用：${res.error || '请稍后重试或重启账号'}`
         : `保存失败: ${res.error}`
-      showAlert(message, res.unconfirmed && res.saved ? 'primary' : 'danger')
+      automationSaveNotice.value = { type: 'danger', text: message }
+      if (res.unconfirmed && res.saved)
+        toast.warning(message, 6000)
+      else
+        toast.error(message)
     }
   }
   finally {
     if (accountId === currentAccountId.value)
       automationSaving.value = false
+  }
+}
+
+async function runFertilizerAutoBuy(accountId: string, buyPayload: Record<string, any>) {
+  fertilizerBuyResult.value = { status: 'loading', text: '正在检查并按配置自动购买化肥…' }
+  try {
+    const buyRes = await api.post('/api/fertilizer/check-and-buy', buyPayload, {
+      headers: { 'x-account-id': accountId },
+      skipErrorToast: true,
+    } as any)
+    if (accountId !== currentAccountId.value)
+      return
+    if (buyRes.data?.ok === true) {
+      const totalBought = (buyRes.data.organicBought || 0) + (buyRes.data.normalBought || 0)
+      const text = totalBought > 0
+        ? `已自动购买 ${totalBought} 个化肥`
+        : '化肥余量充足，本次无需购买'
+      fertilizerBuyResult.value = { status: 'success', text }
+    }
+    else {
+      // ok:false 与异常一样进入常驻失败区，支持原地重试
+      const reason = getApiErrorMessage(buyRes.data, '服务端未确认化肥购买成功')
+      console.error('检测购买化肥失败', buyRes.data)
+      fertilizerBuyResult.value = { status: 'error', text: reason }
+      toast.error(`化肥自动购买失败：${reason}`, 6000)
+    }
+  }
+  catch (e: any) {
+    console.error('检测购买化肥失败', e)
+    if (accountId === currentAccountId.value) {
+      const reason = getApiErrorMessage(e, '化肥购买请求失败')
+      fertilizerBuyResult.value = { status: 'error', text: reason }
+      toast.error(`化肥自动购买失败：${reason}`, 6000)
+    }
+  }
+}
+
+async function retryFertilizerAutoBuy() {
+  if (fertilizerBuyRetrying.value || fertilizerBuyResult.value?.status === 'loading')
+    return
+  const accountId = currentAccountId.value
+  if (!accountId)
+    return
+  const request = lastFertilizerBuyRequest?.accountId === accountId
+    ? lastFertilizerBuyRequest
+    : { accountId, payload: buildFertilizerBuyPayload() }
+  lastFertilizerBuyRequest = request
+  fertilizerBuyRetrying.value = true
+  try {
+    await runFertilizerAutoBuy(request.accountId, request.payload)
+  }
+  finally {
+    fertilizerBuyRetrying.value = false
   }
 }
 
@@ -1244,6 +1602,8 @@ async function handleChangePassword() {
     const res = await userStore.changePassword(passwordForm.value.old, passwordForm.value.new)
 
     if (res.ok) {
+      localStorage.removeItem('mustChangeAdminPassword')
+      passwordCardHighlight.value = false
       showAlert('密码修改成功，请重新登录', 'primary')
       passwordForm.value = { old: '', new: '', confirm: '' }
       setTimeout(() => {
@@ -1327,7 +1687,12 @@ async function handleTestOffline() {
 }
 
 const systemConfigSaving = ref(false)
-const systemConfigLoading = ref(false)
+const systemConfigResetting = ref(false)
+const systemConfigLoading = ref(true)
+const systemConfigLoaded = ref(false)
+const systemConfigError = ref('')
+const showResetSystemConfigConfirm = ref(false)
+const resetSystemConfigError = ref('')
 const loginSettingsSaving = ref(false)
 const savedSystemConfigSnapshot = ref('')
 const savedLoginSettingsSnapshot = ref('')
@@ -1429,24 +1794,30 @@ function applyDevicePreset(presetId: string) {
 
 async function loadSystemConfig() {
   systemConfigLoading.value = true
+  systemConfigError.value = ''
   try {
-    const { data } = await api.get('/api/settings/system-config')
-    if (data?.ok) {
-      if (Array.isArray(data.data.timeZones) && data.data.timeZones.length) {
-        timeZoneOptions.value = data.data.timeZones.map((option: any) => ({
-          label: String(option.label || option.value || ''),
-          value: String(option.value || 'Asia/Shanghai'),
-        }))
-      }
-      defaultSystemConfig.value = normalizeSystemConfig(data.data.default, defaultSystemConfig.value)
-      localSystemConfig.value = normalizeSystemConfig(data.data.saved || data.data.default, defaultSystemConfig.value)
-      localLoginSettings.value = normalizeLoginSettings(data.data.loginSettings)
-      savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
-      savedLoginSettingsSnapshot.value = JSON.stringify(localLoginSettings.value)
+    const { data } = await api.get('/api/settings/system-config', { skipErrorToast: true } as any)
+    if (data?.ok === false || !data?.ok || !data.data) {
+      throw new Error(getApiErrorMessage(data, '系统配置加载失败'))
     }
+    if (Array.isArray(data.data.timeZones) && data.data.timeZones.length) {
+      timeZoneOptions.value = data.data.timeZones.map((option: any) => ({
+        label: String(option.label || option.value || ''),
+        value: String(option.value || 'Asia/Shanghai'),
+      }))
+    }
+    defaultSystemConfig.value = normalizeSystemConfig(data.data.default, defaultSystemConfig.value)
+    localSystemConfig.value = normalizeSystemConfig(data.data.saved || data.data.default, defaultSystemConfig.value)
+    localLoginSettings.value = normalizeLoginSettings(data.data.loginSettings)
+    savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
+    savedLoginSettingsSnapshot.value = JSON.stringify(localLoginSettings.value)
+    systemConfigLoaded.value = true
+    systemConfigError.value = ''
   }
-  catch (e) {
+  catch (e: any) {
     console.error('加载系统配置失败:', e)
+    systemConfigError.value = getApiErrorMessage(e, '系统配置加载失败，请检查网络后重试')
+    // 未成功加载过前绝不展示可保存的默认假配置
   }
   finally {
     systemConfigLoading.value = false
@@ -1454,6 +1825,8 @@ async function loadSystemConfig() {
 }
 
 async function handleSaveLoginSettings() {
+  if (!systemConfigLoaded.value || loginSettingsSaving.value)
+    return
   if (localLoginSettings.value.qqQrLogin
     && (!localLoginSettings.value.napCatEndpoint.trim() || !localLoginSettings.value.napCatSignature.trim())) {
     showAlert('开启 QQ 扫码登录前，请配置 NapCat 接口地址和接口签名', 'danger')
@@ -1477,6 +1850,8 @@ async function handleSaveLoginSettings() {
 }
 
 async function handleSaveSystemConfig() {
+  if (!systemConfigLoaded.value || systemConfigSaving.value || systemConfigResetting.value)
+    return
   systemConfigSaving.value = true
   try {
     localSystemConfig.value.clientVersion = localSystemConfig.value.deviceInfo.clientVersion
@@ -1494,25 +1869,36 @@ async function handleSaveSystemConfig() {
   }
 }
 
+function openResetSystemConfigConfirm() {
+  if (!systemConfigLoaded.value || systemConfigSaving.value || systemConfigResetting.value)
+    return
+  resetSystemConfigError.value = ''
+  showResetSystemConfigConfirm.value = true
+}
+
 async function handleResetSystemConfig() {
-  systemConfigSaving.value = true
+  if (!systemConfigLoaded.value || systemConfigResetting.value)
+    return
+  systemConfigResetting.value = true
+  resetSystemConfigError.value = ''
   try {
     const { data } = await api.post('/api/settings/system-config/reset')
     if (data?.ok) {
       localSystemConfig.value = normalizeSystemConfig(data.data.saved, defaultSystemConfig.value)
       selectedPresetId.value = ''
       savedSystemConfigSnapshot.value = JSON.stringify(localSystemConfig.value)
+      showResetSystemConfigConfirm.value = false
       showAlert('系统配置已重置，连接参数在下次登录时生效', 'primary')
     }
     else {
-      showAlert(getApiErrorMessage(data, '重置失败'), 'danger')
+      resetSystemConfigError.value = getApiErrorMessage(data, '重置失败')
     }
   }
   catch (e: any) {
-    showAlert(`重置失败: ${getApiErrorMessage(e, '未知错误')}`, 'danger')
+    resetSystemConfigError.value = `重置失败: ${getApiErrorMessage(e, '未知错误')}`
   }
   finally {
-    systemConfigSaving.value = false
+    systemConfigResetting.value = false
   }
 }
 const isSystemConfigDirty = computed(() =>
@@ -1537,7 +1923,7 @@ const hasUnsavedSettings = computed(() =>
   || isOfflineDirty.value
   || isPasswordFormDirty.value,
 )
-useUnsavedEditGuard(hasUnsavedSettings)
+useUnsavedEditGuard(hasUnsavedSettings, { guardRoute: true, guardReload: true })
 
 // ==================== 版本更新 ====================
 interface IncomingCommitItem {
@@ -1785,6 +2171,8 @@ watch(() => statusStore.realtimeReconnectCount, (count) => {
 onBeforeUnmount(() => {
   updateViewActive = false
   clearUpdatePollTimer()
+  if (passwordHighlightTimer)
+    clearTimeout(passwordHighlightTimer)
 })
 </script>
 
@@ -1801,6 +2189,17 @@ onBeforeUnmount(() => {
       </PageTabs>
 
       <div class="settings-body">
+        <div
+          v-if="hasRestoredDraft && currentAccountId"
+          class="mb-4 flex flex-wrap items-center justify-between gap-3 border border-warning-border rounded-lg bg-warning-soft px-4 py-3 text-sm text-warning"
+          role="status"
+        >
+          <span>已恢复你上次未保存的草稿（当前账号草稿未丢失，可继续编辑后保存）。</span>
+          <BaseButton variant="secondary" size="sm" @click="discardRestoredDraft">
+            放弃草稿
+          </BaseButton>
+        </div>
+
         <!-- 账号管理 -->
         <div v-if="activeTab === 'account'" class="space-y-4">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1830,9 +2229,39 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="accountsLoading && accounts.length === 0" class="py-8 text-center text-ink-3">
+          <div
+            v-if="clearStoppedFailures.length > 0"
+            class="border border-danger-border rounded-lg bg-danger-soft p-4 text-sm"
+            role="alert"
+          >
+            <div class="flex items-center justify-between gap-2 font-medium text-danger">
+              <span>部分账号清理失败（失败账号仍保留在列表中，可重试）</span>
+              <button type="button" class="text-xs underline" @click="clearStoppedFailures = []">关闭</button>
+            </div>
+            <ul class="mt-2 space-y-1 text-xs text-danger">
+              <li v-for="item in clearStoppedFailures" :key="item">
+                {{ item }}
+              </li>
+            </ul>
+          </div>
+
+          <div v-if="accountStore.loading && accounts.length === 0" class="py-8 text-center text-ink-3">
             <span class="i-carbon-circle-dash mb-2 inline-block animate-spin text-2xl" />
-            <div>加载中…</div>
+            <div>正在加载账号列表…</div>
+          </div>
+
+          <div
+            v-else-if="accountStore.accountsError && accounts.length === 0"
+            class="farm-card rounded-2xl bg-surface1 py-10 text-center shadow-2"
+            role="alert"
+          >
+            <div class="i-carbon-warning-alt mb-3 inline-block text-4xl text-danger" />
+            <p class="mb-4 text-sm text-danger">
+              账号列表加载失败：{{ accountStore.accountsError }}
+            </p>
+            <BaseButton variant="primary" size="sm" :loading="accountStore.loading" @click="accountStore.fetchAccounts()">
+              重试
+            </BaseButton>
           </div>
 
           <div v-else-if="accounts.length === 0" class="farm-card rounded-2xl bg-surface1 py-12 text-center shadow-2">
@@ -1849,7 +2278,17 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
 
-          <div v-else class="grid grid-cols-1 gap-4 lg:grid-cols-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div
+            v-else-if="accountStore.accountsError"
+            class="flex flex-wrap items-center justify-between gap-2 border border-warning-border rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning"
+          >
+            <span>账号列表刷新失败（当前显示上次列表）：{{ accountStore.accountsError }}</span>
+            <BaseButton size="sm" variant="secondary" @click="accountStore.fetchAccounts()">
+              重试
+            </BaseButton>
+          </div>
+
+          <div v-if="accounts.length > 0" class="grid grid-cols-1 gap-4 lg:grid-cols-3 sm:grid-cols-2 xl:grid-cols-4">
             <div
               v-for="acc in accounts"
               :key="acc.id"
@@ -1897,12 +2336,14 @@ onBeforeUnmount(() => {
                   <BaseButton
                     variant="secondary"
                     size="sm"
-                    class="border rounded-full shadow-1 transition-[background-color,color,border-color,transform] duration-500 ease-in-out sm:w-20 active:scale-95"
+                    class="border rounded-full shadow-1 transition-[background-color,color,border-color,transform] duration-500 ease-in-out sm:w-24 active:scale-95"
                     :class="isAccountActive(acc) ? 'border-danger-border bg-danger-soft text-danger hover:bg-danger-hover focus:ring-danger active:border-danger-border ' : 'border-success-border bg-success-soft text-success hover:bg-success-hover focus:ring-success active:border-success-border '"
-                    @click="toggleAccount(acc)"
+                    :loading="togglingIds.has(String(acc.id))"
+                    :disabled="isAccountToggleDisabled(acc)"
+                    @click.stop="toggleAccount(acc)"
                   >
-                    <span class="mr-1" :class="isAccountActive(acc) ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
-                    {{ isAccountActive(acc) ? '停止' : '启动' }}
+                    <span v-if="!isAccountToggleDisabled(acc)" class="mr-1" :class="isAccountActive(acc) ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
+                    {{ getAccountToggleLabel(acc) }}
                   </BaseButton>
                 </div>
               </div>
@@ -1920,7 +2361,7 @@ onBeforeUnmount(() => {
                     variant="ghost"
                     class="min-h-[36px] min-w-[36px] !p-2"
                     title="设置"
-                    @click="openSettings(acc)"
+                    @click.stop="openSettings(acc)"
                   >
                     <span class="i-carbon-settings" />
                   </BaseButton>
@@ -1928,7 +2369,7 @@ onBeforeUnmount(() => {
                     variant="ghost"
                     class="min-h-[36px] min-w-[36px] !p-2"
                     title="编辑"
-                    @click="openEditModal(acc)"
+                    @click.stop="openEditModal(acc)"
                   >
                     <span class="i-carbon-edit" />
                   </BaseButton>
@@ -1936,7 +2377,7 @@ onBeforeUnmount(() => {
                     variant="ghost"
                     class="min-h-[36px] min-w-[36px] text-danger !p-2 hover:text-danger"
                     title="删除"
-                    @click="handleDelete(acc)"
+                    @click.stop="handleDelete(acc)"
                   >
                     <span class="i-carbon-trash-can" />
                   </BaseButton>
@@ -1994,41 +2435,90 @@ onBeforeUnmount(() => {
             <p>加载中…</p>
           </div>
 
-          <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-ink-3">
+          <div v-else-if="!currentAccountId" class="py-8 text-center text-ink-3">
             <div class="i-carbon-settings mx-auto mb-2 text-3xl text-ink-3" />
-            <p>{{ currentAccountId ? '账号设置加载失败，请切换账号或刷新页面重试' : '请先选择账号' }}</p>
+            <p>请先选择账号</p>
           </div>
 
-          <div v-else class="space-y-4">
+          <div
+            v-else-if="loadedAccountId !== currentAccountId"
+            class="farm-card space-y-3 rounded-2xl border border-danger-border p-6 text-center shadow-2"
+            role="alert"
+          >
+            <div class="i-carbon-warning-alt mx-auto text-3xl text-danger" />
+            <p class="text-sm text-danger font-medium">
+              当前账号（{{ currentAccountName || currentAccountId }}）设置加载失败
+            </p>
+            <p class="text-xs text-ink-3">
+              {{ settingsLoadError || '读取账号设置未成功，可点击下方按钮就地重新加载，无需切换账号或刷新页面。' }}
+            </p>
+            <BaseButton variant="primary" size="sm" @click="reloadCurrentAccountSettings">
+              重新加载本页设置
+            </BaseButton>
+          </div>
+
+          <div
+            v-else
+            class="space-y-4"
+            :class="{ 'bulk-save-lock': bulkAccountSettingsSaving }"
+            :inert="bulkAccountSettingsSaving"
+          >
             <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
               <BaseSelect
                 v-model="localStrategySettings.plantingStrategy"
                 label="种植策略"
                 :options="plantingStrategyOptions"
+                :disabled="bulkAccountSettingsSaving"
               />
-              <BaseSelect
-                v-if="localStrategySettings.plantingStrategy === 'preferred'"
-                v-model="localStrategySettings.preferredSeedId"
-                label="优先种植种子"
-                :options="preferredSeedOptions"
-              />
-              <BaseSelect
-                v-else-if="localStrategySettings.plantingStrategy === 'bag_priority' && localStrategySettings.bagSeedFallbackStrategy === 'preferred'"
-                v-model="localStrategySettings.preferredSeedId"
-                label="优先种植种子"
-                :options="preferredSeedOptions"
-                @change="handlePreferredSeedChange"
-              />
+              <div v-if="localStrategySettings.plantingStrategy === 'preferred'">
+                <BaseSelect
+                  v-model="localStrategySettings.preferredSeedId"
+                  label="优先种植种子"
+                  :options="preferredSeedOptions"
+                  :disabled="seedOptionsUnavailable || bulkAccountSettingsSaving"
+                />
+                <button
+                  v-if="seedOptionsUnavailable"
+                  type="button"
+                  class="mt-1 text-xs text-primary underline"
+                  @click="retrySeedOptions"
+                >
+                  种子数据未加载（点击重试）
+                </button>
+              </div>
+              <div v-else-if="localStrategySettings.plantingStrategy === 'bag_priority' && localStrategySettings.bagSeedFallbackStrategy === 'preferred'">
+                <BaseSelect
+                  v-model="localStrategySettings.preferredSeedId"
+                  label="优先种植种子"
+                  :options="preferredSeedOptions"
+                  :disabled="seedOptionsUnavailable || bulkAccountSettingsSaving"
+                  @change="handlePreferredSeedChange"
+                />
+                <button
+                  v-if="seedOptionsUnavailable"
+                  type="button"
+                  class="mt-1 text-xs text-primary underline"
+                  @click="retrySeedOptions"
+                >
+                  种子数据未加载（点击重试）
+                </button>
+              </div>
               <div v-else class="flex flex-col gap-1.5">
                 <label class="text-sm text-ink-2 font-medium">
                   {{ localStrategySettings.plantingStrategy === 'bag_priority' ? '第二优先策略预览' : '策略选种预览' }}
                 </label>
                 <div
                   class="w-full flex items-center justify-between border border-line rounded-lg bg-surface2 px-3 py-2 text-ink-3"
+                  :class="{ 'cursor-pointer hover:border-primary': strategyPreviewRetryable }"
+                  :role="strategyPreviewRetryable ? 'button' : undefined"
+                  @click="strategyPreviewRetryable && retrySeedOptions()"
                 >
-                  <span class="truncate">{{ strategyPreviewLabel ?? '加载中…' }}</span>
-                  <span class="shrink-0 text-lg text-ink-3">▼</span>
+                  <span class="truncate">{{ strategyPreviewDisplayText }}</span>
+                  <span class="shrink-0 text-lg text-ink-3">{{ strategyPreviewRetryable ? '↻' : '▼' }}</span>
                 </div>
+                <p v-if="seedOptionsError" class="text-xs text-danger">
+                  {{ seedOptionsError }}
+                </p>
               </div>
             </div>
 
@@ -2103,8 +2593,11 @@ onBeforeUnmount(() => {
                 <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-warning">
                   加载中…
                 </div>
-                <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-danger">
-                  {{ bagSeedsError }}
+                <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-danger space-y-2">
+                  <p>{{ bagSeedsError }}</p>
+                  <BaseButton size="sm" variant="secondary" @click="retryBagSeeds">
+                    重试
+                  </BaseButton>
                 </div>
                 <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-warning">
                   背包中暂无 1x1 / 2x2 种子
@@ -2288,13 +2781,52 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="flex justify-end gap-2 border-t pt-3">
+            <div v-if="bulkSaveReport" class="border border-line rounded-lg bg-surface-inset p-3 text-xs space-y-2">
+              <div class="font-medium text-ink">
+                批量保存结果：共 {{ bulkSaveReport.total }} 个账号，成功 {{ bulkSaveReport.succeededCount }} 个，失败 {{ bulkSaveReport.failedCount }} 个<template v-if="bulkSaveReport.cancelledCount">
+                  ，已取消未执行 {{ bulkSaveReport.cancelledCount }} 个
+                </template>
+              </div>
+              <div v-if="bulkSaveReport.successes.length" class="text-success">
+                <span class="font-medium">成功账号：</span>{{ bulkSaveReport.successes.join('、') }}
+              </div>
+              <div v-if="bulkSaveReport.failures.some(f => f.kind !== 'write')" class="text-warning">
+                <div class="font-medium">已写入但校验不一致（请到对应账号核对）：</div>
+                <ul class="list-disc pl-5">
+                  <li v-for="item in bulkSaveReport.failures.filter(f => f.kind !== 'write')" :key="item.name">
+                    {{ item.name }}（{{ item.kindLabel }}）：{{ item.reason }}
+                  </li>
+                </ul>
+              </div>
+              <div v-if="bulkSaveReport.failures.some(f => f.kind === 'write')" class="text-danger">
+                <div class="font-medium">写入失败账号（未写入成功，可重试）：</div>
+                <ul class="list-disc pl-5">
+                  <li v-for="item in bulkSaveReport.failures.filter(f => f.kind === 'write')" :key="item.name">
+                    {{ item.name }}：{{ item.reason }}
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+              <span v-if="bulkAccountSettingsSaving && bulkSaveProgress" class="mr-auto text-xs text-info" role="status">
+                正在保存 {{ bulkSaveProgress.current }}/{{ bulkSaveProgress.total }}<template v-if="bulkSaveProgress.accountName">：{{ bulkSaveProgress.accountName }}</template>
+              </span>
+              <BaseButton
+                v-if="bulkAccountSettingsSaving"
+                variant="danger"
+                size="sm"
+                :disabled="bulkSaveCancelRequested"
+                @click="cancelBulkAccountSettingsSave"
+              >
+                {{ bulkSaveCancelRequested ? '正在取消…' : '取消后续保存' }}
+              </BaseButton>
               <BaseButton
                 variant="secondary"
                 size="sm"
                 :loading="bulkAccountSettingsSaving"
-                :disabled="strategySaving || accounts.length === 0"
-                @click="saveSettingsToAllAccounts"
+                :disabled="strategySaving || automationSaving || accounts.length === 0 || bulkAccountSettingsSaving"
+                @click="openBulkSaveConfirm"
               >
                 一键保存到所有账号
               </BaseButton>
@@ -2302,6 +2834,7 @@ onBeforeUnmount(() => {
                 variant="primary"
                 size="sm"
                 :loading="strategySaving"
+                :disabled="bulkAccountSettingsSaving"
                 @click="saveStrategySettings"
               >
                 保存策略设置
@@ -2326,32 +2859,87 @@ onBeforeUnmount(() => {
             <p>加载中…</p>
           </div>
 
-          <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-ink-3">
+          <div v-else-if="!currentAccountId" class="py-8 text-center text-ink-3">
             <div class="i-carbon-settings mx-auto mb-2 text-3xl text-ink-3" />
-            <p>{{ currentAccountId ? '账号设置加载失败，请切换账号或刷新页面重试' : '请先选择账号' }}</p>
+            <p>请先选择账号</p>
           </div>
 
-          <AutomationSettingsForm
-            v-else
-            v-model="localAutomationSettings"
-            :saving="automationSaving"
-            :in-ranch="inRanch"
-            :account-id="currentAccountId || ''"
-            :connected="!!currentAccountId && isAccountConnected(currentAccountId)"
-            :fertilizer-land-type-options="fertilizerLandTypeOptions"
-            :fertilizer-options="fertilizerOptions"
-            @save="saveAutomationSettings"
-          />
+          <div
+            v-else-if="loadedAccountId !== currentAccountId"
+            class="farm-card space-y-3 rounded-2xl border border-danger-border p-6 text-center shadow-2"
+            role="alert"
+          >
+            <div class="i-carbon-warning-alt mx-auto text-3xl text-danger" />
+            <p class="text-sm text-danger font-medium">
+              当前账号（{{ currentAccountName || currentAccountId }}）自动控制设置加载失败
+            </p>
+            <p class="text-xs text-ink-3">
+              {{ settingsLoadError || '读取账号设置未成功，可点击下方按钮就地重新加载，无需切换账号或刷新页面。' }}
+            </p>
+            <BaseButton variant="primary" size="sm" @click="reloadCurrentAccountSettings">
+              重新加载本页设置
+            </BaseButton>
+          </div>
+
+          <template v-else>
+            <div class="space-y-2">
+              <div
+                v-if="automationSaveNotice"
+                class="flex items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-sm"
+                :class="automationSaveNotice.type === 'danger' ? 'border border-danger-border bg-danger-soft text-danger' : 'border border-success-border bg-success-soft text-success'"
+                role="status"
+              >
+                <span>设置保存结果：{{ automationSaveNotice.text }}</span>
+                <button type="button" class="text-xs underline" @click="automationSaveNotice = null">关闭</button>
+              </div>
+              <div
+                v-if="fertilizerBuyResult"
+                class="flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-2.5 text-sm"
+                :class="fertilizerBuyResult.status === 'error' ? 'border border-danger-border bg-danger-soft text-danger' : fertilizerBuyResult.status === 'success' ? 'border border-success-border bg-success-soft text-success' : 'border border-line bg-surface-inset text-ink-2'"
+                role="status"
+              >
+                <span>化肥自动购买结果：{{ fertilizerBuyResult.text }}</span>
+                <BaseButton
+                  v-if="fertilizerBuyResult.status === 'error'"
+                  size="sm"
+                  variant="secondary"
+                  :loading="fertilizerBuyRetrying"
+                  @click="retryFertilizerAutoBuy"
+                >
+                  重试
+                </BaseButton>
+              </div>
+            </div>
+
+            <div :class="{ 'bulk-save-lock': bulkAccountSettingsSaving }" :inert="bulkAccountSettingsSaving">
+              <AutomationSettingsForm
+                v-model="localAutomationSettings"
+                :saving="automationSaving || bulkAccountSettingsSaving"
+                :in-ranch="inRanch"
+                :account-id="currentAccountId || ''"
+                :connected="!!currentAccountId && isAccountConnected(currentAccountId)"
+                :fertilizer-land-type-options="fertilizerLandTypeOptions"
+                :fertilizer-options="fertilizerOptions"
+                @save="saveAutomationSettings"
+              />
+            </div>
+          </template>
         </div>
 
         <!-- 系统设置 -->
         <div v-else-if="activeTab === 'system'" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-lg text-ink font-bold">
+              系统设置
+            </h3>
+            <BaseButton variant="secondary" size="sm" @click="scrollToPasswordCard(false)">
+              <span class="i-carbon-password mr-1" />
+              修改管理员密码
+            </BaseButton>
+          </div>
           <AccountKeepAliveCard @notify="(message, type) => type === 'danger' ? toast.error(message) : toast.success(message)" />
           <GameResourceSyncPanel />
           <GiftCodeRedeemPanel />
-          <h3 class="text-lg text-ink font-bold">
-            系统设置
-          </h3>
 
           <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
             <div class="min-w-0 space-y-4">
@@ -2370,10 +2958,35 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
 
-                <div v-if="systemConfigLoading" class="py-8 text-center text-ink-3">
+                <div v-if="systemConfigLoading && !systemConfigLoaded" class="py-8 text-center text-ink-3">
                   <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
+                  <p class="mt-2 text-xs">正在加载系统配置…</p>
+                </div>
+                <div
+                  v-else-if="!systemConfigLoaded"
+                  class="space-y-3 rounded-lg border border-danger-border bg-danger-soft p-4 text-center"
+                  role="alert"
+                >
+                  <p class="text-sm text-danger font-medium">
+                    系统配置加载失败
+                  </p>
+                  <p class="text-xs text-danger">
+                    {{ systemConfigError || '未能从服务器读取系统配置，请重试。加载成功前不可保存默认配置。' }}
+                  </p>
+                  <BaseButton variant="primary" size="sm" :loading="systemConfigLoading" @click="loadSystemConfig()">
+                    重试
+                  </BaseButton>
                 </div>
                 <div v-else class="space-y-3">
+                  <div
+                    v-if="systemConfigError"
+                    class="flex flex-wrap items-center justify-between gap-2 border border-warning-border rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning"
+                  >
+                    <span>系统配置刷新失败（显示上次已加载配置）：{{ systemConfigError }}</span>
+                    <BaseButton size="sm" variant="secondary" :loading="systemConfigLoading" @click="loadSystemConfig()">
+                      重试
+                    </BaseButton>
+                  </div>
                   <div v-if="devicePresets.length" class="border border-line rounded-lg bg-surface-inset p-3">
                     <label class="mb-2 block text-sm text-ink-2 font-medium">设备预设</label>
                     <div class="flex flex-wrap gap-2">
@@ -2489,10 +3102,22 @@ onBeforeUnmount(() => {
                   </div>
 
                   <div class="flex justify-end gap-2 border-t pt-3">
-                    <BaseButton variant="secondary" size="sm" :loading="systemConfigSaving" @click="handleResetSystemConfig">
+                    <BaseButton
+                      variant="secondary"
+                      size="sm"
+                      :loading="systemConfigResetting"
+                      :disabled="systemConfigSaving || systemConfigResetting || !systemConfigLoaded"
+                      @click="openResetSystemConfigConfirm"
+                    >
                       重置
                     </BaseButton>
-                    <BaseButton variant="primary" size="sm" :loading="systemConfigSaving" @click="handleSaveSystemConfig">
+                    <BaseButton
+                      variant="primary"
+                      size="sm"
+                      :loading="systemConfigSaving"
+                      :disabled="systemConfigSaving || systemConfigResetting || systemConfigLoading || !systemConfigLoaded"
+                      @click="handleSaveSystemConfig"
+                    >
                       保存运行环境
                     </BaseButton>
                   </div>
@@ -2546,6 +3171,7 @@ onBeforeUnmount(() => {
                     variant="primary"
                     size="sm"
                     :loading="loginSettingsSaving"
+                    :disabled="!systemConfigLoaded || loginSettingsSaving"
                     @click="handleSaveLoginSettings"
                   >
                     保存登录设置
@@ -2555,6 +3181,59 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="min-w-0 space-y-4">
+              <section
+                ref="passwordCardRef"
+                id="admin-password-card"
+                class="farm-card rounded-lg p-4 transition-shadow"
+                :class="{ 'password-card-highlight': passwordCardHighlight }"
+              >
+                <div class="mb-4 flex items-start gap-3">
+                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+                    <span class="i-carbon-password text-xl" />
+                  </div>
+                  <div>
+                    <h4 class="text-base text-ink font-bold">
+                      修改管理员密码
+                    </h4>
+                    <p class="mt-0.5 text-xs text-ink-3">
+                      更新后台管理登录凭据（首次部署默认 admin/admin 请及时修改）
+                    </p>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <BaseInput
+                    v-model="passwordForm.old"
+                    label="当前密码"
+                    type="password"
+                    placeholder="当前管理员密码"
+                  />
+                  <BaseInput
+                    v-model="passwordForm.new"
+                    label="新密码"
+                    type="password"
+                    placeholder="至少 6 位"
+                  />
+                  <BaseInput
+                    v-model="passwordForm.confirm"
+                    label="确认新密码"
+                    type="password"
+                    placeholder="再次输入新密码"
+                  />
+                </div>
+
+                <div class="mt-3 flex items-center justify-end border-t pt-3">
+                  <BaseButton
+                    variant="primary"
+                    size="sm"
+                    :loading="passwordSaving"
+                    @click="handleChangePassword"
+                  >
+                    修改管理员密码
+                  </BaseButton>
+                </div>
+              </section>
+
               <section class="farm-card rounded-lg p-4">
                 <div class="mb-4 flex items-start gap-3">
                   <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
@@ -2597,7 +3276,7 @@ onBeforeUnmount(() => {
 
                 <SmtpSettings class="mt-3" />
 
-                <div v-if="qqBotStore.config.channelEnabled" id="settings-qqbot" class="mt-3">
+                <div id="settings-qqbot" class="mt-3">
                   <QQBotPushSettings />
                 </div>
 
@@ -2642,54 +3321,6 @@ onBeforeUnmount(() => {
                     @click="handleSaveOffline"
                   >
                     保存通知设置
-                  </BaseButton>
-                </div>
-              </section>
-
-              <section class="farm-card rounded-lg p-4">
-                <div class="mb-4 flex items-start gap-3">
-                  <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-                    <span class="i-carbon-password text-xl" />
-                  </div>
-                  <div>
-                    <h4 class="text-base text-ink font-bold">
-                      修改管理员密码
-                    </h4>
-                    <p class="mt-0.5 text-xs text-ink-3">
-                      更新后台管理登录凭据
-                    </p>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <BaseInput
-                    v-model="passwordForm.old"
-                    label="当前密码"
-                    type="password"
-                    placeholder="当前管理员密码"
-                  />
-                  <BaseInput
-                    v-model="passwordForm.new"
-                    label="新密码"
-                    type="password"
-                    placeholder="至少 6 位"
-                  />
-                  <BaseInput
-                    v-model="passwordForm.confirm"
-                    label="确认新密码"
-                    type="password"
-                    placeholder="再次输入新密码"
-                  />
-                </div>
-
-                <div class="mt-3 flex items-center justify-end border-t pt-3">
-                  <BaseButton
-                    variant="primary"
-                    size="sm"
-                    :loading="passwordSaving"
-                    @click="handleChangePassword"
-                  >
-                    修改管理员密码
                   </BaseButton>
                 </div>
               </section>
@@ -2900,6 +3531,48 @@ onBeforeUnmount(() => {
       @confirm="modalVisible = false"
       @cancel="modalVisible = false"
     />
+
+    <ConfirmModal
+      :show="showResetSystemConfigConfirm"
+      :loading="systemConfigResetting"
+      title="重置运行环境配置"
+      message="确定要将运行环境配置重置为后端默认值吗？这将恢复后端默认运行环境配置并覆盖当前表单中未保存的修改。"
+      confirm-text="确认重置"
+      cancel-text="取消"
+      type="danger"
+      @close="!systemConfigResetting && (showResetSystemConfigConfirm = false)"
+      @cancel="!systemConfigResetting && (showResetSystemConfigConfirm = false)"
+      @confirm="handleResetSystemConfig"
+    >
+      <p v-if="resetSystemConfigError" class="mt-2 text-xs text-danger" role="alert">
+        {{ resetSystemConfigError }}
+      </p>
+    </ConfirmModal>
+
+    <ConfirmModal
+      :show="showFertilizerBuyConfirm"
+      :loading="automationSaving"
+      title="保存自动控制并检查化肥购买"
+      message="保存后将立即检查并按配置自动购买化肥（会消耗游戏货币）。确定保存并立即执行一次购买检查吗？"
+      confirm-text="保存并立即检查购买"
+      cancel-text="取消"
+      type="primary"
+      @close="!automationSaving && (showFertilizerBuyConfirm = false)"
+      @cancel="!automationSaving && (showFertilizerBuyConfirm = false)"
+      @confirm="confirmSaveAutomationWithFertilizer"
+    />
+
+    <ConfirmModal
+      :show="showBulkSaveConfirm"
+      title="保存到所有账号"
+      :message="`将把当前策略 + 自动化表单中的设置应用到全部 ${accounts.length} 个账号，并覆盖各账号原有的对应配置（包含好友间隔、静默时段、自动化开关等）。确定继续吗？`"
+      confirm-text="确认覆盖全部账号"
+      cancel-text="取消"
+      type="danger"
+      @close="showBulkSaveConfirm = false"
+      @cancel="showBulkSaveConfirm = false"
+      @confirm="saveSettingsToAllAccounts"
+    />
   </div>
 </template>
 
@@ -2925,6 +3598,16 @@ onBeforeUnmount(() => {
 
 .system-update-card {
   container-type: inline-size;
+}
+
+.password-card-highlight {
+  border-color: var(--ui-warning) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ui-warning) 35%, transparent), 0 8px 24px color-mix(in srgb, var(--ui-warning) 22%, transparent) !important;
+}
+
+.bulk-save-lock {
+  pointer-events: none;
+  opacity: 0.7;
 }
 
 /* ==================== 版本更新 ==================== */

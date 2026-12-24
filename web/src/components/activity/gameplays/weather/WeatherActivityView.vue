@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import type { WeatherActivityDto, WeatherFriendDto } from '@/stores/activity-center'
+import type { WeatherActivityDto, WeatherFriendDto, WeatherResearchNodeDto } from '@/stores/activity-center'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import RewardItem from '@/components/activity/RewardItem.vue'
+import { useAccountStore } from '@/stores/account'
 
 const props = defineProps<{
   activity: WeatherActivityDto | null
@@ -12,6 +14,7 @@ const props = defineProps<{
   pendingSummon: boolean
   inspectingGid: string
   loadingFriends: boolean
+  friendsError?: string
 }>()
 const emit = defineEmits<{
   light: [nodeId: string]
@@ -19,12 +22,30 @@ const emit = defineEmits<{
   inspect: [friendGid: string]
   collect: [targetGid: string]
   summon: []
+  refreshFriends: []
 }>()
 
 const router = useRouter()
+const accountStore = useAccountStore()
+const accountId = computed(() => String(accountStore.currentAccountId || ''))
+
+function friendStorageKey(account = accountId.value) {
+  return `weather_selected_friend:${account || 'default'}`
+}
+
+function readSavedFriendGid(account = accountId.value): string {
+  try {
+    return typeof sessionStorage === 'undefined' ? '' : String(sessionStorage.getItem(friendStorageKey(account)) || '')
+  }
+  catch {
+    return ''
+  }
+}
 
 const friendSearch = ref('')
-const selectedFriendGid = ref('')
+const selectedFriendGid = ref(readSavedFriendGid())
+const queuedInspectGid = ref('')
+const friendsLoaded = ref(false)
 const failedAvatars = ref(new Set<string>())
 const friendList = computed(() => (props.activity?.friends || []).filter(friend => Number(friend.gid) > 0))
 
@@ -77,17 +98,19 @@ const collectButtonLabel = computed(() => {
   return '采集这场雷雨'
 })
 
+const ITEM_5004_NAME = '霹雳引雷瓶'
+
 const weatherTaskNames: Record<string, string> = {
   5001: '使用天气采集瓶',
   5002: '使用雷雨召唤瓶',
   5003: '收获闪电变异作物',
-  5004: '使用雷雨引雷瓶',
+  5004: `使用${ITEM_5004_NAME}`,
   5005: '使用青蛙使坏瓶',
   5006: '使用乌云使坏瓶',
 }
 
 function taskName(task: { id: string, itemId: string, name: string }) {
-  return task.name || weatherTaskNames[task.itemId] || `活动任务 ${task.id}`
+  return weatherTaskNames[task.itemId] || task.name || `活动任务 ${task.id}`
 }
 
 function isInventoryTask(itemId: string) {
@@ -171,15 +194,89 @@ function friendAvatar(friend: WeatherFriendDto) {
   return friend.avatarUrl
 }
 
+function markAvatarFailed(friend: WeatherFriendDto) {
+  failedAvatars.value = new Set(failedAvatars.value).add(friend.gid)
+}
+
 // 点击好友就读取这位好友的现场天气；后端命中 10 分钟缓存时不会真的进农场。
 function chooseFriend(friend: WeatherFriendDto) {
   selectedFriendGid.value = friend.gid
+  if (props.inspectingGid && props.inspectingGid !== friend.gid) {
+    queuedInspectGid.value = friend.gid
+    return
+  }
+  queuedInspectGid.value = ''
   if (!props.inspectingGid)
     emit('inspect', friend.gid)
 }
 
-function markAvatarFailed(friend: WeatherFriendDto) {
-  failedAvatars.value = new Set(failedAvatars.value).add(friend.gid)
+watch(() => props.inspectingGid, (current, previous) => {
+  if (previous && !current && queuedInspectGid.value) {
+    const target = queuedInspectGid.value
+    queuedInspectGid.value = ''
+    if (target === selectedFriendGid.value)
+      emit('inspect', target)
+  }
+})
+
+const confirmKind = ref<'' | 'buy' | 'summon' | 'research'>('')
+const confirmNode = ref<WeatherResearchNodeDto | null>(null)
+const buyDisabled = computed(() => props.pendingBuy || !catalogGoods.value || catalogGoods.value.available === false)
+const buyConfirmMessage = computed(() => {
+  const goods = catalogGoods.value
+  if (!goods)
+    return ''
+  const costName = goods.cost.name || goods.cost.id || '货币'
+  return `将消耗 ${goods.cost.count || '0'} ${costName} 购买 ${goods.item.name || '天气瓶'} ×${goods.item.count || '1'}，确认购买吗？`
+})
+const researchConfirmMessage = computed(() => {
+  const node = confirmNode.value
+  if (!node)
+    return ''
+  return `将消耗 ${node.cost.count || '0'} ${node.cost.name || '雷电徽章'} 推进研究节点「${node.reward.name || node.id}」，确认继续吗？`
+})
+const summonConfirmMessage = computed(() => {
+  const bottleName = props.activity?.inventory.rainBottle.name || '雷雨召唤瓶'
+  const count = props.activity?.inventory.rainBottle.count || '0'
+  return `将使用 1 个${bottleName}（当前库存 ${count}）为当前农场召唤一场雷雨，确认召唤吗？`
+})
+const confirmTitle = computed(() => confirmKind.value === 'buy' ? '确认购买天气瓶' : confirmKind.value === 'summon' ? '确认召唤降雨' : '确认推进研究')
+const confirmMessage = computed(() => confirmKind.value === 'buy' ? buyConfirmMessage.value : confirmKind.value === 'summon' ? summonConfirmMessage.value : researchConfirmMessage.value)
+const confirmPending = computed(() => confirmKind.value === 'buy' ? props.pendingBuy : confirmKind.value === 'summon' ? props.pendingSummon : props.pendingResearch)
+
+function requestBuy() {
+  if (!buyDisabled.value)
+    confirmKind.value = 'buy'
+}
+function requestSummon() {
+  if (!summonDisabled.value)
+    confirmKind.value = 'summon'
+}
+function requestResearch(node: WeatherResearchNodeDto) {
+  if (props.pendingResearch || node.affordable === false || !node.claimable)
+    return
+  confirmNode.value = node
+  confirmKind.value = 'research'
+}
+function closeConfirm() {
+  if (confirmPending.value)
+    return
+  confirmKind.value = ''
+  confirmNode.value = null
+}
+function executeConfirmed() {
+  if (confirmPending.value)
+    return
+  const kind = confirmKind.value
+  const node = confirmNode.value
+  confirmKind.value = ''
+  confirmNode.value = null
+  if (kind === 'buy')
+    emit('buy')
+  else if (kind === 'summon')
+    emit('summon')
+  else if (kind === 'research' && node)
+    emit('light', node.id)
 }
 
 function submitCollect() {
@@ -191,9 +288,40 @@ function openInteractionItem(path: string, itemId: string) {
   void router.push({ path, query: { interactionItem: itemId } })
 }
 
-// 好友列表重载后，选中的好友已经不在列表里就清空选择。
+watch(selectedFriendGid, (gid) => {
+  try {
+    if (typeof sessionStorage === 'undefined')
+      return
+    if (gid)
+      sessionStorage.setItem(friendStorageKey(), gid)
+    else
+      sessionStorage.removeItem(friendStorageKey())
+  }
+  catch {}
+})
+
+watch(accountId, (next, previous) => {
+  if (next === previous)
+    return
+  friendsLoaded.value = false
+  queuedInspectGid.value = ''
+  selectedFriendGid.value = readSavedFriendGid(next)
+})
+
+watch(friendList, (friends) => {
+  if (friends.length > 0)
+    friendsLoaded.value = true
+}, { immediate: true })
+watch(() => props.loadingFriends, (loading, wasLoading) => {
+  if (wasLoading && !loading)
+    friendsLoaded.value = true
+})
+
+// 好友列表重载后，选中的好友已经不在列表里就清空选择；好友列表尚未加载完成或加载失败时不清空。
 watch(friendList, (friends) => {
   if (!selectedFriendGid.value)
+    return
+  if (!friendsLoaded.value || props.loadingFriends || props.friendsError)
     return
   if (!friends.some(friend => friend.gid === selectedFriendGid.value))
     selectedFriendGid.value = ''
@@ -233,10 +361,19 @@ watch(friendList, (friends) => {
               <input v-model="friendSearch" type="search" placeholder="搜索好友名称或 GID">
             </label>
           </div>
-          <div v-if="filteredFriends.length === 0" class="operation-empty">
-            {{ friendSearch ? '没有匹配的好友' : (loadingFriends ? '正在加载好友列表…' : '暂无好友，稍后再试') }}
+          <div v-if="friendsError" class="friend-error-bar" role="alert">
+            <span>好友列表加载失败：{{ friendsError }}</span>
+            <button type="button" :disabled="loadingFriends" @click="emit('refreshFriends')">
+              重试
+            </button>
           </div>
-          <div v-else class="friend-list">
+          <div v-if="loadingFriends && filteredFriends.length === 0" class="operation-empty">
+            正在加载好友列表…
+          </div>
+          <div v-else-if="!friendsError && filteredFriends.length === 0" class="operation-empty">
+            {{ friendSearch ? '没有匹配的好友' : '暂无好友，稍后再试' }}
+          </div>
+          <div v-if="filteredFriends.length > 0" class="friend-list">
             <button
               v-for="friend in filteredFriends"
               :key="String(friend.gid)"
@@ -253,6 +390,7 @@ watch(friendList, (friends) => {
                 <small>Lv.{{ friend.level || '--' }} · GID {{ friend.gid }}</small>
               </span>
               <span v-if="inspectingGid === friend.gid" class="friend-option__loading i-carbon-circle-dash animate-spin" />
+              <span v-else-if="queuedInspectGid === friend.gid" class="friend-option__queued" title="将在当前读取结束后自动读取该好友">待读</span>
             </button>
           </div>
         </div>
@@ -281,6 +419,9 @@ watch(friendList, (friends) => {
               </span>
             </div>
             <small>{{ selectedFriendState.detail }}</small>
+            <small v-if="queuedInspectGid && queuedInspectGid === selectedFriendGid" class="queued-inspect-hint">
+              将在当前读取结束后自动读取该好友
+            </small>
           </div>
           <div v-else class="selected-friend selected-friend--empty">
             <span class="i-carbon-user-follow" /><strong>选择一位好友</strong>
@@ -301,12 +442,12 @@ watch(friendList, (friends) => {
           <div class="task-row__main" :class="{ 'task-row__main--inventory': isInventoryTask(task.itemId) }">
             <div class="task-row__heading">
               <strong>{{ taskName(task) }}</strong>
-              <span v-if="isInventoryTask(task.itemId)" class="task-stock">持有 {{ inventoryTaskCount(task.itemId) }}</span>
-              <span v-else :class="{ completed: taskCompleted(task) }">{{ taskStatus(task) }} · {{ taskCurrent(task) }} / {{ taskTarget(task) }}</span>
+              <span :class="{ completed: taskCompleted(task) }">{{ taskStatus(task) }} · {{ taskCurrent(task) }} / {{ taskTarget(task) }}</span>
             </div>
-            <div v-if="!isInventoryTask(task.itemId)" class="task-meter">
+            <div class="task-meter">
               <i :class="{ completed: taskCompleted(task) }" :style="{ width: `${taskPercent(task)}%` }" />
             </div>
+            <small v-if="isInventoryTask(task.itemId)" class="task-stock">当前持有 {{ inventoryTaskCount(task.itemId) }}</small>
           </div>
           <RewardItem v-if="task.reward.id !== '0'" :name="task.reward.name || task.reward.id" :count="task.reward.count" :image="task.reward.image" :rarity="task.reward.rarity" compact />
         </div>
@@ -329,7 +470,7 @@ watch(friendList, (friends) => {
         </button>
         <button type="button" class="weather-item" @click="openInteractionItem('/friends', '5004')">
           <img :src="activity.inventory.lightningAttractBottle.image" alt="">
-          <span><strong>霹雳引雷瓶</strong><small>好友作物变雷击木，售价 ×1.5 · 库存 {{ activity.inventory.known ? activity.inventory.lightningAttractBottle.count : '--' }}</small></span>
+          <span><strong>{{ ITEM_5004_NAME }}</strong><small>好友作物变雷击木，售价 ×1.5 · 库存 {{ activity.inventory.known ? activity.inventory.lightningAttractBottle.count : '--' }}</small></span>
           <em>去好友</em>
         </button>
         <button type="button" class="weather-item" @click="openInteractionItem('/friends', '5005')">
@@ -363,11 +504,14 @@ watch(friendList, (friends) => {
         <p v-else class="operation-empty">
           暂未读取到补给目录
         </p>
-        <button type="button" class="operation-button" :disabled="pendingBuy || !catalogGoods" @click="emit('buy')">
+        <button type="button" class="operation-button" :disabled="buyDisabled" @click="requestBuy">
           <span v-if="pendingBuy" class="i-carbon-circle-dash animate-spin" />
           <span v-else class="i-carbon-shopping-cart" />
           {{ pendingBuy ? '购买中…' : '购买天气瓶' }}
         </button>
+        <small v-if="catalogGoods && catalogGoods.available === false" class="operation-unavailable-reason">
+          {{ catalogGoods.reason || '当前不可购买' }}
+        </small>
       </article>
 
       <article class="panel operation-panel">
@@ -380,7 +524,7 @@ watch(friendList, (friends) => {
         <p class="operation-description">
           {{ weatherActive ? '当前特殊天气结束后，才能再次召唤降雨。' : '使用好友采集获得的降雨瓶，为当前农场召唤一场天气。' }}
         </p>
-        <button type="button" class="operation-button" :disabled="summonDisabled" @click="emit('summon')">
+        <button type="button" class="operation-button" :disabled="summonDisabled" @click="requestSummon">
           <span v-if="pendingSummon" class="i-carbon-circle-dash animate-spin" />
           <span v-else-if="weatherActive" class="i-carbon-time" />
           <span v-else class="i-carbon-rain-drop" />
@@ -410,14 +554,32 @@ watch(friendList, (friends) => {
             </span>
           </div>
           <div class="research-node__action">
-            <button v-if="node.claimable" type="button" :disabled="pendingResearch" @click="emit('light', node.id)">
-              {{ pendingResearch ? '研究中…' : '推进' }}
-            </button>
+            <template v-if="node.claimable">
+              <button type="button" :disabled="pendingResearch || node.affordable === false" @click="requestResearch(node)">
+                {{ pendingResearch ? '研究中…' : '推进研究' }}
+              </button>
+              <small class="research-node__cost-hint">消耗 {{ node.cost.count }} {{ node.cost.name || '雷电徽章' }}</small>
+              <small v-if="node.affordable === false" class="research-unaffordable-hint">雷电徽章不足</small>
+            </template>
             <em v-else>{{ node.claimed ? '已完成' : '未解锁' }}</em>
           </div>
         </article>
       </div>
     </section>
+    <div v-if="!activity" class="operation-empty weather-empty-fallback">
+      暂未读取到天气活动数据
+    </div>
+    <ConfirmModal
+      :show="confirmKind !== ''"
+      :title="confirmTitle"
+      :message="confirmMessage"
+      confirm-text="确认"
+      cancel-text="取消"
+      type="primary"
+      :loading="confirmPending"
+      @confirm="executeConfirmed"
+      @cancel="closeConfirm"
+    />
   </div>
 </template>
 
@@ -676,10 +838,67 @@ watch(friendList, (friends) => {
 }
 .task-stock {
   display: block;
-  margin-left: auto;
-  color: #236e52 !important;
+  color: #236e52;
+  font-size: 11px;
   font-weight: var(--fw-700);
-  text-align: right !important;
+}
+.friend-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(201, 95, 102, 0.3);
+  border-radius: 7px;
+  color: #9a4048;
+  background: rgba(250, 233, 234, 0.94);
+  font-size: 12px;
+}
+.friend-error-bar button {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.friend-option__queued {
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #8a5b12;
+  background: rgba(247, 229, 176, 0.72);
+  font-size: 11px;
+  font-weight: var(--fw-700);
+}
+.queued-inspect-hint {
+  color: #8a5b12 !important;
+  font-weight: var(--fw-700);
+}
+.operation-unavailable-reason {
+  display: block;
+  margin-top: 6px;
+  color: #b4494f;
+  font-size: 12px;
+}
+.research-node__action {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.research-node__cost-hint {
+  color: #536b61;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.research-unaffordable-hint {
+  color: #b4494f !important;
+  font-weight: var(--fw-700);
+}
+.weather-empty-fallback {
+  min-height: 220px;
+  padding-top: 90px;
 }
 .task-meter {
   height: 7px;
@@ -1180,17 +1399,8 @@ watch(friendList, (friends) => {
     max-width: 100%;
   }
   .task-row__main--inventory .task-row__heading {
-    flex-direction: row;
-    align-items: center;
-  }
-  .task-row__main--inventory .task-row__heading strong {
-    flex: 1;
-  }
-  .task-row__heading span.task-stock {
-    width: auto;
-    align-self: center;
-    margin-left: 0;
-    text-align: right !important;
+    flex-direction: column;
+    align-items: flex-start;
   }
   .task-row > .reward-item {
     width: 48px;

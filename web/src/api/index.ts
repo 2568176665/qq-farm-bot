@@ -24,6 +24,14 @@ export function normalizeApiErrorMessage(raw: unknown): string {
   return text
 }
 
+export const NETWORK_ERROR_MESSAGE = '网络连接失败，请检查网络后重试'
+export const TIMEOUT_ERROR_MESSAGE = '请求超时，服务器可能仍在处理，请稍后核对结果'
+
+function isAxiosTimeout(candidate: any, message: string): boolean {
+  const code = String(candidate?.code || '')
+  return code === 'ECONNABORTED' || code === 'ETIMEDOUT' || /timeout of \d+\s*ms exceeded/i.test(message)
+}
+
 export function getApiErrorMessage(error: unknown, fallback = '请求失败'): string {
   const candidate = error as any
   const data = candidate?.response?.data
@@ -32,11 +40,14 @@ export function getApiErrorMessage(error: unknown, fallback = '请求失败'): s
   // axios 自带的 "Request failed with status code 502" 这类英文兜底没有信息量，
   // 后端没给业务错误时优先用调用方给的中文提示。
   const genericAxiosMessage = /^Request failed with status code \d+$/i.test(candidateMessage)
-  const raw = data?.errorMessage
-    || data?.error
-    || data?.message
+  const backendRaw = data?.errorMessage || data?.error || (data !== candidate ? data?.message : '')
+  if (!backendRaw && isAxiosTimeout(candidate, candidateMessage))
+    return TIMEOUT_ERROR_MESSAGE
+  const raw = backendRaw
     || (genericAxiosMessage ? '' : candidateMessage)
     || (typeof error === 'string' ? error : '')
+  if (String(raw).trim().toLowerCase() === 'network error')
+    return NETWORK_ERROR_MESSAGE
   return normalizeApiErrorMessage(raw) || fallback
 }
 
@@ -80,12 +91,15 @@ api.interceptors.response.use((response) => {
   const toast = useToastStore()
   const appUpdate = useAppUpdateStore()
   const isLoginRequest = String(error.config?.url || '').includes('/api/login')
+  const requestMethod = String(error.config?.method || 'get').toLowerCase()
+  const isWriteRequest = requestMethod !== 'get'
   const transient = isTransientNetworkError(error)
   if (error.response && Number(error.response.status) < 500)
     appUpdate.notifyBackendReachable()
   if (transient && !isLoginRequest)
     appUpdate.notifyBackendUnavailable()
-  const suppressTransientToast = transient && !isLoginRequest && appUpdate.reconnecting
+  // 写操作（非 GET）在断网/超时时必须弹出失败提示，不能让用户只看到重连胶囊而以为提交成功。
+  const suppressTransientToast = transient && !isLoginRequest && appUpdate.reconnecting && !isWriteRequest
 
   const normalizedMessage = getApiErrorMessage(error, '')
   if (normalizedMessage) {
@@ -99,10 +113,14 @@ api.interceptors.response.use((response) => {
 
   if (error.response) {
     if (error.response.status === 401) {
-      // Avoid redirect loop or multiple redirects
-      if (!window.location.pathname.includes('/login')) {
+      // Avoid redirect loop or multiple redirects (and never bounce on a failed login attempt itself).
+      if (!isLoginRequest && !window.location.pathname.includes('/login')) {
         tokenRef.value = ''
-        window.location.href = '/login'
+        const currentPath = `${window.location.pathname}${window.location.search || ''}${window.location.hash || ''}`
+        const safeRedirect = currentPath.startsWith('/') && !currentPath.startsWith('//') ? currentPath : ''
+        window.location.href = safeRedirect
+          ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+          : '/login'
         toast.warning('登录已过期，请重新登录')
       }
     }
@@ -122,9 +140,9 @@ api.interceptors.response.use((response) => {
       }
     }
   }
-  else if (error.request) {
+  else if (error.request || transient) {
     if (!skipToast && !suppressTransientToast) {
-      toast.error('网络错误，无法连接到服务器')
+      toast.error(getApiErrorMessage(error, NETWORK_ERROR_MESSAGE))
     }
   }
   else {

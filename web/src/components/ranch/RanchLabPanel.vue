@@ -7,7 +7,7 @@ import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useRanchStore } from '@/stores/ranch'
 
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { refresh } = useRanchLoader('lab')
 const { disabled, request } = useRanchActions()
 
@@ -87,49 +87,50 @@ function research(animal: any) {
 
 <template>
   <div class="personal-panel">
-    <RanchGate @retry="refresh">
-      <div class="lab-bar">
-        <div class="lab-bar__title">
-          <span class="lab-bar__icon" aria-hidden="true"><span class="i-carbon-chemistry" /></span>
-          <div>
-            <strong>{{ labFacility?.name || '动物培育所' }}</strong>
-            <small v-if="lab?.active">
-              剩余 {{ remaining }}/{{ freeLimit + paidLimit }}
-              <template v-if="refreshText"> · {{ refreshText }}</template>
-            </small>
-            <small v-else>
-              牧场 {{ requiredLevel }} 级解锁
-            </small>
+    <RanchGate view="lab" @retry="refresh">
+      <template v-if="lab">
+        <div class="lab-bar">
+          <div class="lab-bar__title">
+            <span class="lab-bar__icon" aria-hidden="true"><span class="i-carbon-chemistry" /></span>
+            <div>
+              <strong>{{ labFacility?.name || '动物培育所' }}</strong>
+              <small v-if="lab.active">
+                剩余 {{ remaining }}/{{ freeLimit + paidLimit }}
+                <template v-if="refreshText"> · {{ refreshText }}</template>
+              </small>
+              <small v-else>
+                牧场 {{ requiredLevel }} 级解锁
+              </small>
+            </div>
           </div>
+          <NButton circle quaternary size="small" title="刷新培育所" aria-label="刷新培育所" :loading="loading" :disabled="disabled || busy" @click="refresh">
+            <template #icon>
+              <span class="i-carbon-renew" />
+            </template>
+          </NButton>
         </div>
-        <NButton circle quaternary size="small" title="刷新培育所" aria-label="刷新培育所" :loading="loading" @click="refresh">
-          <template #icon>
-            <span class="i-carbon-renew" />
-          </template>
-        </NButton>
-      </div>
 
-      <EmptyState
-        v-if="!labFacility && !loading"
-        title="尚未找到动物培育所"
-        description="请在牧场中解锁动物培育所后再查看"
-        icon="i-carbon-chemistry"
-      />
+        <EmptyState
+          v-if="!labFacility"
+          title="尚未找到动物培育所"
+          description="请在牧场中解锁动物培育所后再查看"
+          icon="i-carbon-chemistry"
+        />
 
-      <section v-else-if="labFacility && !labFacility.active" class="lab-card lab-unlock">
-        <div class="lab-unlock__info">
-          <h3>{{ labFacility.name }}</h3>
-          <p>{{ labFacility.description || '消耗松果等材料研究闪耀幼崽' }}</p>
-          <span v-if="!canActivate" class="lab-note">
-            牧场 {{ requiredLevel }} 级解锁（当前 {{ level }} 级）
-          </span>
-        </div>
-        <NButton type="primary" :disabled="disabled || !canActivate" @click="unlock">
-          解锁{{ labFacility.name }}
-        </NButton>
-      </section>
+        <section v-else-if="!labFacility.active" class="lab-card lab-unlock">
+          <div class="lab-unlock__info">
+            <h3>{{ labFacility.name }}</h3>
+            <p>{{ labFacility.description || '消耗松果等材料研究闪耀幼崽' }}</p>
+            <span v-if="!canActivate" class="lab-note">
+              牧场 {{ requiredLevel }} 级解锁（当前 {{ level }} 级）
+            </span>
+          </div>
+          <NButton type="primary" :disabled="disabled || !canActivate" @click="unlock">
+            解锁{{ labFacility.name }}
+          </NButton>
+        </section>
 
-      <template v-else>
+        <template v-else-if="lab.active">
         <section class="lab-quota">
           <div class="lab-quota__item">
             <span>松果次数</span>
@@ -187,8 +188,17 @@ function research(animal: any) {
           </div>
         </section>
 
-        <p class="lab-footnote">培育获得的闪耀幼崽会进入仓库；放养后成熟收获时触发闪耀变异，可在牧场「装扮」中放置获得光环加成。</p>
+          <p class="lab-footnote">培育获得的闪耀幼崽会进入仓库；放养后成熟收获时触发闪耀变异，可在牧场「装扮」中放置获得光环加成。</p>
+        </template>
+        <p v-else class="text-center text-sm text-ink-3" role="status">
+          培育所尚未解锁，暂无可显示的培育额度。
+        </p>
       </template>
+      <EmptyState v-else title="培育所数据尚未就绪" description="请稍后或重新加载培育所数据" icon="i-carbon-chemistry">
+        <NButton secondary type="primary" :disabled="busy" @click="refresh">
+          重新加载
+        </NButton>
+      </EmptyState>
     </RanchGate>
   </div>
 </template>

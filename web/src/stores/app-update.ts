@@ -15,6 +15,7 @@ export const useAppUpdateStore = defineStore('app-update', () => {
   const httpUnavailable = ref(false)
   const pendingBuildId = ref('')
   const updatePromptVisible = ref(false)
+  const recoveryPromptVisible = ref(false)
   const editGuards = ref<Map<symbol, boolean>>(new Map())
 
   let monitoringActive = false
@@ -75,6 +76,18 @@ export const useAppUpdateStore = defineStore('app-update', () => {
       window.location.reload()
   }
 
+  function isPageHidden(): boolean {
+    return typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  }
+
+  function confirmDiscardUnsaved(): boolean {
+    if (!hasUnsavedEdits.value)
+      return true
+    if (typeof window === 'undefined' || typeof window.confirm !== 'function')
+      return true
+    return window.confirm('当前有未保存的修改，刷新页面将丢失这些修改。确定刷新吗？')
+  }
+
   function observeBuildId(observedBuildId: string) {
     const candidate = String(observedBuildId || '').trim()
     const decision = evaluateWebBuildChange({
@@ -93,21 +106,36 @@ export const useAppUpdateStore = defineStore('app-update', () => {
     }
 
     pendingBuildId.value = candidate
-    if (decision === 'auto_reload' && writeAutoReloadedBuildId(candidate)) {
+    // 仅页面在后台隐藏且无未保存修改时才自动刷新；前台可见时一律给可点击提示条。
+    if (decision === 'auto_reload' && !hasUnsavedEdits.value && isPageHidden() && writeAutoReloadedBuildId(candidate)) {
       updatePromptVisible.value = false
       triggerReload()
       return 'auto_reload' as const
     }
 
+    recoveryPromptVisible.value = false
     updatePromptVisible.value = true
     return 'prompt_refresh' as const
   }
 
-  function applyPendingUpdate(): void {
+  function applyPendingUpdate(): boolean {
+    if (!confirmDiscardUnsaved())
+      return false
     if (pendingBuildId.value)
       writeAutoReloadedBuildId(pendingBuildId.value)
     updatePromptVisible.value = false
+    recoveryPromptVisible.value = false
     triggerReload()
+    return true
+  }
+
+  function reloadForRecovery(): boolean {
+    if (!confirmDiscardUnsaved())
+      return false
+    updatePromptVisible.value = false
+    recoveryPromptVisible.value = false
+    triggerReload()
+    return true
   }
 
   function notifyBackendReachable(): void {
@@ -220,10 +248,12 @@ export const useAppUpdateStore = defineStore('app-update', () => {
   }
 
   function onVitePreloadError(event: Event): void {
-    if (currentBuildId.value === 'dev')
-      return
     event.preventDefault?.()
-    void checkVersionNow(true)
+    // 先尝试检查是否有新版：有新版则展示新版刷新按钮；版本未变或检查失败也必须给出恢复入口。
+    void checkVersionNow(true).catch(() => {}).then(() => {
+      if (!updatePromptVisible.value)
+        recoveryPromptVisible.value = true
+    })
   }
 
   function startMonitoring(): void {
@@ -265,9 +295,11 @@ export const useAppUpdateStore = defineStore('app-update', () => {
     reconnecting,
     pendingBuildId,
     updatePromptVisible,
+    recoveryPromptVisible,
     hasUnsavedEdits,
     observeBuildId,
     applyPendingUpdate,
+    reloadForRecovery,
     notifyBackendReachable,
     notifyBackendUnavailable,
     setEditGuard,

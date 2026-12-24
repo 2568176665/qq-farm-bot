@@ -91,9 +91,14 @@ const canSubmit = computed(() => (
   && selectedOnlineIds.value.length > 0
 ))
 
-watch(onlineAccountIds, (ids) => {
+const currentOnlineAccountId = computed(() =>
+  currentAccount.value?.connected === true ? String(currentAccount.value.id) : '',
+)
+
+watch([onlineAccountIds, currentOnlineAccountId], ([ids, currentId]) => {
   if (!selectionTouched.value) {
-    selectedAccountIds.value = [...ids]
+    // 默认只勾选当前在线账号，避免误把所有在线账号全部卷入兑换。
+    selectedAccountIds.value = currentId && ids.includes(currentId) ? [currentId] : []
     return
   }
   const onlineSet = new Set(ids)
@@ -123,7 +128,7 @@ function toggleAccount(accountId: string, disabled: boolean) {
 }
 
 function selectAllOnline() {
-  selectionTouched.value = false
+  selectionTouched.value = true
   selectedAccountIds.value = [...onlineAccountIds.value]
 }
 
@@ -214,11 +219,16 @@ async function handleRedeem() {
 
   submitting.value = true
   actionError.value = ''
+  // 新兑换发起时清掉旧结果，避免报错下方残留上一次的成功记录。
+  latestResult.value = null
   try {
     const res = await api.post('/api/system/gift-code/redeem', {
       code,
       accountIds: selectedOnlineIds.value,
-    })
+    }, {
+      timeout: 60000,
+      skipErrorToast: true,
+    } as any)
     const data = res.data?.data as RedeemBatchResponse | undefined
     if (!res.data?.ok || !data) {
       throw new Error(res.data?.error || '口令码兑换失败')
@@ -238,7 +248,10 @@ async function handleRedeem() {
     }
   }
   catch (err: any) {
-    const msg = getApiErrorMessage(err, '口令码兑换请求失败')
+    let msg = getApiErrorMessage(err, '口令码兑换请求失败，请稍后重试')
+    if (/timeout of \d+ms exceeded|ECONNABORTED/i.test(String(err?.message || ''))) {
+      msg = '兑换请求超时，服务器可能仍在处理，请稍后核对兑换结果后再试，避免重复提交'
+    }
     actionError.value = msg
     toast.error(msg)
   }
@@ -294,6 +307,7 @@ async function handleRedeem() {
           <template v-if="selectedOnlineIds.length > 0">
             · 已选 <strong>{{ selectedOnlineIds.length }}</strong> 个
           </template>
+          · 当前：{{ currentAccount ? getAccountDisplayName(currentAccount) : '未选择' }}<template v-if="currentAccount && !currentAccountOnline">（离线）</template>
         </span>
         <div class="giftcode-targets__actions">
           <button
@@ -322,6 +336,10 @@ async function handleRedeem() {
           </button>
         </div>
       </div>
+
+      <p class="m-0 text-xs text-[var(--ui-muted)] leading-relaxed">
+        请确认下方勾选的目标账号：默认仅勾选当前在线账号，口令码只在已勾选的账号上兑换。
+      </p>
 
       <div v-if="accounts.length === 0" class="giftcode-notice">
         暂无已保存账号，请先前往账号管理页添加并登录账号。

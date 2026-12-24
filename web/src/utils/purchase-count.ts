@@ -31,6 +31,9 @@ function quantity(value: PurchaseCost['balance']): bigint {
 export function purchaseMaxCount(options: { limitRemaining?: number | null, costs?: PurchaseCost[], cap?: number }): number {
   const cap = options.cap ?? 9999
   const limit = options.limitRemaining
+  // limitRemaining === 0 是明确的“已达限购/售罄”；只有 null/undefined 才表示不按限购截断。
+  if (limit === 0)
+    return 0
   const bound = Math.floor(Math.min(cap, limit ?? cap))
   if (!Number.isSafeInteger(bound) || bound <= 0)
     return 0

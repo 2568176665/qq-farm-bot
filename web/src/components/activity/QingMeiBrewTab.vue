@@ -18,6 +18,7 @@ const emit = defineEmits<{
   start: [ingredients: Array<{ uid: string, count: number }>]
   continue: []
   settle: []
+  refresh: []
 }>()
 
 const selectedUids = ref<Set<string>>(new Set())
@@ -28,14 +29,27 @@ const selectedIngredients = computed(() => ingredients.value
   .map(item => ({ uid: item.uid, count: ingredientCounts.value[item.uid] || 1 })))
 const allSelected = computed(() => ingredients.value.length > 0 && selectedUids.value.size === ingredients.value.length)
 const selectedTotal = computed(() => selectedIngredients.value.reduce((sum, item) => sum + item.count, 0))
-const estimatedSelectedGold = computed(() => {
-  const rate = Number(props.activity?.quoteRate) || 1.1
-  const base = selectedIngredients.value.reduce((sum, picked) => {
+const estimatedSelectedGold = computed<number | null>(() => {
+  const rawRate: unknown = props.activity?.quoteRate
+  const rate = rawRate === null || rawRate === undefined || rawRate === '' ? Number.NaN : Number(rawRate)
+  if (!Number.isFinite(rate) || rate <= 0)
+    return null
+  let base = 0
+  for (const picked of selectedIngredients.value) {
     const row = ingredients.value.find(entry => entry.uid === picked.uid)
-    return sum + picked.count * (Number(row?.qingMeiUnitGold) || 1)
-  }, 0)
+    const rawUnit = row?.qingMeiUnitGold
+    const unit = rawUnit === null || rawUnit === undefined || rawUnit === '' ? Number.NaN : Number(rawUnit)
+    if (!Number.isFinite(unit) || unit < 0)
+      return null
+    base += picked.count * unit
+  }
   return Math.round(base * rate)
 })
+function itemUnitPriceText(item: { qingMeiUnitGold?: number | string }) {
+  const raw: unknown = item.qingMeiUnitGold
+  const unit = raw === null || raw === undefined || raw === '' ? Number.NaN : Number(raw)
+  return Number.isFinite(unit) && unit >= 0 ? `${raw} 金豆` : '单价待读取'
+}
 const mallOffers = computed(() => Array.isArray(props.activity?.mallOffers) ? props.activity.mallOffers : [])
 const buyingKind = ref('')
 const accountStore = useAccountStore()
@@ -49,6 +63,8 @@ async function buyOffer(kind: string) {
     const { data } = await api.post('/api/activity-center/qingmei/mall/purchase', { kind }, { headers: { 'x-account-id': accountId } })
     if (!data?.ok) throw new Error(data?.error || '购买失败')
     toast.success(data.data?.message || '礼包购买成功')
+    // 购买成功后立即重读活动详情，刷新特惠商城 bought/remaining/purchasable 限购状态。
+    emit('refresh')
   }
   catch (err) {
     toast.error(getApiErrorMessage(err, '礼包购买失败'))
@@ -176,7 +192,7 @@ function itemCount(uid: string) {
           <div v-for="item in ingredients" :key="item.key" class="ingredient-choice" :class="{ selected: selectedUids.has(item.uid) }">
             <button type="button" class="ingredient-toggle" :disabled="busy" :aria-pressed="selectedUids.has(item.uid)" @click="toggleIngredient(item.uid)">
               <img v-if="item.image" :src="item.image" alt="">
-              <span><strong>{{ item.name || '黑布林' }}</strong><small>UID {{ item.uid }} · 背包拥有 x{{ item.count }} · 单价 {{ item.qingMeiUnitGold || 1 }} 金豆<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
+              <span><strong>{{ item.name || '黑布林' }}</strong><small>UID {{ item.uid }} · 背包拥有 x{{ item.count }} · {{ itemUnitPriceText(item) }}<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
               <span class="selection-mark"><span v-if="selectedUids.has(item.uid)" class="i-carbon-checkmark" /></span>
             </button>
             <div class="count-control">
@@ -194,7 +210,8 @@ function itemCount(uid: string) {
           </div>
         </div>
         <div class="start-controls">
-          <span>已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个 · 预计可卖约 <strong>{{ estimatedSelectedGold.toLocaleString() }}</strong> 金豆</span>
+          <span v-if="estimatedSelectedGold !== null">已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个 · 预计可卖约 <strong>{{ estimatedSelectedGold.toLocaleString() }}</strong> 金豆</span>
+          <span v-else>已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个 · 预计收益：<strong>待报价</strong>（{{ ingredients.some(item => item.qingMeiUnitGold === undefined || item.qingMeiUnitGold === '') ? '单价待读取' : '报价倍率待读取' }}）</span>
           <button type="button" :disabled="busy || selectedIngredients.length === 0 || !activity.actions.start.enabled" @click="emit('start', selectedIngredients)">
             开始酿造
           </button>
@@ -232,13 +249,14 @@ function itemCount(uid: string) {
       </template>
     </section>
 
-    <section v-if="activity && mallOffers.length" class="qingmei-panel">
+    <section v-if="activity" class="qingmei-panel">
       <div class="section-heading">
         <div>
           <span>特惠商城</span>
           <strong>黑布林礼包</strong>
         </div>
       </div>
+      <p v-if="!mallOffers.length" class="mt-3 text-xs text-ink-3">特惠商城礼包暂未读取或当前未开放，可点击右上角刷新重试。</p>
       <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div v-for="offer in mallOffers" :key="offer.goodsId" class="flex items-center justify-between gap-3 border border-line rounded-xl bg-surface2 p-3">
           <div class="min-w-0">

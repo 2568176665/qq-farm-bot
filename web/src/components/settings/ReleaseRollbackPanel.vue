@@ -261,7 +261,8 @@ async function confirmRollback(): Promise<void> {
   }
   catch (e) {
     actionError.value = getApiErrorMessage(e, '启动回滚失败')
-    confirmRollbackOpen.value = false
+    // 失败保持确认弹窗打开，内联展示错误并同时弹 toast，方便用户原地重试。
+    toast.error(actionError.value)
   }
   finally {
     actionBusy.value = false
@@ -292,11 +293,25 @@ async function confirmDelete(): Promise<void> {
   }
   catch (e) {
     actionError.value = getApiErrorMessage(e, '删除历史版本失败')
-    confirmDeleteOpen.value = false
+    toast.error(actionError.value)
   }
   finally {
     actionBusy.value = false
   }
+}
+
+function closeRollbackConfirm(): void {
+  if (actionBusy.value)
+    return
+  confirmRollbackOpen.value = false
+  actionError.value = ''
+}
+
+function closeDeleteConfirm(): void {
+  if (actionBusy.value)
+    return
+  confirmDeleteOpen.value = false
+  actionError.value = ''
 }
 
 async function handleToggleBackup(nextValue: boolean | undefined): Promise<void> {
@@ -485,7 +500,7 @@ defineExpose({
       </div>
     </div>
 
-    <div v-if="actionError" role="alert" class="rollback-panel__error">
+    <div v-if="actionError && !confirmRollbackOpen && !confirmDeleteOpen" role="alert" class="rollback-panel__error">
       {{ actionError }}
     </div>
 
@@ -496,10 +511,14 @@ defineExpose({
       :message="rollbackConfirmMessage"
       confirm-text="开始回滚"
       type="primary"
-      @close="!actionBusy && (confirmRollbackOpen = false)"
-      @cancel="!actionBusy && (confirmRollbackOpen = false)"
+      @close="closeRollbackConfirm"
+      @cancel="closeRollbackConfirm"
       @confirm="confirmRollback"
-    />
+    >
+      <p v-if="actionError" role="alert" class="mt-3 text-xs text-danger">
+        {{ actionError }}
+      </p>
+    </ConfirmModal>
 
     <ConfirmModal
       :show="confirmDeleteOpen"
@@ -508,10 +527,14 @@ defineExpose({
       :message="deleteConfirmMessage"
       confirm-text="确认删除"
       type="danger"
-      @close="!actionBusy && (confirmDeleteOpen = false)"
-      @cancel="!actionBusy && (confirmDeleteOpen = false)"
+      @close="closeDeleteConfirm"
+      @cancel="closeDeleteConfirm"
       @confirm="confirmDelete"
-    />
+    >
+      <p v-if="actionError" role="alert" class="mt-3 text-xs text-danger">
+        {{ actionError }}
+      </p>
+    </ConfirmModal>
   </section>
 </template>
 

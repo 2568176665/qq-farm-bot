@@ -48,7 +48,11 @@ export const useStatusStore = defineStore('status', () => {
   const dailyGiftsLoading = ref(false)
   const dailyGiftsError = ref('')
   let dailyGiftsSequence = 0
-  const diamondBalance = ref(0)
+  const diamondBalance = ref<number | null>(null)
+  const diamondLoading = ref(false)
+  const diamondError = ref('')
+  const logsError = ref('')
+  const logsLoading = ref(false)
   const loading = ref(false)
   const error = ref('')
   const realtimeConnected = ref(false)
@@ -71,6 +75,8 @@ export const useStatusStore = defineStore('status', () => {
   let reconnectDelayTimer: ReturnType<typeof setTimeout> | null = null
   let statusRequestSequence = 0
   let diamondRequestSequence = 0
+  let logsRequestSequence = 0
+  let latestLogsTargetKey = ''
 
   function normalizeStatusPayload(input: any) {
     return (input && typeof input === 'object') ? { ...input } : {}
@@ -223,9 +229,15 @@ export const useStatusStore = defineStore('status', () => {
     currentRealtimeAccountId.value = nextAccountId
     if (accountChanged) {
       statusRequestSequence++
+      logsRequestSequence++
+      diamondRequestSequence++
       status.value = null
       loading.value = false
       error.value = ''
+      logsError.value = ''
+      diamondError.value = ''
+      diamondLoading.value = false
+      logsLoading.value = false
     }
     if (!tokenRef.value)
       return
@@ -296,9 +308,27 @@ export const useStatusStore = defineStore('status', () => {
     }
   }
 
-  async function fetchLogs(accountId: string, options: any = {}) {
+  async function fetchLogs(accountId: string, options: any = {}): Promise<boolean> {
     if (!accountId && options.accountId !== 'all')
-      return
+      return false
+    const targetKey = (!accountId || accountId === 'all' || options.accountId === 'all')
+      ? 'all'
+      : String(accountId)
+    const sequence = ++logsRequestSequence
+    latestLogsTargetKey = targetKey
+    logsLoading.value = true
+
+    const isCurrentRequest = () => {
+      if (sequence !== logsRequestSequence || targetKey !== latestLogsTargetKey)
+        return false
+      if (targetKey !== 'all') {
+        const activeAccountId = String(accountStore.currentAccountId || '')
+        if (activeAccountId && activeAccountId !== targetKey)
+          return false
+      }
+      return true
+    }
+
     const params: any = { limit: 100, ...options }
     const headers: any = {}
     if (accountId && accountId !== 'all') {
@@ -310,33 +340,60 @@ export const useStatusStore = defineStore('status', () => {
 
     try {
       const { data } = await api.get('/api/logs', { headers, params })
-      if (data.ok) {
+      if (!isCurrentRequest())
+        return false
+      if (data?.ok && Array.isArray(data.data)) {
         logs.value = data.data
-        error.value = ''
+        logsError.value = ''
+        return true
       }
+      logsError.value = getApiErrorMessage(data, '获取日志失败')
+      return false
     }
     catch (e: any) {
-      console.error(e)
+      if (isCurrentRequest())
+        logsError.value = getApiErrorMessage(e, '获取日志失败')
+      return false
+    }
+    finally {
+      if (sequence === logsRequestSequence)
+        logsLoading.value = false
     }
   }
 
-  async function fetchDiamond(accountId: string) {
+  async function fetchDiamond(accountId: string): Promise<boolean> {
     const id = String(accountId || '').trim()
     if (!id)
-      return
+      return false
     const sequence = ++diamondRequestSequence
-    diamondBalance.value = 0
+    // 开始请求时保留上一次余额（未加载过则为 null），绝不先显示假 0。
+    diamondLoading.value = true
+    diamondError.value = ''
 
     try {
       const { data } = await api.get('/api/diamond', {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      if (data.ok && sequence === diamondRequestSequence)
-        diamondBalance.value = Math.max(0, Number(data.data?.diamond) || 0)
+      const activeAccountId = String(accountStore.currentAccountId || '')
+      if (sequence !== diamondRequestSequence || (activeAccountId && activeAccountId !== id))
+        return false
+      if (data?.ok && data.data && Number.isFinite(Number(data.data.diamond))) {
+        diamondBalance.value = Math.max(0, Number(data.data.diamond))
+        diamondError.value = ''
+        return true
+      }
+      diamondError.value = getApiErrorMessage(data, '获取钻石余额失败')
+      return false
     }
-    catch {
-      // Supplementary balance data should not disrupt the dashboard.
+    catch (e) {
+      if (sequence === diamondRequestSequence)
+        diamondError.value = getApiErrorMessage(e, '获取钻石余额失败')
+      return false
+    }
+    finally {
+      if (sequence === diamondRequestSequence)
+        diamondLoading.value = false
     }
   }
 
@@ -380,6 +437,10 @@ export const useStatusStore = defineStore('status', () => {
     dailyGiftsLoading,
     dailyGiftsError,
     diamondBalance,
+    diamondLoading,
+    diamondError,
+    logsError,
+    logsLoading,
     loading,
     error,
     realtimeConnected,

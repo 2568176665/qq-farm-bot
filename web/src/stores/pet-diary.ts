@@ -59,6 +59,8 @@ export const usePetDiaryStore = defineStore('pet-diary', () => {
   const records = ref<PetRecord[] | null>(null)
   const plunderRecords = ref<PetRecord[] | null>(null)
   const friend = ref<PetFriend | null>(null)
+  const friendLoading = ref(false)
+  let friendSeq = 0
   let generation = 0
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -73,6 +75,8 @@ export const usePetDiaryStore = defineStore('pet-diary', () => {
     if (accountId.value === id)
       return
     generation++
+    friendSeq++
+    friendLoading.value = false
     accountId.value = id
     activity.value = null
     records.value = null
@@ -87,9 +91,30 @@ export const usePetDiaryStore = defineStore('pet-diary', () => {
     return { headers: { 'x-account-id': accountId.value }, timeout: 185000, skipErrorToast: true } as any
   }
   function payload(response: any) {
-    if (!response.data?.ok)
-      throw new Error(getApiErrorMessage(response.data))
+    if (!response.data?.ok) {
+      const err = new Error(getApiErrorMessage(response.data)) as Error & { businessRejected?: boolean }
+      // 服务端明确回了 ok:false，属于确定未生效的业务拒绝，不是断网/超时导致的结果不明。
+      err.businessRejected = true
+      throw err
+    }
     return response.data.data
+  }
+  function isUncertainFailure(error: any): boolean {
+    if (error?.businessRejected)
+      return false
+    const status = Number(error?.response?.status || 0)
+    if (status >= 400 && status < 500)
+      return false
+    const code = String(error?.code || '')
+    if (code === 'ECONNABORTED' || code === 'ETIMEDOUT' || code === 'ERR_NETWORK')
+      return true
+    if (error?.request && !error?.response)
+      return true
+    const message = String(error?.message || error?.response?.data?.error || '')
+    if (/timeout|network error|ECONNABORTED|网络连接失败|请求超时/i.test(message))
+      return true
+    // 无响应信息的未知异常保守按结果不确定处理；HTTP 5xx 网关也可能已转发写请求。
+    return status >= 500 || status === 0
   }
   async function load(id: string) {
     selectAccount(id)
@@ -140,10 +165,17 @@ export const usePetDiaryStore = defineStore('pet-diary', () => {
       if (action === 'battle')
         friend.value = null
     }
-    catch (e) {
+    catch (e: any) {
       if (version === generation) {
-        error.value = `${getApiErrorMessage(e)}。请刷新确认最新状态后再操作。`
-        stale.value = true
+        if (isUncertainFailure(e)) {
+          error.value = `${getApiErrorMessage(e)}。请刷新确认最新状态后再操作。`
+          stale.value = true
+        }
+        else {
+          // 普通业务报错（次数不足、状态不符等）服务端已明确拒绝，不锁死后续操作。
+          error.value = getApiErrorMessage(e)
+          stale.value = false
+        }
       }
     }
     finally {
@@ -152,26 +184,49 @@ export const usePetDiaryStore = defineStore('pet-diary', () => {
     }
   }
   async function readExtra(kind: 'interact' | 'plunder' | 'friend', gid = '') {
+    if (kind === 'friend') {
+      if (!accountId.value)
+        return
+      const version = generation
+      const seq = ++friendSeq
+      friendLoading.value = true
+      // 先清旧好友宝藏，避免加载新好友期间误操作旧列表。
+      friend.value = null
+      try {
+        const result = payload(await api.get('/api/activity-center/pet-diary/friend', {
+          ...options(),
+          params: { gid },
+        }))
+        if (version !== generation || seq !== friendSeq)
+          return
+        friend.value = result
+      }
+      catch (e) {
+        if (version === generation && seq === friendSeq)
+          error.value = getApiErrorMessage(e)
+      }
+      finally {
+        if (version === generation && seq === friendSeq)
+          friendLoading.value = false
+      }
+      return
+    }
     if (!accountId.value || pending.value)
       return
     const version = generation
     pending.value = kind
     error.value = ''
-    if (kind === 'friend')
-      friend.value = null
-    else if (kind === 'plunder')
+    if (kind === 'plunder')
       plunderRecords.value = null
     else records.value = null
     try {
-      const result = payload(await api.get(`/api/activity-center/pet-diary/${kind === 'friend' ? 'friend' : 'records'}`, {
+      const result = payload(await api.get('/api/activity-center/pet-diary/records', {
         ...options(),
-        params: kind === 'friend' ? { gid } : { kind },
+        params: { kind },
       }))
       if (version !== generation)
         return
-      if (kind === 'friend')
-        friend.value = result
-      else if (kind === 'plunder')
+      if (kind === 'plunder')
         plunderRecords.value = result
       else records.value = result
     }
@@ -184,5 +239,5 @@ export const usePetDiaryStore = defineStore('pet-diary', () => {
         pending.value = ''
     }
   }
-  return { activity, accountId, pending, error, notice, stale, records, plunderRecords, friend, selectAccount, load, operate, readExtra, clearNotice }
+  return { activity, accountId, pending, error, notice, stale, records, plunderRecords, friend, friendLoading, selectAccount, load, operate, readExtra, clearNotice }
 })

@@ -12,6 +12,7 @@ const props = defineProps<{
   limitLabel?: string
   pending?: boolean
   verb?: string
+  error?: string
 }>()
 
 const emit = defineEmits<{
@@ -27,28 +28,64 @@ const { onKeydown } = useModalA11y(dialog, () => props.open && !!props.goods, ()
 
 const actionVerb = computed(() => props.verb || '购买')
 const goodsDescription = computed(() => props.goods?.description || (props.goods?.rewards.length === 1 ? props.goods.rewards[0]?.description : '') || '')
-const count = ref(1)
+// 输入期间只改 rawInput 字符串，不逐字夹取改写；失焦/确认时才归一化为合法整数。
+const rawInput = ref('1')
+const priceCosts = computed(() => props.goods?.isFree
+  ? []
+  : [{ id: props.goods?.price?.id, count: props.goods?.price?.count, balance: props.goods?.price?.balance }])
 const maxCount = computed(() => purchaseMaxCount({
-  limitRemaining: props.goods?.limit?.remaining ?? null,
-  costs: props.goods?.isFree ? [] : [{ id: props.goods?.price?.id, count: props.goods?.price?.count, balance: props.goods?.price?.balance }],
+  limitRemaining: props.goods?.limit ? props.goods.limit.remaining : null,
+  costs: priceCosts.value,
 }))
+const balanceMaxCount = computed(() => props.goods?.isFree
+  ? null
+  : purchaseMaxCount({ limitRemaining: null, costs: priceCosts.value }))
+const parsedInput = computed(() => {
+  const value = rawInput.value.trim()
+  if (!/^\d+$/.test(value))
+    return null
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+})
+// count 仅用于合计预览与步进按钮，不反写输入框。
+const count = computed(() => {
+  const upper = Math.max(1, maxCount.value)
+  return Math.max(1, Math.min(upper, parsedInput.value ?? 1))
+})
 const totalCost = computed(() => (props.goods?.price.count || 0) * count.value)
 const balanceUnknown = computed(() => !props.goods?.isFree && props.goods?.price.balance == null)
 const insufficient = computed(() => {
   const balance = props.goods?.price.balance
   return !props.goods?.isFree && balance !== null && balance !== undefined && totalCost.value > balance
 })
+const inputHint = computed(() => {
+  if (maxCount.value < 1 || (parsedInput.value !== null && parsedInput.value <= maxCount.value))
+    return ''
+  if (!rawInput.value.trim())
+    return '已清空，失焦或确认时按 1 份处理'
+  return `数量需在 1～${maxCount.value} 之间，确认时将自动按合法上限夹取`
+})
+const canSubmit = computed(() => !props.pending && maxCount.value >= 1 && !insufficient.value && !balanceUnknown.value && !!props.goods?.purchasable)
 
-watch(() => [props.open, props.goods?.id], () => count.value = 1)
-watch(maxCount, () => setCount(count.value))
+watch(() => [props.open, props.goods?.id], () => {
+  rawInput.value = '1'
+})
 
+function normalizeInput() {
+  rawInput.value = String(maxCount.value >= 1 ? count.value : 1)
+}
 function setCount(value: number) {
-  count.value = Math.max(1, Math.min(maxCount.value, Math.floor(value) || 1))
+  const next = Math.floor(Number(value) || 1)
+  rawInput.value = String(Math.max(1, Math.min(Math.max(1, maxCount.value), next)))
 }
 function inputCount(event: Event) {
-  const input = event.target as HTMLInputElement
-  setCount(Number(input.value))
-  input.value = String(count.value)
+  rawInput.value = (event.target as HTMLInputElement).value
+}
+function submit() {
+  if (!canSubmit.value)
+    return
+  normalizeInput()
+  emit('confirm', count.value)
 }
 </script>
 
@@ -97,18 +134,27 @@ function inputCount(event: Event) {
         <div class="purchase-row">
           <div>
             <span class="purchase-row__label">{{ actionVerb }}数量</span>
-            <small v-if="goods.limit">{{ limitLabel || '限购' }} · 还可{{ actionVerb }} {{ maxCount }} 份</small>
+            <div class="purchase-limit-info">
+              <small v-if="goods.limit && goods.limit.remaining != null">限购剩余 {{ goods.limit.remaining }} 份</small>
+              <small v-else>限购剩余 不限量</small>
+              <small v-if="goods.isFree">当前余额最多可买 免费不限量</small>
+              <small v-else-if="balanceMaxCount !== null">当前余额最多可买 {{ balanceMaxCount }} 份</small>
+              <small v-else>当前余额最多可买 未确认</small>
+            </div>
           </div>
           <div class="stepper">
-            <button type="button" title="减少" aria-label="减少" :disabled="pending || count <= 1" @click="setCount(count - 1)">
+            <button type="button" title="减少" aria-label="减少" :disabled="pending || count <= 1 || maxCount < 1" @click="setCount(count - 1)">
               <span class="i-carbon-subtract" />
             </button>
-            <input :value="count" inputmode="numeric" :aria-label="`${actionVerb}数量`" :disabled="pending || maxCount < 1" @input="inputCount">
-            <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= maxCount" @click="setCount(count + 1)">
+            <input type="text" :value="rawInput" inputmode="numeric" :aria-label="`${actionVerb}数量`" :disabled="pending || maxCount < 1" @input="inputCount" @blur="normalizeInput">
+            <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= maxCount || maxCount < 1" @click="setCount(count + 1)">
               <span class="i-carbon-add" />
             </button>
           </div>
         </div>
+        <p v-if="inputHint" class="purchase-input-hint">
+          {{ inputHint }}
+        </p>
 
         <div class="purchase-row purchase-row--total">
           <div>
@@ -128,13 +174,19 @@ function inputCount(event: Event) {
         <p v-else-if="insufficient" class="purchase-error" role="alert">
           {{ goods.price.name }}余额不足
         </p>
+        <p v-else-if="maxCount < 1" class="purchase-error" role="alert">
+          已达限购上限或当前不可购买
+        </p>
+        <p v-if="error" class="purchase-error purchase-error--server" role="alert">
+          {{ error }}
+        </p>
       </div>
 
       <footer class="purchase-foot">
         <NButton :disabled="pending" @click="emit('close')">
           取消
         </NButton>
-        <NButton type="primary" :loading="pending" :disabled="pending || maxCount < 1 || insufficient || balanceUnknown || !goods.purchasable" @click="emit('confirm', count)">
+        <NButton type="primary" :loading="pending" :disabled="!canSubmit" @click="submit">
           {{ pending ? `${actionVerb}中` : goods.isFree ? '确认领取' : `确认${actionVerb}` }}
         </NButton>
       </footer>
@@ -348,6 +400,19 @@ function inputCount(event: Event) {
   font-variant-numeric: tabular-nums;
 }
 
+.purchase-limit-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.purchase-input-hint {
+  margin: -8px 0 0;
+  color: var(--ui-muted);
+  font-size: 11px;
+  text-align: right;
+}
+
 .purchase-row--total {
   padding-top: 14px;
   border-top: 1px dashed var(--ui-border-strong);
@@ -416,6 +481,11 @@ function inputCount(event: Event) {
   color: var(--ui-danger);
   background: var(--ui-danger-soft);
   font-size: 12px;
+}
+
+.purchase-error--server {
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 30%, transparent);
+  font-weight: var(--fw-600);
 }
 
 .purchase-foot {

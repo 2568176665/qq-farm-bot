@@ -16,7 +16,7 @@ const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { petDecor, petDecorLoading, purchasingGoodsId, error, notice } = storeToRefs(commerceStore)
+const { petDecor, petDecorLoading, purchasingGoodsId, error, actionError, notice } = storeToRefs(commerceStore)
 
 // 宠物装扮：服务端 /api/pet-decor 只下发装扮/时装，不含犬只(看护页)与食物(旅行页)。
 // 前端不再做 filter 隐藏——数据源本身就是纯装扮。
@@ -47,7 +47,10 @@ function openBuy(g: PetShopGoodsDto) {
     currencyName: g.currency?.name || '金币',
     currencyImage: g.currency?.image || '',
     limitRemaining: g.limitCount ? Math.max(0, g.limitCount - g.bought) : null,
+    balance: g.balance,
     owned: g.owned,
+    // 宠物装扮/时装单件售卖，固定只能买 1 件
+    singleOnly: true,
   }
   buyShow.value = true
 }
@@ -55,9 +58,14 @@ async function confirmBuy(count: number) {
   const id = String(currentAccountId.value || '')
   const g = buyGoods.value
   if (!id || !g) return
-  const ok = await commerceStore.buyShopGoods(id, 3, g, count)
+  const safeCount = buyItem.value?.singleOnly ? 1 : count
+  const ok = await commerceStore.buyShopGoods(id, 3, g, safeCount)
   if (ok) { toast.success(`购买成功：${g.name}`); buyShow.value = false }
-  else toast.error(error.value || '购买失败')
+  else toast.error(actionError.value || '购买失败')
+}
+
+function limitReached(g: PetShopGoodsDto) {
+  return g.limitCount > 0 && g.bought >= g.limitCount
 }
 
 function load() {
@@ -81,10 +89,16 @@ onMounted(load)
       </div>
     </NCard>
 
-    <div v-if="notice && !error" class="petshop-notice">{{ notice }}</div>
+    <div v-if="actionError" class="petshop-error-banner" role="alert">
+      <span>{{ actionError }}</span>
+      <button type="button" aria-label="关闭错误提示" title="关闭" @click="commerceStore.clearActionError">×</button>
+    </div>
+    <div v-if="notice && !actionError" class="petshop-notice">{{ notice }}</div>
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="宠物装扮按当前账号读取" icon="i-carbon-user-avatar" />
-    <EmptyState v-else-if="error" title="宠物装扮加载失败" :description="error" icon="i-carbon-warning" tone="error" />
+    <EmptyState v-else-if="error" title="宠物装扮加载失败" :description="error" icon="i-carbon-warning" tone="error">
+      <NButton secondary :loading="petDecorLoading" @click="load">重试加载</NButton>
+    </EmptyState>
     <EmptyState v-else-if="!petDecorLoading && skins.length === 0 && fashion.length === 0"
       title="暂无宠物装扮" description="该账号当前没有可见的宠物装扮或时装" icon="i-carbon-paint-brush" />
 
@@ -111,7 +125,9 @@ onMounted(load)
             <span v-else-if="!g.unlocked" class="locked">未解锁</span>
           </div>
           <NButton v-if="!g.owned && g.unlocked" size="tiny" type="primary" class="pet-item__buy"
-            :disabled="!!purchasingGoodsId" :loading="purchasingGoodsId === g.id" @click="openBuy(g)">购买</NButton>
+            :disabled="!!purchasingGoodsId || limitReached(g)" :loading="purchasingGoodsId === g.id" @click="openBuy(g)">
+            {{ limitReached(g) ? '已达限购' : '购买' }}
+          </NButton>
         </div>
       </div>
     </NCard>
@@ -137,13 +153,15 @@ onMounted(load)
       </div>
     </NCard>
 
-    <ShopBuyDialog v-model:show="buyShow" :item="buyItem" :pending="!!purchasingGoodsId" @confirm="confirmBuy" />
+    <ShopBuyDialog v-model:show="buyShow" :item="buyItem" :pending="!!purchasingGoodsId" :error="buyShow ? actionError : ''" @confirm="confirmBuy" />
   </div>
 </template>
 
 <style scoped>
 .petshop-head { margin-bottom: 12px; }
 .petshop-notice { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; color: #2a9d4b; background: rgba(42,157,75,0.1); }
+.petshop-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; color: var(--ui-danger); background: var(--ui-danger-soft); }
+.petshop-error-banner button { border: 0; background: transparent; color: inherit; font-size: 16px; cursor: pointer; }
 .petshop-section { margin-bottom: 12px; }
 .pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
 .pet-item {

@@ -11,13 +11,16 @@ interface FriendOption {
   level?: string | number
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   activity: QixiActivityDto | null
   friends: FriendOption[]
   friendsLoading: boolean
+  friendsError?: string
   pendingBridge: boolean
   pendingGift: boolean
-}>()
+}>(), {
+  friendsError: '',
+})
 
 const emit = defineEmits<{
   claimBridge: []
@@ -196,8 +199,20 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
               <span class="i-carbon-search" />
               <input v-model="search" type="search" placeholder="搜索好友昵称或 GID">
             </label>
+            <div v-if="friendsError && friends.length > 0 && !friendsLoading" class="friend-error-banner" role="alert">
+              <span>好友列表读取失败：{{ friendsError }}</span>
+              <button type="button" :disabled="friendsLoading" @click="emit('refreshFriends')">
+                刷新好友
+              </button>
+            </div>
             <div v-if="friendsLoading && friends.length === 0" class="friend-state">
               正在加载好友
+            </div>
+            <div v-else-if="friendsError && friends.length === 0" class="friend-state friend-state--error" role="alert">
+              <span>好友列表读取失败：{{ friendsError }}</span>
+              <button type="button" :disabled="friendsLoading" @click="emit('refreshFriends')">
+                {{ friendsLoading ? '刷新中…' : '重试 / 刷新好友' }}
+              </button>
             </div>
             <div v-else-if="filteredFriends.length === 0" class="friend-state">
               未找到可赠送好友
@@ -631,6 +646,34 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   display: grid;
   place-items: center;
   color: #7b8989;
+  font-size: 12px;
+}
+.friend-state--error {
+  gap: 10px;
+  color: #b4494f;
+  text-align: center;
+}
+.friend-state--error button,
+.friend-error-banner button {
+  padding: 5px 12px;
+  border: 1px solid currentcolor;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+.friend-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(201, 95, 102, 0.3);
+  border-radius: 8px;
+  color: #b4494f;
+  background: rgba(250, 233, 234, 0.94);
   font-size: 12px;
 }
 .gift-composer {

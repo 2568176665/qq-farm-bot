@@ -80,7 +80,7 @@ const rounds = computed(() => {
         生产
       </NButton>
       <RanchFeedMenu v-else-if="animal.canFeed" v-slot="{ unavailable }" :buckets="buckets" :limited-can-used="animal.limitedCanUsed" :disabled="disabled" @feed="(type, produce) => emit('feed', type, produce)">
-        <NButton size="tiny" secondary aria-haspopup="menu" :disabled="unavailable" :title="unavailable && !disabled ? '可用罐头不足或本轮已使用' : undefined">
+        <NButton size="tiny" secondary aria-haspopup="menu" :disabled="unavailable" :title="unavailable && !disabled ? '每只动物永久限用 1 个普通罐头，已用过或库存不足' : undefined">
           <span class="i-carbon-flash mr-0.5" aria-hidden="true" />喂养
         </NButton>
       </RanchFeedMenu>

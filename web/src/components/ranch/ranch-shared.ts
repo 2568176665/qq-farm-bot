@@ -38,11 +38,14 @@ function itemTotals(items: RanchItemAmount[]) {
 
 export interface RanchActions {
   pending: Ref<RanchPending | null>
+  /** 报价确认弹窗内的执行失败原因：非空时弹窗保持打开并展示原因与重新报价入口。 */
+  actionError: Ref<string>
   /** 读取、报价或执行中，或确认框打开时，所有写入按钮都不可用。 */
   disabled: ComputedRef<boolean>
   request: (action: string, input?: Record<string, unknown>, acceptedTerms?: RanchPurchaseTerms) => Promise<void>
   requestDirect: (action: DirectRanchAction, input?: Record<string, unknown>) => Promise<void>
   confirm: () => Promise<void>
+  requote: () => Promise<void>
   cancel: () => void
 }
 
@@ -53,16 +56,33 @@ export function provideRanchActions(): RanchActions {
   const ranch = useRanchStore()
   const toast = useToastStore()
   const { currentAccountId } = storeToRefs(useAccountStore())
-  const { loading, busy, notice } = storeToRefs(ranch)
+  const { loading, busy, notice, noticeTone } = storeToRefs(ranch)
   const pending = ref<RanchPending | null>(null)
+  const actionError = ref('')
   const disabled = computed(() => loading.value || busy.value || !!pending.value)
 
+  function closePending() {
+    pending.value = null
+    actionError.value = ''
+  }
+
   async function execute(chosen: RanchPending) {
-    const succeeded = await ranch.execute(chosen.accountId, chosen.action, chosen.input, chosen.quote.expected)
+    actionError.value = ''
+    const result = await ranch.submit(chosen.accountId, chosen.action, chosen.input, { expected: chosen.quote.expected }, {})
+    // 只有明确业务成功才关闭确认弹窗；失败或 skipped 保留弹窗展示原因，方便重试或重新报价。
+    const succeeded = !!result && result.status === 'confirmed'
+    if (!succeeded) {
+      const reason = result?.notice || ranch.error || '操作未完成，请重试或重新报价'
+      const stale = /过期|已变|条件|变化|不匹配|signature|报价/i.test(reason)
+      actionError.value = stale && !reason.includes('请重新报价') ? `操作条件已变化，请重新报价（${reason}）` : reason
+      if (pending.value !== chosen)
+        toast.error(actionError.value)
+      return
+    }
     if (pending.value === chosen)
       pending.value = null
     const hostGid = typeof chosen.input.hostGid === 'string' && chosen.input.hostGid ? chosen.input.hostGid : undefined
-    if (succeeded && chosen.accountId === String(currentAccountId.value || ''))
+    if (chosen.accountId === String(currentAccountId.value || ''))
       await ranch.reload(chosen.accountId, hostGid ? { hostGid } : undefined)
   }
 
@@ -71,14 +91,25 @@ export function provideRanchActions(): RanchActions {
     if (!accountId || disabled.value)
       return
     const result = await ranch.executeDirect(accountId, action, input)
-    if (!result)
-      return
-    if (result.sceneRestored === false) {
-      toast.error(result.notice || '牧场场景恢复未确认，请刷新核对操作结果')
+    if (!result) {
+      if (ranch.error)
+        toast.error(ranch.error)
       return
     }
     if (result.status === 'skipped') {
       toast.info(result.notice || '当前没有可操作项目')
+      if (result.refreshRequired)
+        await ranch.reload(accountId)
+      return
+    }
+    const partial = result.status === 'partial' || result.sceneRestored === false
+      || /部分完成|已完成\s*\d+\s*\/\s*\d+\s*项/.test(result.notice || '')
+    if (partial) {
+      const fallback = result.sceneRestored === false ? '牧场场景恢复未确认，请刷新核对操作结果' : '部分操作已完成，其余状态已变化，建议刷新核对'
+      toast.warning(result.notice || fallback)
+    }
+    else if (result.notice) {
+      toast.success(result.notice)
     }
     else if (action === 'feed' && result.bucketRemainingSeconds !== undefined) {
       const can = input.bucketType === 1 ? '有机罐头' : '普通罐头'
@@ -92,9 +123,12 @@ export function provideRanchActions(): RanchActions {
       else
         toast.success(message)
     }
+    else if (result.completed !== undefined && Number(result.completed) <= 0) {
+      toast.info('本次没有实际完成的操作')
+    }
     else {
       const labels = { feed: '喂养完成', produce: '已开始生产', harvest: '收获完成', clean: '清理完成', produceFriend: '已帮好友开始生产' }
-      toast.success(result.notice || labels[action])
+      toast.success(labels[action])
     }
     if (result.refreshRequired)
       await ranch.reload(accountId)
@@ -104,11 +138,12 @@ export function provideRanchActions(): RanchActions {
     const accountId = String(currentAccountId.value || '')
     if (!accountId || disabled.value)
       return
+    actionError.value = ''
     const quote = await ranch.quote(accountId, action, input)
     if (!quote || accountId !== String(currentAccountId.value || ''))
       return
     if (quote.skipped) {
-      toast.info('当前没有可操作项目')
+      toast.info(quote.message || '当前没有可操作项目')
       return
     }
     const chosen = { accountId, action, input, quote }
@@ -132,18 +167,37 @@ export function provideRanchActions(): RanchActions {
     await execute(chosen)
   }
 
-  // 操作成功用轻提示告知；失败提示由当前面板的 RanchGate 统一展示。
+  /** 报价过期或条件变化时原地重发 quote，无需关掉弹窗从头点按钮。 */
+  async function requote() {
+    const chosen = pending.value
+    if (!chosen || busy.value || chosen.accountId !== String(currentAccountId.value || ''))
+      return
+    const fresh = await ranch.quote(chosen.accountId, chosen.action, chosen.input)
+    if (pending.value !== chosen || chosen.accountId !== String(currentAccountId.value || ''))
+      return
+    if (!fresh)
+      return
+    if (fresh.skipped) {
+      toast.info(fresh.message || '当前没有可操作项目')
+      return
+    }
+    actionError.value = ''
+    pending.value = { ...chosen, quote: fresh }
+  }
+
+  // 操作反馈按后端结果分级：全部成功 success，部分完成 warning，skipped 仅作 info 提示。
   watch(notice, (message) => {
     if (!message)
       return
-    toast.success(message)
+    const type = noticeTone.value === 'warning' ? 'warning' : noticeTone.value === 'info' ? 'info' : 'success'
+    toast[type](message)
     notice.value = ''
   })
   watch(currentAccountId, () => {
-    pending.value = null
+    closePending()
   })
 
-  const actions: RanchActions = { pending, disabled, request, requestDirect, confirm, cancel: () => (pending.value = null) }
+  const actions: RanchActions = { pending, actionError, disabled, request, requestDirect, confirm, requote, cancel: closePending }
   provide(actionsKey, actions)
   return actions
 }

@@ -6,7 +6,7 @@ import { NTooltip } from 'naive-ui/es/tooltip'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
 import RemarkModal from '@/components/RemarkModal.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
@@ -30,7 +30,7 @@ const toast = useToastStore()
 const route = useRoute()
 const router = useRouter()
 const isDesktop = useMediaQuery('(min-width: 1024px)')
-const { accounts, currentAccount } = storeToRefs(accountStore)
+const { accounts, currentAccount, loading: accountsLoading, accountsError } = storeToRefs(accountStore)
 const { status, realtimeConnected, realtimeReconnectCount } = storeToRefs(statusStore)
 const { reconnecting: panelReconnecting } = storeToRefs(appUpdateStore)
 const { sidebarOpen, sidebarCollapsed } = storeToRefs(appStore)
@@ -62,6 +62,8 @@ const showAccountModal = ref(false)
 const showRemarkModal = ref(false)
 useUnsavedEditGuard(computed(() => showAccountModal.value || showRemarkModal.value))
 const tokenVisible = ref(false)
+const tokenCopyFailed = ref(false)
+const tokenPlainInput = ref<HTMLInputElement | null>(null)
 const { copied: tokenCopied, copy: copyText } = useCopyFeedback()
 const accountToEdit = ref<any>(null)
 const wsErrorNotifiedAt = ref<Record<string, number>>({})
@@ -155,7 +157,27 @@ function getAccountAvatar(account: any) {
 function closeFlyouts() {
   flyout.value = null
   tokenVisible.value = false
+  tokenCopyFailed.value = false
   accountQuery.value = ''
+}
+
+function selectTokenPlainText() {
+  tokenPlainInput.value?.focus()
+  tokenPlainInput.value?.select()
+}
+
+async function toggleTokenPlainText() {
+  tokenVisible.value = !tokenVisible.value
+  if (tokenVisible.value) {
+    await nextTick()
+    selectTokenPlainText()
+  }
+}
+
+async function retryFetchAccounts() {
+  if (accountsLoading.value)
+    return
+  await accountStore.fetchAccounts()
 }
 
 async function toggleFlyout(name: Flyout) {
@@ -313,6 +335,31 @@ const connectionStatus = computed(() => {
     }
   }
 
+  const runtimeState = String(currentAccount.value?.runtimeState || '')
+  if (runtimeState === 'logging_in') {
+    return {
+      text: '登录中…',
+      color: 'bg-warning',
+      pulse: true,
+    }
+  }
+  if (runtimeState === 'relogin_waiting') {
+    const deadline = Number(currentAccount.value?.reloginAt)
+    const seconds = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now.value.getTime()) / 1000)) : 0
+    return {
+      text: seconds > 0 ? `等待重登（${seconds}s）` : '自动重登中',
+      color: 'bg-warning',
+      pulse: true,
+    }
+  }
+  if (runtimeState === 'stopping') {
+    return {
+      text: '停止中…',
+      color: 'bg-warning',
+      pulse: true,
+    }
+  }
+
   const isConnected = status.value?.connection?.connected
   if (isConnected) {
     return {
@@ -324,10 +371,15 @@ const connectionStatus = computed(() => {
 
   return {
     text: '未连接',
-    color: 'bg-surface3', // Or red? Old version uses gray/offline class which is gray usually
+    color: 'bg-surface3',
     pulse: false,
   }
 })
+
+const canManualRelogin = computed(() =>
+  connectionStatus.value.text === '未连接'
+  && !['logging_in', 'relogin_waiting'].includes(String(currentAccount.value?.runtimeState || '')),
+)
 
 const navItems = computed(() => {
   return getSpaceMenu(route.meta.gameSpace === 'ranch')
@@ -359,8 +411,21 @@ watch(
 watch([isSidebarCollapsed, sidebarOpen, isDesktop, () => route.path], closeFlyouts)
 
 async function handleLogout() {
-  await userStore.logout()
-  router.push('/login')
+  closeFlyouts()
+  try {
+    await userStore.logout()
+    await router.replace('/login')
+  }
+  catch (e) {
+    // userStore.logout 在 finally 中已清除本地 token，此时本地已是登出态，必须到达登录页。
+    if (!userStore.token) {
+      await router.replace('/login')
+      toast.warning('已清除本地登录状态，请重新登录')
+    }
+    else {
+      toast.error(getApiErrorMessage(e, '退出登录失败，请稍后重试'))
+    }
+  }
 }
 
 async function copyToken() {
@@ -372,11 +437,17 @@ async function copyToken() {
 
   try {
     await copyText(tokenValue)
+    tokenCopyFailed.value = false
     toast.success('Token 已复制')
   }
   catch (e) {
     console.error('复制失败', e)
-    toast.error('复制失败，请手动选中 Token 后按 Ctrl+C')
+    // 自动复制失败时展开完整明文并选中输入框内容，方便手动 Ctrl+C。
+    tokenCopyFailed.value = true
+    tokenVisible.value = true
+    toast.warning('自动复制失败，已展开完整令牌，请按 Ctrl+C 复制')
+    await nextTick()
+    selectTokenPlainText()
   }
 }
 </script>
@@ -622,8 +693,20 @@ async function copyToken() {
                 </NButton>
               </div>
             </template>
+            <div v-else-if="accounts.length" class="px-4 py-3 text-center text-sm text-ink-3">
+              没有匹配的账号
+            </div>
+            <div v-else-if="accountsLoading" class="px-4 py-3 text-center text-sm text-ink-3" role="status">
+              账号加载中…
+            </div>
+            <div v-else-if="accountsError" class="flex flex-col items-center gap-2 px-4 py-3 text-center" role="alert">
+              <span class="text-xs text-danger">{{ accountsError }}</span>
+              <NButton size="tiny" type="primary" secondary :loading="accountsLoading" @click="retryFetchAccounts">
+                重试
+              </NButton>
+            </div>
             <div v-else class="px-4 py-3 text-center text-sm text-ink-3">
-              {{ accounts.length ? '没有匹配的账号' : '暂无账号' }}
+              暂无账号
             </div>
           </div>
           <div class="mt-1 border-t border-line px-1 pt-1">
@@ -649,9 +732,9 @@ async function copyToken() {
         </div>
       </div>
 
-      <!-- Re-login prompt when account is stopped/disconnected -->
+      <!-- Re-login prompt when account is stopped/disconnected (not while logging in or waiting to relogin) -->
       <button
-        v-if="connectionStatus.text === '未连接'"
+        v-if="canManualRelogin"
         type="button"
         aria-label="重新登录"
         class="sidebar-relogin-btn mt-2 w-full flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors font-medium"
@@ -705,12 +788,12 @@ async function copyToken() {
             type="button"
             class="sidebar-token__trigger w-full flex items-center justify-between rounded-xl px-3 py-2 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
             :aria-expanded="flyout === 'token'"
-            :aria-label="isSidebarCollapsed ? '我的 Token' : undefined"
+            :aria-label="isSidebarCollapsed ? '面板访问令牌' : undefined"
             @click="toggleFlyout('token')"
           >
             <div class="flex items-center gap-2">
               <div class="i-carbon-password text-base" :style="{ color: 'var(--theme-primary)' }" />
-              <span v-show="!isSidebarCollapsed" class="text-xs text-ink-3 font-medium">我的 Token</span>
+              <span v-show="!isSidebarCollapsed" class="text-xs text-ink-3 font-medium">面板访问令牌</span>
             </div>
             <div
               v-show="!isSidebarCollapsed"
@@ -719,22 +802,39 @@ async function copyToken() {
             />
           </button>
         </template>
-        我的 Token · 点击查看
+        <div class="sidebar-tooltip-content">
+          <strong>面板访问令牌（Token）</strong>
+          <span>调用接口时鉴权使用的凭证，点击查看或复制</span>
+        </div>
       </NTooltip>
       <div
         v-show="flyout === 'token'"
         class="sidebar-token__details px-1 pt-2"
       >
+        <div class="mb-1 px-1 text-[11px] leading-snug text-ink-3">
+          用于接口请求鉴权的访问令牌（x-admin-token）
+        </div>
         <div class="token-field" :class="{ 'is-revealed': tokenVisible }">
-          <code class="token-field__value">
-            {{ tokenVisible ? userStore.token : '••••••••••••••••' }}
+          <input
+            v-if="tokenVisible"
+            ref="tokenPlainInput"
+            type="text"
+            readonly
+            :value="userStore.token"
+            class="token-field__input"
+            aria-label="完整访问令牌明文"
+            @focus="selectTokenPlainText"
+            @click="selectTokenPlainText"
+          >
+          <code v-else class="token-field__value">
+            ••••••••••••••••
           </code>
           <button
             type="button"
             class="token-field__action"
-            :title="tokenVisible ? '隐藏 Token' : '显示 Token'"
-            :aria-label="tokenVisible ? '隐藏 Token' : '显示 Token'"
-            @click="tokenVisible = !tokenVisible"
+            :title="tokenVisible ? '隐藏 Token' : '显示完整 Token'"
+            :aria-label="tokenVisible ? '隐藏 Token' : '显示完整 Token'"
+            @click="toggleTokenPlainText"
           >
             <span :class="tokenVisible ? 'i-carbon-view-off' : 'i-carbon-view'" />
           </button>
@@ -749,6 +849,9 @@ async function copyToken() {
             <span :class="tokenCopied ? 'i-carbon-checkmark' : 'i-carbon-copy'" />
           </button>
         </div>
+        <p v-if="tokenCopyFailed && tokenVisible" class="mt-1.5 px-1 text-[11px] leading-snug text-warning">
+          已显示完整令牌并选中，按 Ctrl+C（Mac 按 ⌘C）即可复制
+        </p>
       </div>
     </div>
 
@@ -906,6 +1009,19 @@ async function copyToken() {
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.token-field__input {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ui-ink);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11px;
+  user-select: all;
 }
 
 .token-field.is-revealed .token-field__value {

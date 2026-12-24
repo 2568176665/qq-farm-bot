@@ -3,13 +3,15 @@ import { useMediaQuery } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NInput } from 'naive-ui/es/input'
 import { NPagination } from 'naive-ui/es/pagination'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import OverflowTooltip from '@/components/ui/OverflowTooltip.vue'
 import { vLazySrc } from '@/directives/lazy-src'
+import { useAccountStore } from '@/stores/account'
+import { usePlantBlacklistStore } from '@/stores/plant-blacklist'
 import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{
@@ -20,8 +22,14 @@ const toast = useToastStore()
 
 const activeTab = computed(() => props.section)
 
+type ConfigSection = 'seeds' | 'fruits' | 'items'
+
 // ============ 通用状态 ============
-const loading = ref(false)
+const loadingMap = reactive<Record<ConfigSection, boolean>>({ seeds: false, fruits: false, items: false })
+const loadErrors = reactive<Record<ConfigSection, string>>({ seeds: '', fruits: '', items: '' })
+const loadSeq: Record<ConfigSection, number> = { seeds: 0, fruits: 0, items: 0 }
+const loading = computed(() => loadingMap[activeTab.value])
+const loadError = computed(() => loadErrors[activeTab.value])
 const imageErrors = ref<Record<string | number, boolean>>({})
 const searchKeyword = ref('')
 const isDesktop = useMediaQuery('(min-width: 768px)')
@@ -242,47 +250,85 @@ watch(totalPages, (pages) => {
 })
 
 // ============ 数据加载 ============
-async function loadSeeds() {
-  loading.value = true
+async function loadList(tab: ConfigSection, url: string, target: { value: any[] }, label: string) {
+  const seq = ++loadSeq[tab]
+  loadingMap[tab] = true
+  loadErrors[tab] = ''
   try {
-    const { data } = await api.get('/api/config/seeds')
-    if (data?.ok)
-      seedList.value = data.data || []
+    const { data } = await api.get(url, { skipErrorToast: true } as any)
+    if (seq !== loadSeq[tab])
+      return
+    if (!data?.ok || !Array.isArray(data.data)) {
+      loadErrors[tab] = getApiErrorMessage(data, `${label}加载失败`)
+      return
+    }
+    target.value = data.data
   }
-  catch { /* ignore */ }
-  finally { loading.value = false }
+  catch (cause) {
+    if (seq === loadSeq[tab])
+      loadErrors[tab] = getApiErrorMessage(cause, `${label}加载失败，请稍后重试`)
+  }
+  finally {
+    if (seq === loadSeq[tab])
+      loadingMap[tab] = false
+  }
+}
+
+async function loadSeeds() {
+  return loadList('seeds', '/api/config/seeds', seedList, '种子数据')
 }
 
 async function loadFruits() {
-  loading.value = true
-  try {
-    const { data } = await api.get('/api/config/fruits')
-    if (data?.ok)
-      fruitList.value = data.data || []
-  }
-  catch { /* ignore */ }
-  finally { loading.value = false }
+  return loadList('fruits', '/api/config/fruits', fruitList, '果实数据')
 }
 
 async function loadItems() {
-  loading.value = true
-  try {
-    const { data } = await api.get('/api/config/items')
-    if (data?.ok)
-      itemList.value = data.data || []
-  }
-  catch { /* ignore */ }
-  finally { loading.value = false }
+  return loadList('items', '/api/config/items', itemList, '道具数据')
 }
 
 function loadCurrentTab() {
   if (activeTab.value === 'seeds')
-    loadSeeds()
+    return loadSeeds()
   else if (activeTab.value === 'fruits')
-    loadFruits()
-  else if (activeTab.value === 'items')
-    loadItems()
+    return loadFruits()
+  else
+    return loadItems()
 }
+
+const currentRawCount = computed(() => {
+  if (activeTab.value === 'seeds')
+    return seedList.value.length
+  if (activeTab.value === 'fruits')
+    return fruitList.value.length
+  return itemList.value.length
+})
+
+const activeFilterLabels = computed(() => {
+  const labels: string[] = []
+  const keyword = searchKeyword.value.trim()
+  if (keyword)
+    labels.push(`关键词「${keyword}」`)
+  if (activeTab.value === 'seeds') {
+    if (seedSeasonFilter.value)
+      labels.push(`季节：${seedSeasonFilter.value === '1' ? '单季' : seedSeasonFilter.value === '2' ? '双季' : seedSeasonFilter.value}`)
+  }
+  else if (activeTab.value === 'fruits') {
+    if (fruitRarityFilter.value !== '')
+      labels.push(`稀有度：${rarityLabelMap[Number(fruitRarityFilter.value)] ?? fruitRarityFilter.value}`)
+  }
+  else {
+    if (itemTypeFilter.value)
+      labels.push(`类型：${itemTypeLabelMap[Number(itemTypeFilter.value)] || itemTypeFilter.value}`)
+    if (itemRarityFilter.value !== '')
+      labels.push(`稀有度：${rarityLabelMap[Number(itemRarityFilter.value)] ?? itemRarityFilter.value}`)
+  }
+  return labels
+})
+const hasActiveFilters = computed(() => activeFilterLabels.value.length > 0)
+const emptyFilteredText = computed(() => {
+  const noun = activeTab.value === 'seeds' ? '种子' : activeTab.value === 'fruits' ? '果实' : '道具'
+  return `筛选后无匹配的${noun}（当前筛选：${activeFilterLabels.value.join('、')}）`
+})
 
 function resetFilters() {
   searchKeyword.value = ''
@@ -305,39 +351,78 @@ watch(() => props.section, () => {
 const confirmVisible = ref(false)
 const confirmTitle = ref('')
 const confirmMessage = ref('')
-let confirmAction: (() => Promise<void>) | null = null
+const confirmSubmitting = ref(false)
+let confirmAction: (() => Promise<boolean | void>) | null = null
+let confirmSeq = 0
 
-function showConfirm(title: string, message: string, action: () => Promise<void>) {
+function showConfirm(title: string, message: string, action: () => Promise<boolean | void>) {
+  confirmSeq++
+  confirmSubmitting.value = false
   confirmTitle.value = title
   confirmMessage.value = message
   confirmAction = action
   confirmVisible.value = true
 }
 
-async function executeConfirm() {
-  if (confirmAction)
-    await confirmAction()
+function cancelConfirm() {
+  if (confirmSubmitting.value)
+    return
+  confirmSeq++
   confirmVisible.value = false
+  confirmAction = null
+}
+
+async function executeConfirm() {
+  if (confirmSubmitting.value || !confirmAction)
+    return
+  const seq = ++confirmSeq
+  const action = confirmAction
+  confirmSubmitting.value = true
+  try {
+    const result = await action()
+    if (seq === confirmSeq && result !== false) {
+      confirmVisible.value = false
+      confirmAction = null
+    }
+  }
+  catch (cause) {
+    if (seq === confirmSeq)
+      toast.error(getApiErrorMessage(cause, '操作失败，请稍后重试'))
+  }
+  finally {
+    if (seq === confirmSeq)
+      confirmSubmitting.value = false
+  }
 }
 
 // ============ 黑名单 ============
-async function handleToggleBlacklist(seedId: number) {
+const accountStore = useAccountStore()
+const plantBlacklistStore = usePlantBlacklistStore()
+
+watch(() => accountStore.currentAccountId, () => {
+  void plantBlacklistStore.fetchBlacklist()
+}, { immediate: true })
+
+function handleToggleBlacklist(seedId: number) {
   const seed = seedList.value.find((s: any) => s.seedId === seedId)
   const name = seed?.name || `种子${seedId}`
-  showConfirm('加入黑名单', `确定要将「${name}」加入偷菜黑名单吗？加入后自动偷菜时会跳过该作物。`, async () => {
-    try {
-      const { data } = await api.post('/api/plant-blacklist', { seedId })
-      if (data?.ok) {
-        toast.success(data.message || '操作成功')
-      }
-      else {
-        toast.error(getApiErrorMessage(data, '操作失败'))
-      }
-    }
-    catch (e: any) {
-      toast.error(getApiErrorMessage(e, '请求失败'))
-    }
-  })
+  const blacklisted = plantBlacklistStore.isBlacklisted(seedId)
+  showConfirm(
+    blacklisted ? '移出黑名单' : '加入黑名单',
+    blacklisted
+      ? `确定要将「${name}」移出偷菜黑名单吗？移出后自动偷菜会正常偷取该作物。`
+      : `确定要将「${name}」加入偷菜黑名单吗？加入后自动偷菜时会跳过该作物。`,
+    async () => {
+      const ok = blacklisted
+        ? await plantBlacklistStore.removeFromBlacklist(seedId)
+        : await plantBlacklistStore.addToBlacklist(seedId)
+      if (ok)
+        toast.success(blacklisted ? `已将「${name}」移出黑名单` : `已将「${name}」加入黑名单`)
+      else if (!plantBlacklistStore.error)
+        toast.error('操作失败，请稍后重试')
+      return ok
+    },
+  )
 }
 
 // ============ 工具函数 ============
@@ -438,15 +523,31 @@ function itemDescription(item: any): string {
         </span>
       </div>
 
-      <!-- Loading -->
-      <div v-if="loading" class="flex justify-center py-16">
+      <!-- Loading（按当前页签独立状态，已有缓存数据时保留旧列表） -->
+      <div v-if="loading && currentRawCount === 0" class="flex justify-center py-16" role="status" aria-label="正在加载">
         <div class="i-svg-spinners-90-ring-with-bg text-4xl text-success" />
+      </div>
+      <div v-else-if="loadError && currentRawCount === 0" class="space-y-3 py-16 text-center" role="alert">
+        <p class="text-base text-ink font-medium">加载失败</p>
+        <p class="text-sm text-ink-3">{{ loadError }}</p>
+        <NButton size="small" type="primary" :loading="loading" @click="loadCurrentTab">
+          重试
+        </NButton>
       </div>
 
       <!-- ============ 种子列表 ============ -->
       <div v-else-if="activeTab === 'seeds'" class="p-4">
-        <div v-if="filteredSeeds.length === 0" class="py-16 text-center text-ink-3">
-          {{ searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
+        <div v-if="loadError" class="mb-3 flex flex-wrap items-center justify-between gap-2 border border-line rounded-lg bg-surface2 px-3 py-2 text-sm text-danger" role="alert">
+          <span>刷新失败：{{ loadError }}（以下为上次加载的数据）</span>
+          <NButton size="tiny" secondary :loading="loading" @click="loadCurrentTab">
+            重试
+          </NButton>
+        </div>
+        <div v-if="filteredSeeds.length === 0" class="flex flex-col items-center gap-3 py-16 text-center text-ink-3">
+          <p>{{ hasActiveFilters ? emptyFilteredText : '暂无种子数据' }}</p>
+          <NButton v-if="hasActiveFilters" size="small" secondary @click="resetFilters">
+            重置筛选
+          </NButton>
         </div>
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
@@ -530,14 +631,14 @@ function itemDescription(item: any): string {
                     <div class="flex items-center justify-center gap-1">
                       <NButton
                         quaternary
-                        circle
                         size="small"
-                        type="warning"
-                        title="加入/移出黑名单"
-                        aria-label="加入或移出黑名单"
+                        :type="plantBlacklistStore.isBlacklisted(item.seedId) ? 'success' : 'warning'"
+                        :disabled="plantBlacklistStore.loading"
+                        :title="plantBlacklistStore.isBlacklisted(item.seedId) ? '移出黑名单' : '加入黑名单'"
+                        :aria-label="plantBlacklistStore.isBlacklisted(item.seedId) ? `将${item.name}移出黑名单` : `将${item.name}加入黑名单`"
                         @click="handleToggleBlacklist(item.seedId)"
                       >
-                        🚫
+                        {{ plantBlacklistStore.isBlacklisted(item.seedId) ? '移出黑名单' : '加入黑名单' }}
                       </NButton>
                     </div>
                   </td>
@@ -583,13 +684,14 @@ function itemDescription(item: any): string {
               <NButton
                 quaternary
                 size="small"
-                type="warning"
-                title="加入/移出黑名单"
-                aria-label="加入或移出黑名单"
+                :type="plantBlacklistStore.isBlacklisted(item.seedId) ? 'success' : 'warning'"
+                :disabled="plantBlacklistStore.loading"
+                :title="plantBlacklistStore.isBlacklisted(item.seedId) ? '移出黑名单' : '加入黑名单'"
+                :aria-label="plantBlacklistStore.isBlacklisted(item.seedId) ? `将${item.name}移出黑名单` : `将${item.name}加入黑名单`"
                 @click="handleToggleBlacklist(item.seedId)"
               >
                 <span class="i-carbon-user-x-ray mr-1" />
-                黑名单
+                {{ plantBlacklistStore.isBlacklisted(item.seedId) ? '移出黑名单' : '加入黑名单' }}
               </NButton>
             </div>
           </div>
@@ -598,8 +700,17 @@ function itemDescription(item: any): string {
 
       <!-- ============ 果实列表 ============ -->
       <div v-else-if="activeTab === 'fruits'" class="p-4">
-        <div v-if="filteredFruits.length === 0" class="py-16 text-center text-ink-3">
-          {{ searchKeyword ? '没有匹配的果实' : '暂无果实数据' }}
+        <div v-if="loadError" class="mb-3 flex flex-wrap items-center justify-between gap-2 border border-line rounded-lg bg-surface2 px-3 py-2 text-sm text-danger" role="alert">
+          <span>刷新失败：{{ loadError }}（以下为上次加载的数据）</span>
+          <NButton size="tiny" secondary :loading="loading" @click="loadCurrentTab">
+            重试
+          </NButton>
+        </div>
+        <div v-if="filteredFruits.length === 0" class="flex flex-col items-center gap-3 py-16 text-center text-ink-3">
+          <p>{{ hasActiveFilters ? emptyFilteredText : '暂无果实数据' }}</p>
+          <NButton v-if="hasActiveFilters" size="small" secondary @click="resetFilters">
+            重置筛选
+          </NButton>
         </div>
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
@@ -712,8 +823,17 @@ function itemDescription(item: any): string {
 
       <!-- ============ 道具列表 ============ -->
       <div v-else-if="activeTab === 'items'" class="p-4">
-        <div v-if="filteredItems.length === 0" class="py-16 text-center text-ink-3">
-          {{ searchKeyword || itemTypeFilter ? '没有匹配的道具' : '暂无道具数据' }}
+        <div v-if="loadError" class="mb-3 flex flex-wrap items-center justify-between gap-2 border border-line rounded-lg bg-surface2 px-3 py-2 text-sm text-danger" role="alert">
+          <span>刷新失败：{{ loadError }}（以下为上次加载的数据）</span>
+          <NButton size="tiny" secondary :loading="loading" @click="loadCurrentTab">
+            重试
+          </NButton>
+        </div>
+        <div v-if="filteredItems.length === 0" class="flex flex-col items-center gap-3 py-16 text-center text-ink-3">
+          <p>{{ hasActiveFilters ? emptyFilteredText : '暂无道具数据' }}</p>
+          <NButton v-if="hasActiveFilters" size="small" secondary @click="resetFilters">
+            重置筛选
+          </NButton>
         </div>
         <div v-else-if="isDesktop" class="catalog-table-frame">
           <div class="catalog-table-scroll overflow-x-auto">
@@ -841,7 +961,7 @@ function itemDescription(item: any): string {
         </div>
       </div>
 
-      <div v-if="!loading && totalPages > 1" class="flex items-center justify-center border-t border-line px-4 py-3">
+      <div v-if="!loading && currentRawCount > 0 && activeItemCount > 0 && totalPages > 1" class="flex items-center justify-center border-t border-line px-4 py-3">
         <NPagination v-model:page="currentPage" :page-count="totalPages" :page-slot="5" />
       </div>
     </div>
@@ -850,8 +970,9 @@ function itemDescription(item: any): string {
       :show="confirmVisible"
       :title="confirmTitle"
       :message="confirmMessage"
+      :loading="confirmSubmitting"
       @confirm="executeConfirm"
-      @cancel="confirmVisible = false"
+      @cancel="cancelConfirm"
     />
   </div>
 </template>

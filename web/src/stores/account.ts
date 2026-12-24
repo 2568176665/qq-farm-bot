@@ -1,7 +1,7 @@
 import { useStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 
 export interface Account {
   id: string
@@ -11,7 +11,8 @@ export interface Account {
   avatar?: string
   platform?: string
   running?: boolean
-  runtimeState?: 'logging_in' | 'running' | 'stopping' | 'stopped'
+  runtimeState?: 'logging_in' | 'relogin_waiting' | 'running' | 'offline' | 'stopping' | 'stopped'
+  reloginAt?: number | null
   connected?: boolean
   // Add other fields as discovered
 }
@@ -43,6 +44,7 @@ export const useAccountStore = defineStore('account', () => {
   const accounts = ref<Account[]>([])
   const currentAccountId = useStorage('current_account_id', '')
   const loading = ref(false)
+  const accountsError = ref('')
   const logs = ref<AccountLog[]>([])
   let accountsRequestSequence = 0
 
@@ -53,39 +55,36 @@ export const useAccountStore = defineStore('account', () => {
   async function fetchAccounts() {
     const sequence = ++accountsRequestSequence
     loading.value = true
+    accountsError.value = ''
     try {
       // api interceptor adds x-admin-token
       const res = await api.get('/api/accounts')
       if (sequence !== accountsRequestSequence)
         return
-      if (res.data.ok && res.data.data && res.data.data.accounts) {
-        accounts.value = res.data.data.accounts
+      const list = res.data?.ok === true ? res.data?.data?.accounts : null
+      if (Array.isArray(list)) {
+        accounts.value = list
+        accountsError.value = ''
 
-        // Auto-select first account if none selected or selected not found
-        if (accounts.value.length > 0) {
-          const found = accounts.value.find(a => String(a.id) === currentAccountId.value)
-          if (!found && accounts.value[0]) {
-            currentAccountId.value = String(accounts.value[0].id)
-          }
-        }
-        else {
-          // 如果账号列表为空，清空当前选中的账号ID
+        if (list.length === 0) {
+          // 仅明确成功且列表确实为空时才清空当前选中的账号ID
           currentAccountId.value = ''
+        }
+        else if (!currentAccountId.value) {
+          // 仅在未选中账号时自动选第一个，绝不因重连/刷新覆盖已选账号
+          currentAccountId.value = String(list[0].id)
         }
       }
       else {
-        // 如果返回数据无效，也清空账号列表和选中状态
-        accounts.value = []
-        currentAccountId.value = ''
+        accountsError.value = getApiErrorMessage(res.data, '获取账号列表失败，请稍后重试')
       }
     }
     catch (e) {
-      console.error('获取账号失败', e)
       if (sequence !== accountsRequestSequence)
         return
-      // 请求失败时也清空状态
-      accounts.value = []
-      currentAccountId.value = ''
+      console.error('获取账号失败', e)
+      // 请求失败时保留已有账号列表与当前选中账号
+      accountsError.value = getApiErrorMessage(e, '获取账号列表失败，请检查网络后重试')
     }
     finally {
       if (sequence === accountsRequestSequence)
@@ -166,6 +165,7 @@ export const useAccountStore = defineStore('account', () => {
     currentAccountId,
     currentAccount,
     loading,
+    accountsError,
     logs,
     fetchAccounts,
     selectAccount,

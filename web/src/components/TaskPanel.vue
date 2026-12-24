@@ -17,7 +17,21 @@ const isConnected = computed(() => !!currentAccount.value?.running && status.val
 const taskEmptyText = computed(() => !currentAccountId.value ? '请先选择账号' : !isConnected.value ? '启动账号后读取任务' : dailyGiftsLoading.value || statusLoading.value ? '正在读取任务…' : '暂无任务详情')
 
 const growth = computed(() => dailyGifts.value?.growth || null)
-const growthCurrentTask = computed(() => growth.value?.currentTask || growth.value?.tasks?.[0] || null)
+const growthCurrentTask = computed(() => {
+  const tasks = Array.isArray(growth.value?.tasks) ? growth.value.tasks : []
+  const current = growth.value?.currentTask || null
+  // 优先取列表里真正进行中未完成的任务；避免 currentTask 已完成后仍把已完成首项顶在徽标上。
+  const isLocked = (task: any) => task && (task.isUnlocked === false || task.unlocked === false)
+  const isUnfinished = (task: any) => {
+    if (!task || task.isCompleted || task.isClaimed || isLocked(task))
+      return false
+    const total = Number(task.totalProgress ?? task.target ?? 0)
+    const progress = Number(task.progress ?? task.current ?? 0)
+    return !(total > 0 && progress >= total)
+  }
+  const currentClaimable = current && !isLocked(current) && !current.isClaimed ? current : null
+  return tasks.find(isUnfinished) || (isUnfinished(current) ? current : null) || currentClaimable || current || tasks[0] || null
+})
 
 async function refresh() {
   if (currentAccountId.value) {
@@ -64,6 +78,19 @@ function formatTaskProgress(task: any) {
 
   return `进度：${current}/${target}`
 }
+
+function growthTaskBadgeText(task: any): string {
+  if (!task)
+    return '暂无任务'
+  const rawCurrent = Number(task.progress ?? task.current ?? 0)
+  const rawTarget = Number(task.totalProgress ?? task.target ?? 0)
+  const current = Number.isFinite(rawCurrent) ? Math.max(0, rawCurrent) : 0
+  const target = Number.isFinite(rawTarget) ? Math.max(0, rawTarget) : 0
+  const rawName = String(task.name || task.desc || '').trim()
+  const shortName = rawName.length > 12 ? `${rawName.slice(0, 12)}…` : rawName
+  const progressText = target > 0 || current > 0 ? `${current}/${target}` : '暂无进度'
+  return shortName ? `${shortName} ${progressText}` : progressText
+}
 </script>
 
 <template>
@@ -101,8 +128,9 @@ function formatTaskProgress(task: any) {
         <span
           v-if="growth"
           class="rounded-lg bg-info-soft px-2.5 py-0.5 text-xs text-info font-bold"
+          :title="growthCurrentTask?.name || growthCurrentTask?.desc || undefined"
         >
-          {{ growthCurrentTask ? `${growthCurrentTask.progress}/${growthCurrentTask.totalProgress}` : '暂无任务' }}
+          {{ growthTaskBadgeText(growthCurrentTask) }}
         </span>
       </div>
       <div class="personal-panel__scroll custom-scrollbar" role="region" aria-label="成长任务列表" tabindex="0">

@@ -19,7 +19,7 @@ const SHARED_GIFTS = ['email_rewards', 'vip_daily_gift', 'month_card_gift']
 const statusStore = useStatusStore()
 const { dailyGifts, dailyGiftsLoading, currentAccountConnected: isConnected } = storeToRefs(statusStore)
 const { currentAccountId } = storeToRefs(useAccountStore())
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { refresh: refreshRanch } = useRanchLoader('tasks')
 
 const tab = ref<'daily' | 'growth'>('daily')
@@ -62,7 +62,7 @@ function growthStatus(task: any) {
   if (task.claimed)
     return '已领取'
   if (task.canClaim)
-    return '待领取'
+    return '待自动领取'
   if (!task.unlocked)
     return '未解锁'
   return `进度：${task.progress}/${task.total}`
@@ -92,14 +92,17 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
           成长任务
         </NTab>
       </NTabs>
-      <NButton circle quaternary size="small" title="刷新任务" aria-label="刷新任务" :loading="loading || dailyGiftsLoading" @click="refresh">
+      <NButton circle quaternary size="small" title="刷新任务" aria-label="刷新任务" :loading="loading || dailyGiftsLoading" :disabled="busy" @click="refresh">
         <template #icon>
           <span class="i-carbon-renew" />
         </template>
       </NButton>
     </div>
 
-    <RanchGate @retry="refreshRanch">
+    <RanchGate view="tasks" @retry="refreshRanch">
+      <p class="m-0 rounded-lg bg-info-soft px-3 py-2 text-xs text-ink-3" role="note">
+        任务奖励由自动任务自动领取，本页仅展示状态与进度，无需手动点击领取
+      </p>
       <DailyOverview v-show="tab === 'daily'" :daily-gifts="overview" empty-text="暂无每日礼包与任务数据" />
 
       <!-- 成长任务：与农场同一张卡片 -->

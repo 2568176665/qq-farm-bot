@@ -170,7 +170,10 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
 
 .book-overview__actions {
   display: flex;
+  min-width: 0;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -217,10 +220,18 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
 
   .book-overview__actions {
     grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
 
   .book-overview__actions > :deep(*) {
-    flex: 1;
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 120px;
+  }
+
+  .book-overview__actions > :deep(.n-button) {
+    padding-inline: 10px;
   }
 }
 </style>

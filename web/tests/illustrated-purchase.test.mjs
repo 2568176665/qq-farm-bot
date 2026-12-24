@@ -24,3 +24,31 @@ test('continues after failures and stops when account changes', async () => {
   const stopped = await purchaseMissingSeeds(items, async () => { active = false }, () => active)
   assert.deepEqual(stopped, [])
 })
+
+test('reports per-item progress via onProgress', async () => {
+  const items = ['甲', '乙', '丙'].map(name => ({ name }))
+  const events = []
+  await purchaseMissingSeeds(items, async () => {}, () => true, {
+    onProgress: progress => events.push({ ...progress }),
+  })
+  const beforeAttempts = events.filter(e => e.currentName).slice(0, 3)
+  assert.deepEqual(beforeAttempts, [
+    { done: 1, total: 3, currentName: '甲' },
+    { done: 2, total: 3, currentName: '乙' },
+    { done: 3, total: 3, currentName: '丙' },
+  ])
+  assert.ok(events.every(e => e.total === 3))
+})
+
+test('shouldCancel stops before sending subsequent purchase requests', async () => {
+  const items = ['甲', '乙', '丙', '丁'].map(name => ({ name }))
+  let cancelled = false
+  const calls = []
+  const results = await purchaseMissingSeeds(items, async (item) => {
+    calls.push(item.name)
+    if (item.name === '乙')
+      cancelled = true
+  }, () => true, { shouldCancel: () => cancelled })
+  assert.deepEqual(calls, ['甲', '乙'], '取消后不应再发起后续商品请求')
+  assert.deepEqual(results.map(item => item.name), ['甲', '乙'], '已发出的在途请求结果保留，未发送的请求不伪造结果')
+})

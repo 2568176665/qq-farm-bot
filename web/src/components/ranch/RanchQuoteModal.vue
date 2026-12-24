@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import { formatCount, formatDuration, formatRanchReward, useRanchActions } from '@/components/ranch/ranch-shared'
 import { useRanchStore } from '@/stores/ranch'
 
-const { pending, confirm, cancel } = useRanchActions()
+const { pending, actionError, confirm, requote, cancel } = useRanchActions()
 const { busy } = storeToRefs(useRanchStore())
 const quote = computed(() => pending.value?.quote)
 
@@ -46,6 +47,12 @@ function costName(item: { id: number, name: string }) {
       <p v-if="quote.message || !quote.costItems.length && !quote.rewards.length" class="quote__plain">
         {{ quote.message || '确认执行这次操作？' }}
       </p>
+      <div v-if="actionError" class="quote__error" role="alert">
+        <p>{{ actionError }}</p>
+        <NButton size="tiny" secondary type="primary" :loading="busy" @click="requote">
+          重新报价
+        </NButton>
+      </div>
     </div>
   </ConfirmModal>
 </template>
@@ -125,5 +132,22 @@ function costName(item: { id: number, name: string }) {
 
 .quote__amount.is-cost {
   color: var(--ui-warning);
+}
+
+.quote__error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
+  font-size: 12px;
+}
+
+.quote__error p {
+  margin: 0;
+  line-height: 1.5;
 }
 </style>

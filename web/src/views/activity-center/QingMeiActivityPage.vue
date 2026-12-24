@@ -61,6 +61,7 @@ function refreshActivity() {
             @start="activityStore.startQingMeiBrew(accountId(), $event)"
             @continue="activityStore.continueQingMeiBrew(accountId())"
             @settle="activityStore.settleQingMeiBrew(accountId())"
+            @refresh="refreshActivity"
           />
         </main>
       </template>

@@ -398,6 +398,8 @@ export const useTravelStore = defineStore('travel', () => {
   const letterLog = ref<TravelLetterLogDto[]>([])
   /** 好友持卡缓存按账号 + 卡片隔离，避免切账号显示前一账号的数据。 */
   const cardHolders = ref<Record<string, TravelCardHolderDto[]>>({})
+  /** 好友持卡查询失败原因（按 cardId 记录），供弹窗区分「查询失败」与「没人持有」。 */
+  const cardHoldersErrors = ref<Record<string, string>>({})
 
   const LETTER_LOG_LIMIT = 30
   function letterLogKey(accountId: string) {
@@ -439,6 +441,7 @@ export const useTravelStore = defineStore('travel', () => {
     pass.value = null
     letterLog.value = []
     cardHolders.value = {}
+    cardHoldersErrors.value = {}
     error.value = ''
     loading.value = false
     passLoading.value = false
@@ -505,6 +508,7 @@ export const useTravelStore = defineStore('travel', () => {
       return false
     const version = sequence
     passLoading.value = true
+    error.value = ''
     try {
       const response = await api.get('/api/activity-center/travel/pass', {
         headers: { 'x-account-id': id },
@@ -513,9 +517,12 @@ export const useTravelStore = defineStore('travel', () => {
       if (version !== sequence || (loadedAccountId.value && loadedAccountId.value !== id))
         return false
       pass.value = payload<TravelPassDto>(response)
+      error.value = ''
       return true
     }
-    catch {
+    catch (loadError) {
+      if (version === sequence && (!loadedAccountId.value || loadedAccountId.value === id))
+        error.value = failMessage(loadError) || '战令数据加载失败'
       return false
     }
     finally {
@@ -524,19 +531,51 @@ export const useTravelStore = defineStore('travel', () => {
     }
   }
 
-  async function mutate<T>(key: string, request: () => Promise<T>, reload: () => Promise<unknown>, onError?: (error: any) => void) {
+  type SuccessNotice = string | { text: string, type?: 'success' | 'info' } | null
+  interface MutateOptions<T> {
+    onError?: (error: any) => void
+    /** 重读最新状态成功后才弹出的提示；缺省不弹（只读/静默标记类操作）。 */
+    successToast?: string | ((result: T) => SuccessNotice)
+    /** 只读查询失败时不污染全局 error（由调用方自己的错误字段展示）。 */
+    silentError?: boolean
+  }
+
+  async function mutate<T>(key: string, request: () => Promise<T>, reload: () => Promise<unknown>, options: MutateOptions<T> = {}): Promise<T | false | null> {
     if (pending.value[key])
       return null
     mark(key, true)
+    error.value = ''
     try {
       const result = await request()
-      await reload()
+      let reloaded = true
+      try {
+        reloaded = (await reload()) !== false
+      }
+      catch {
+        reloaded = false
+      }
+      // 写已提交但状态重读失败：绝不能弹「操作成功」，提醒用户手动核对。
+      if (!reloaded) {
+        error.value = '操作已提交，但最新状态刷新失败，请手动刷新核对'
+        toast.warning('操作已提交，但最新状态刷新失败，请手动刷新核对')
+        return false
+      }
+      if (options.successToast) {
+        const notice = typeof options.successToast === 'function' ? options.successToast(result) : options.successToast
+        if (typeof notice === 'string')
+          toast.success(notice)
+        else if (notice)
+          (notice.type === 'info' ? toast.info : toast.success)(notice.text)
+      }
       return result
     }
     catch (mutationError) {
-      // 失败原因直接走 toast，描述清楚即可，不在页面里留常驻红条
-      toast.error(failMessage(mutationError))
-      onError?.(mutationError)
+      const message = failMessage(mutationError)
+      if (!options.silentError) {
+        error.value = message
+        toast.error(message)
+      }
+      options.onError?.(mutationError)
       return null
     }
     finally {
@@ -562,15 +601,16 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<any>(response)
-      const extra = input.foodCount && input.foodCount > 1 ? `（${input.foodCount} 份食物）` : ''
-      // autoSettled：上一次被「当前不能调整行囊」挡住时，后端已自动补领上一趟游历结算并重发
-      if (result?.autoSettled)
-        toast.success(`已自动领取上一趟游历结算，宠物已出发${extra}`)
-      else
-        toast.success(input.companionUid ? `已与好友结伴出发${extra}` : `已出发，宠物开始旅行${extra}`)
-      return result
-    }, () => loadSection(id, 'trip'))
+      return payload<any>(response)
+    }, () => loadSection(id, 'trip'), {
+      successToast: (result) => {
+        const extra = input.foodCount && input.foodCount > 1 ? `（${input.foodCount} 份食物）` : ''
+        // autoSettled：上一次被「当前不能调整行囊」挡住时，后端已自动补领上一趟游历结算并重发
+        if (result?.autoSettled)
+          return `已自动领取上一趟游历结算，宠物已出发${extra}`
+        return input.companionUid ? `已与好友结伴出发${extra}` : `已出发，宠物开始旅行${extra}`
+      },
+    })
   }
 
   /**
@@ -673,13 +713,10 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ inviteCode: string, expireMinutes: number, note?: string }>(response)
-      if (result.note)
-        toast.success(result.note)
-      else
-        toast.success(result.inviteCode ? `邀请已发出，邀请码 ${result.inviteCode.slice(0, 8)}…` : '邀请已发出')
-      return result
-    }, () => loadInvites(id))
+      return payload<{ inviteCode: string, expireMinutes: number, note?: string }>(response)
+    }, () => loadInvites(id), {
+      successToast: result => result.note || (result.inviteCode ? `邀请已发出，邀请码 ${result.inviteCode.slice(0, 8)}…` : '邀请已发出'),
+    })
   }
 
   /** 接受同游邀请。游戏里收到邀请只有「不点」或「接受」，没有拒绝动作。 */
@@ -690,9 +727,8 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      toast.success('已接受同游邀请')
       return payload<any>(response)
-    }, () => loadSection(id, 'trip'))
+    }, () => loadSection(id, 'trip'), { successToast: '已接受同游邀请' })
   }
 
   function claimPass(accountId: string) {
@@ -702,10 +738,10 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ claimed: number[], rewards: TravelItemDto[] }>(response)
-      toast.success(result.rewards.length ? `已领取 ${result.rewards.length} 份奖励` : '已领取')
-      return result
-    }, () => loadPass(id))
+      return payload<{ claimed: number[], rewards: TravelItemDto[] }>(response)
+    }, () => loadPass(id), {
+      successToast: result => result.rewards?.length ? `已领取 ${result.rewards.length} 份奖励` : '已领取',
+    })
   }
 
   /** 收回守护中的宠物犬（DogService.WithdrawDog，空请求），收回后才能去旅行。 */
@@ -716,10 +752,10 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, dogId: string }>(response)
-      toast.success(result.dogId ? '宠物已收回，可以出门旅行了' : '已收回守护宠物')
-      return result
-    }, () => loadSection(id, 'trip'))
+      return payload<{ ok: boolean, dogId: string }>(response)
+    }, () => loadSection(id, 'trip'), {
+      successToast: result => result.dogId ? '宠物已收回，可以出门旅行了' : '已收回守护宠物',
+    })
   }
 
   /**
@@ -733,10 +769,10 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, dogId: string, name?: string }>(response)
-      toast.success(`${result.name || '宠物'} 已开始看护，可随时收回`)
-      return result
-    }, () => loadSection(id, 'trip'))
+      return payload<{ ok: boolean, dogId: string, name?: string }>(response)
+    }, () => loadSection(id, 'trip'), {
+      successToast: result => `${result.name || '宠物'} 已开始看护，可随时收回`,
+    })
   }
 
   /**
@@ -751,17 +787,17 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, trip: any, alreadyClaimed?: boolean }>(response)
+      return payload<{ ok: boolean, trip: any, alreadyClaimed?: boolean }>(response)
+    }, () => loadSection(id, 'trip'), {
       // 服务端说这份结算已经领过时，别再提示「已领取奖励」，直接把状态刷掉即可
-      if (result?.alreadyClaimed)
-        toast.info('游历结算此前已领取，已刷新状态')
-      else
-        toast.success('已领取游历结算奖励')
-      return result
-    }, () => loadSection(id, 'trip'), (error) => {
-      // 服务端说「没有可领取的结算」时，重读状态把可能已过期的结算卡片收起来
-      if (/1049013|没有可领取的结算/.test(failMessage(error)))
-        void loadSection(id, 'trip')
+      successToast: result => result?.alreadyClaimed
+        ? { text: '游历结算此前已领取，已刷新状态', type: 'info' }
+        : '已领取游历结算奖励',
+      onError: (err) => {
+        // 服务端说「没有可领取的结算」时，重读状态把可能已过期的结算卡片收起来
+        if (/1049013|没有可领取的结算/.test(failMessage(err)))
+          void loadSection(id, 'trip')
+      },
     })
   }
 
@@ -784,6 +820,7 @@ export const useTravelStore = defineStore('travel', () => {
   /** 领取宠物寄回的信件奖励（TravelService.ClaimLetter）。 */
   function claimLetter(accountId: string) {
     const id = String(accountId || '')
+    let letterSuccessText = '已领取信件'
     return mutate('claimLetter', async () => {
       // 领之前先记下这封信：服务端领完就删，之后再读不到信纸与狗名
       const letter = activity.value?.letters.find(row => row.state === 1) || null
@@ -798,11 +835,13 @@ export const useTravelStore = defineStore('travel', () => {
         name: letter?.rewards.find(row => row.id === item.id)?.name || '',
       }))
       const gained = rewards.map(item => `${item.name || '道具'} ×${item.count}`).join('、')
-      toast.success(rewards.length ? `已领取信件奖励：${gained}` : '已领取信件')
+      letterSuccessText = rewards.length ? `已领取信件奖励：${gained}` : '已领取信件'
       if (letter)
         rememberLetterClaim(id, letter, rewards)
       return result
-    }, () => loadSection(id, 'trip'))
+    }, () => loadSection(id, 'trip'), {
+      successToast: () => letterSuccessText,
+    })
   }
 
   /** 用卡牌碎片解锁明信片（CardBookService.UnlockCardByFragment）。碎片不足时服务端原文会抛出来。 */
@@ -813,21 +852,24 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, cardId: string, name: string, cost: number }>(response)
-      toast.success(result.cost
-        ? `已用 ${result.cost} 个碎片解锁「${result.name}」`
-        : `已解锁「${result.name}」`)
-      return result
-    }, () => loadSection(id, 'memory'))
+      return payload<{ ok: boolean, cardId: string, name: string, cost: number }>(response)
+    }, () => loadSection(id, 'memory'), {
+      successToast: result => result.cost ? `已用 ${result.cost} 个碎片解锁「${result.name}」` : `已解锁「${result.name}」`,
+    })
   }
 
-  /** 好友持卡数量（只读查询，不消耗索要次数） */
+  /** 好友持卡数量（只读查询，不消耗索要次数）；失败写 cardHoldersErrors，不弹全局错误 toast。 */
   function loadCardHolders(accountId: string, cardId: string) {
     const id = String(accountId || '').trim()
     const key = String(cardId || '')
     if (!id || !key || loadedAccountId.value !== id)
       return Promise.resolve([])
     const version = sequence
+    if (cardHoldersErrors.value[key]) {
+      const next = { ...cardHoldersErrors.value }
+      delete next[key]
+      cardHoldersErrors.value = next
+    }
     return mutate(`cardHolders:${key}`, async () => {
       const response = await api.get('/api/activity-center/travel/card/holders', {
         params: { cardId: key },
@@ -838,7 +880,13 @@ export const useTravelStore = defineStore('travel', () => {
       if (version === sequence && loadedAccountId.value === id)
         cardHolders.value = { ...cardHolders.value, [key]: rows }
       return rows
-    }, async () => {})
+    }, async () => true, {
+      silentError: true,
+      onError: (err) => {
+        if (version === sequence)
+          cardHoldersErrors.value = { ...cardHoldersErrors.value, [key]: failMessage(err) || '好友持卡查询失败' }
+      },
+    })
   }
 
   /**
@@ -854,14 +902,17 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, name: string, giftsLeft?: number, askLeft?: number }>(response)
-      if (card)
-        delete cardHolders.value[card]
-      toast.success(mode === 'gift'
-        ? `已把「${result.name}」送给好友`
-        : `已向好友索要「${result.name}」`)
-      return result
-    }, () => loadSection(id, 'memory'))
+      return payload<{ ok: boolean, name: string, giftsLeft?: number, askLeft?: number }>(response)
+    }, () => loadSection(id, 'memory'), {
+      successToast: (result) => {
+        if (card) {
+          const next = { ...cardHolders.value }
+          delete next[card]
+          cardHolders.value = next
+        }
+        return mode === 'gift' ? `已把「${result.name}」送给好友` : `已向好友索要「${result.name}」`
+      },
+    })
   }
 
   function giftCard(accountId: string, uid: string, cardId: string) {
@@ -880,12 +931,10 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, name: string, fragments: boolean }>(response)
-      toast.success(result.fragments
-        ? '已收取重复明信片，折成了卡牌碎片'
-        : `已收取「${result.name || '明信片'}」`)
-      return result
-    }, () => loadSection(id, 'memory'))
+      return payload<{ ok: boolean, name: string, fragments: boolean }>(response)
+    }, () => loadSection(id, 'memory'), {
+      successToast: result => result.fragments ? '已收取重复明信片，折成了卡牌碎片' : `已收取「${result.name || '明信片'}」`,
+    })
   }
 
   /** 同意好友的求卡（把自己的重复卡送出去） */
@@ -896,10 +945,8 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, cardId: string }>(response)
-      toast.success('已同意求卡，明信片已送出')
-      return result
-    }, () => loadSection(id, 'memory'))
+      return payload<{ ok: boolean, cardId: string }>(response)
+    }, () => loadSection(id, 'memory'), { successToast: '已同意求卡，明信片已送出' })
   }
 
   /** 谢绝好友的求卡 */
@@ -910,10 +957,8 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean }>(response)
-      toast.success('已谢绝这次求卡')
-      return result
-    }, () => loadSection(id, 'memory'))
+      return payload<{ ok: boolean }>(response)
+    }, () => loadSection(id, 'memory'), { successToast: '已谢绝这次求卡' })
   }
 
   /** 把新收录的明信片标为已读（清 NEW 角标） */
@@ -939,15 +984,15 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, alreadyClaimed?: boolean, items?: Array<{ name: string, count: number }> }>(response)
-      if (result?.alreadyClaimed)
-        toast.info('这一档此前已经领取过了')
-      else {
+      return payload<{ ok: boolean, alreadyClaimed?: boolean, items?: Array<{ name: string, count: number }> }>(response)
+    }, () => loadSection(id, 'memory'), {
+      successToast: (result) => {
+        if (result?.alreadyClaimed)
+          return { text: '这一档此前已经领取过了', type: 'info' }
         const summary = (result?.items || []).map(item => `${item.name || '奖励'}×${item.count}`).join('、')
-        toast.success(summary ? `领取成功：${summary}` : '图鉴进度奖励已领取')
-      }
-      return result
-    }, () => loadSection(id, 'memory'))
+        return summary ? `领取成功：${summary}` : '图鉴进度奖励已领取'
+      },
+    })
   }
 
   /**
@@ -970,12 +1015,15 @@ export const useTravelStore = defineStore('travel', () => {
         count: number
         gained: Array<{ id: string, count: number, name: string }>
       }>(response)
-      const gained = (result.gained || [])
-        .map(item => `${item.name || '道具'} ×${item.count}`)
-        .join('、')
-      toast.success(gained ? `已购买并放入行囊：${gained}` : '已购买并放入行囊')
       return result
-    }, () => loadSection(id, 'trip'))
+    }, () => loadSection(id, 'trip'), {
+      successToast: (result) => {
+        const gained = (result.gained || [])
+          .map(item => `${item.name || '道具'} ×${item.count}`)
+          .join('、')
+        return gained ? `已购买并放入行囊：${gained}` : '已购买并放入行囊'
+      },
+    })
   }
 
   function claimInitial(accountId: string) {
@@ -985,9 +1033,8 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      toast.success('已领取初始道具')
       return payload<any>(response)
-    }, () => loadSection(id, 'trip'))
+    }, () => loadSection(id, 'trip'), { successToast: '已领取初始道具' })
   }
 
   return {
@@ -1002,6 +1049,7 @@ export const useTravelStore = defineStore('travel', () => {
     letterLog,
     /** 好友持卡缓存（cardId → 好友列表） */
     cardHolders,
+    cardHoldersErrors,
     tripRunning,
     settlePending,
     claimableCount,

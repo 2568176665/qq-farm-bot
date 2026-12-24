@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ActivityHeader from '@/components/activity/ActivityHeader.vue'
 import ActivityShell from '@/components/activity/ActivityShell.vue'
 import QixiActivityView from '@/components/activity/gameplays/qixi/QixiActivityView.vue'
@@ -14,10 +14,21 @@ const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
 const friendStore = useFriendStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { qixi, loading, error, actionError, notice, pendingActions } = storeToRefs(activityStore)
-const { friends, loading: friendsLoading } = storeToRefs(friendStore)
+const { qixi, loading, error, actionError, notice, noticeType, pendingActions } = storeToRefs(activityStore)
+const { friends, loading: friendsLoading, friendsError } = storeToRefs(friendStore)
 const { remaining } = useActivityClock()
 const remainingText = remaining(computed(() => qixi.value?.endTime))
+
+const dismissedBanner = ref('')
+const bannerText = computed(() => actionError.value || error.value || notice.value || '')
+watch(bannerText, (text) => {
+  if (!text)
+    dismissedBanner.value = ''
+})
+function closeBanner() {
+  dismissedBanner.value = bannerText.value
+  activityStore.clearActionMessages()
+}
 
 function accountId() {
   return String(currentAccountId.value || '')
@@ -52,16 +63,28 @@ function refreshFriends() {
         <div class="activity-spinner" /><strong>正在加载鹊桥活动</strong>
       </div>
       <template v-else>
-        <div v-if="error || actionError || notice" class="activity-message" :class="{ success: notice && !error && !actionError }" role="status">
-          <span>{{ actionError || error || notice }}</span><button v-if="error" type="button" :disabled="loading" @click="refreshActivity">
-            重试
-          </button>
+        <div
+          v-if="bannerText && dismissedBanner !== bannerText"
+          class="activity-message"
+          :class="{ success: !!notice && noticeType === 'success' && !error && !actionError }"
+          role="status"
+        >
+          <span>{{ bannerText }}</span>
+          <div class="activity-message__actions">
+            <button v-if="error" type="button" :disabled="loading" @click="refreshActivity">
+              重试
+            </button>
+            <button type="button" aria-label="关闭提示" title="关闭" @click="closeBanner">
+              × 关闭
+            </button>
+          </div>
         </div>
         <main class="activity-content gameplay-content">
           <QixiActivityView
             :activity="qixi"
             :friends="friends"
             :friends-loading="friendsLoading"
+            :friends-error="friendsError"
             :pending-bridge="pendingActions.claimQixiBridge"
             :pending-gift="pendingActions.giftQixiSachet"
             @claim-bridge="activityStore.claimQixiBridgeRewards(accountId())"
@@ -73,3 +96,12 @@ function refreshFriends() {
     </div>
   </ActivityShell>
 </template>
+
+<style scoped>
+.activity-message__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+</style>

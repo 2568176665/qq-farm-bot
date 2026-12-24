@@ -2,6 +2,7 @@
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { BUCKETS, formatCount, formatDuration, formatHours, RANCH_IMAGE, sortFacilities, useRanchClock, useRanchLoader, useRanchUnmountReset } from '@/components/ranch/ranch-shared'
 import RanchCareerPanel from '@/components/ranch/RanchCareerPanel.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
@@ -17,7 +18,8 @@ const accountStore = useAccountStore()
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 const { status, currentAccountConnected: isOnline } = storeToRefs(useStatusStore())
 const ranchStore = useRanchStore()
-const { state, loading } = storeToRefs(ranchStore)
+const { state, loading, busy } = storeToRefs(ranchStore)
+const router = useRouter()
 const toast = useToastStore()
 const { refresh } = useRanchLoader('overview')
 const { remainingSeconds } = useRanchClock()
@@ -97,11 +99,16 @@ const stockTiles = computed(() => {
   ]
 })
 
+const grass = computed(() => Number(state.value?.grass) || 0)
+const grassAlertTarget = computed(() => grass.value < 1
+  ? { label: '牧草不足，去商城购买饲料', to: '/ranch/game-mall?shopId=6' }
+  : { label: '去补充牧草', to: '/ranch/personal?tab=facilities' })
+
 const todo = computed(() => [
-  { key: 'harvest', label: '可收获', icon: 'i-carbon-wheat text-warning', value: animals.value.filter(({ animal }) => animal.canHarvest).length + shelvesReady.value },
-  { key: 'produce', label: '可生产', icon: 'i-carbon-circle-dash text-success', value: animals.value.filter(({ animal }) => animal.canProduce).length },
-  { key: 'feed', label: '可喂养', icon: 'i-carbon-flash text-info', value: animals.value.filter(({ animal }) => animal.canFeed).length },
-  { key: 'clean', label: '待清理', icon: 'i-carbon-clean text-accent', value: hazards.value },
+  { key: 'harvest', label: '可收获', icon: 'i-carbon-wheat text-warning', value: animals.value.filter(({ animal }) => animal.canHarvest).length + shelvesReady.value, to: '/ranch/personal?tab=animals' },
+  { key: 'produce', label: '可生产', icon: 'i-carbon-circle-dash text-success', value: animals.value.filter(({ animal }) => animal.canProduce).length, to: '/ranch/personal?tab=animals' },
+  { key: 'feed', label: '可喂养', icon: 'i-carbon-flash text-info', value: animals.value.filter(({ animal }) => animal.canFeed).length, to: '/ranch/personal?tab=animals' },
+  { key: 'clean', label: '待清理', icon: 'i-carbon-clean text-accent', value: hazards.value, to: '/ranch/personal?tab=animals' },
 ])
 
 const todayOperations = computed(() => {
@@ -133,7 +140,7 @@ function facilityMeter(f: any) {
 <template>
   <div class="page-stack flex flex-col gap-5">
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看牧场" icon="i-carbon-user-avatar" />
-    <RanchGate v-else @retry="refresh">
+    <RanchGate v-else view="overview" @retry="refresh">
       <div class="overview-band">
         <div class="overview-grid">
           <!-- 账号：身份、在线状态与牧场等级 -->
@@ -155,7 +162,7 @@ function facilityMeter(f: any) {
                   <span v-if="platformLabel" class="ov-presence__item">{{ platformLabel }}</span>
                 </div>
               </div>
-              <NButton circle quaternary :loading="loading" title="刷新牧场" aria-label="刷新牧场" @click="refresh">
+              <NButton circle quaternary :loading="loading" :disabled="busy" title="刷新牧场" aria-label="刷新牧场" @click="refresh">
                 <template #icon>
                   <span class="i-carbon-renew" />
                 </template>
@@ -213,8 +220,8 @@ function facilityMeter(f: any) {
       <div v-if="blocked" class="ranch-alert" role="status">
         <span class="i-carbon-warning-alt" aria-hidden="true" />
         <span>牧草不足，{{ blocked }} 只动物已暂停成长。</span>
-        <BaseButton variant="text" size="sm" to="/ranch/personal?tab=facilities">
-          去补充牧草
+        <BaseButton variant="text" size="sm" :to="grassAlertTarget.to">
+          {{ grassAlertTarget.label }}
         </BaseButton>
       </div>
 
@@ -224,9 +231,12 @@ function facilityMeter(f: any) {
 
         <div class="min-w-0 flex flex-col gap-6 md:w-1/4">
           <section v-if="todayOperations.length" class="farm-card rounded-2xl p-5">
-            <h3 class="mb-3 flex items-center gap-2 text-lg font-display font-medium">
-              <span class="i-carbon-chart-column" aria-hidden="true" />今日收益统计
+            <h3 class="mb-1 flex items-center gap-2 text-lg font-display font-medium">
+              <span class="i-carbon-chart-column" aria-hidden="true" />今日操作统计
             </h3>
+            <p class="mb-3 text-xs text-ink-3">
+              统计今日收获、生产等牧场操作次数，非收益金额
+            </p>
             <dl class="grid grid-cols-2 gap-2">
               <div v-for="item in todayOperations" :key="item.key" class="ranch-todo" :class="{ 'is-zero': !item.count }">
                 <dt class="text-xs text-ink-3">
@@ -255,13 +265,21 @@ function facilityMeter(f: any) {
               </div>
             </header>
             <div class="grid grid-cols-2 gap-2 2xl:gap-3">
-              <div v-for="item in todo" :key="item.key" class="ranch-todo" :class="{ 'is-zero': !item.value }">
+              <button
+                v-for="item in todo"
+                :key="item.key"
+                type="button"
+                class="ranch-todo ranch-todo-link"
+                :class="{ 'is-zero': !item.value }"
+                :aria-label="`${item.label} ${item.value}，前往我的牧场处理`"
+                @click="router.push(item.to)"
+              >
                 <div class="flex items-center gap-2">
                   <span class="select-none text-base" :class="item.icon" />
                   <span class="text-xs text-ink-3">{{ item.label }}</span>
                 </div>
                 <b>{{ item.value }}</b>
-              </div>
+              </button>
             </div>
           </section>
 
@@ -349,6 +367,19 @@ function facilityMeter(f: any) {
 
 .ranch-todo.is-zero {
   opacity: 0.6;
+}
+
+.ranch-todo-link {
+  cursor: pointer;
+  border: 1px solid transparent;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ranch-todo-link:hover,
+.ranch-todo-link:focus-visible {
+  border-color: color-mix(in srgb, var(--ui-primary) 35%, transparent);
+  background: var(--ui-primary-soft);
 }
 
 .ranch-facilities {

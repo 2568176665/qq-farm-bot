@@ -54,6 +54,7 @@ const rarityClass = computed(() => {
       <svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7" /></svg>
     </span>
     <b v-if="count !== ''">{{ count }}</b>
+    <span class="reward-item__name">{{ name }}</span>
   </div>
 </template>
 
@@ -106,8 +107,9 @@ const rarityClass = computed(() => {
   filter: saturate(0.72);
 }
 img {
-  width: 78%;
-  height: 78%;
+  width: 74%;
+  height: 62%;
+  margin-top: -8px;
   object-fit: contain;
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
 }
@@ -165,11 +167,37 @@ img {
 b {
   position: absolute;
   z-index: 3;
-  right: 4px;
-  bottom: 2px;
+  top: 3px;
+  right: 3px;
+  padding: 1px 3px;
+  border-radius: 4px;
   color: white;
-  font-size: 11px;
-  line-height: 1;
+  background: rgba(12, 35, 70, 0.38);
+  font-size: 10px;
+  line-height: 1.1;
   text-shadow: 0 1px 3px #102d55;
+}
+.reward-item__name {
+  position: absolute;
+  z-index: 3;
+  right: 2px;
+  bottom: 3px;
+  left: 2px;
+  max-width: calc(100% - 4px);
+  overflow: hidden;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 11px;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 20, 50, 0.95);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.reward-item--compact .reward-item__name {
+  bottom: 2px;
+  font-size: 8px;
+  line-height: 10px;
 }
 </style>

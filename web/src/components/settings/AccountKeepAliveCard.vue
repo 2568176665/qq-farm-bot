@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import { useModalA11y } from '@/composables/use-modal-a11y'
 
 /** 账号在线配置：周期性重登已整体下线，只保留掉线重登。 */
 interface OnlineConfig {
@@ -20,6 +21,8 @@ const autoStart = ref(true)
 const loading = ref(true)
 const saving = ref(false)
 const open = ref(false)
+const draftDelay = ref<number>(DEFAULT_CONFIG.offlineDelaySeconds)
+const dialogRef = ref<HTMLElement | null>(null)
 
 const busy = computed(() => saving.value)
 const disabled = computed(() => loading.value || busy.value)
@@ -80,14 +83,23 @@ async function save(next: OnlineConfig) {
 }
 
 async function submit() {
-  const saved = await save({ ...config.value })
+  const offlineDelaySeconds = normalize({ ...config.value, offlineDelaySeconds: draftDelay.value }).offlineDelaySeconds
+  const saved = await save({ ...config.value, offlineDelaySeconds })
   if (saved)
     open.value = false
 }
 
 function configure() {
+  draftDelay.value = config.value.offlineDelaySeconds
   open.value = true
 }
+
+function closeModal() {
+  if (!busy.value)
+    open.value = false
+}
+
+const { onKeydown } = useModalA11y(dialogRef, () => open.value, closeModal)
 
 function toggleOffline(next: boolean | undefined) {
   void save({ ...config.value, offlineEnabled: !!next })
@@ -208,8 +220,8 @@ onMounted(load)
       </div>
     </div>
 
-    <div v-if="open" class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-950/45 p-3 backdrop-blur-[2px] sm:p-6" @click.self="!busy && (open = false)">
-      <section role="dialog" aria-modal="true" aria-label="账号登录与重连" class="max-h-[94vh] max-w-lg w-full flex flex-col overflow-hidden border border-gray-200 rounded-lg bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-800">
+    <div v-if="open" class="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-gray-950/45 p-3 backdrop-blur-[2px] sm:p-6" @click.self="closeModal" @keydown="onKeydown">
+      <section ref="dialogRef" tabindex="-1" role="dialog" aria-modal="true" aria-label="账号登录与重连" class="max-h-[94vh] max-w-lg w-full flex flex-col overflow-hidden border border-gray-200 rounded-lg bg-white shadow-2xl outline-none dark:border-gray-700 dark:bg-gray-800">
         <header class="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-gray-700">
           <div class="min-w-0 flex items-start gap-3">
             <span class="inline-grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-gray-100 text-xl dark:bg-gray-700">
@@ -224,14 +236,14 @@ onMounted(load)
               </p>
             </div>
           </div>
-          <button type="button" class="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-700" :disabled="busy" aria-label="关闭" @click="!busy && (open = false)">
+          <button type="button" class="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-gray-700" :disabled="busy" aria-label="关闭" @click="closeModal">
             <span class="i-carbon-close text-xl" />
           </button>
         </header>
         <fieldset :disabled="busy" class="m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 px-5 py-5">
           <div class="space-y-4">
             <BaseInput
-              v-model.number="config.offlineDelaySeconds"
+              v-model.number="draftDelay"
               label="掉线后等待（秒）"
               type="number"
               min="1"
@@ -245,7 +257,7 @@ onMounted(load)
           </div>
         </fieldset>
         <footer class="flex justify-end gap-2 border-t border-gray-100 bg-gray-50/70 px-5 py-4 dark:border-gray-700 dark:bg-gray-900/20">
-          <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700" :disabled="busy" @click="!busy && (open = false)">
+          <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700" :disabled="busy" @click="closeModal">
             取消
           </button>
           <button type="button" class="rounded-lg bg-[var(--theme-primary)] px-3 py-1.5 text-sm text-white disabled:opacity-50" :disabled="busy" @click="submit">

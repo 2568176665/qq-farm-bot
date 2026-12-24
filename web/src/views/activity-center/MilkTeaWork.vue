@@ -4,7 +4,7 @@ import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 
 const { state, busy, selectionOnly = false } = defineProps<{ state: any, busy: boolean, selectionOnly?: boolean }>()
-const emit = defineEmits<{ navigate: [page: string], operation: [action: string, input: any], confirmation: [value: any] }>()
+const emit = defineEmits<{ navigate: [page: string], operation: [action: string, input: any], confirmation: [value: any], refresh: [] }>()
 const selected = ref<number | null>(null)
 const shiftCard = ref<HTMLElement | null>(null)
 const { height: shiftHeight } = useElementSize(shiftCard, undefined, { box: 'border-box' })
@@ -28,6 +28,11 @@ const chances = computed(() => Math.max(0, Number(shift.value?.interact_limit ||
 const canInteract = computed(() => !!shift.value && state.active && !state.settling && remaining.value > 0 && !state.work.interact_done && chances.value > 0)
 const choice = computed(() => state.interactions?.find((value: any) => value.interaction_id === selected.value))
 const hasPendingWages = computed(() => !!state.work.slips?.some((value: any) => Number(value.wage_status) === 1))
+const shiftEnded = computed(() => !!shift.value && remaining.value <= 0)
+watch(remaining, (value, previous) => {
+  if (value === 0 && previous > 0)
+    emit('refresh')
+})
 function duration(seconds: number) {
   return `${String(Math.floor(seconds / 3600)).padStart(2, '0')}:${String(Math.floor(seconds % 3600 / 60)).padStart(2, '0')}`
 }
@@ -145,9 +150,19 @@ function confirm() {
         <h3 id="work-records-title">
           兼职记录<small>{{ state.work.slips?.length || 0 }}</small>
         </h3>
-        <NButton size="small" type="primary" :disabled="busy || !hasPendingWages" @click="emit('operation', 'wages', {})">
-          领取工资
-        </NButton>
+        <div class="work-wage-box">
+          <div class="work-wage-actions">
+            <NButton size="small" type="primary" :disabled="busy || !hasPendingWages" @click="emit('operation', 'wages', {})">
+              领取工资
+            </NButton>
+            <NButton v-if="shiftEnded && !hasPendingWages" size="small" secondary :loading="busy" :disabled="busy" @click="emit('refresh')">
+              刷新工资状态
+            </NButton>
+          </div>
+          <p v-if="shiftEnded && !hasPendingWages" class="work-wage-hint">
+            班次已结束，工资单尚未更新，点击刷新确认工资状态
+          </p>
+        </div>
       </header>
       <ul v-if="state.work.slips?.length" class="work-records custom-scrollbar" tabindex="0" aria-label="兼职记录列表">
         <li v-for="slip in state.work.slips" :key="slip.shift_id" class="work-record">
@@ -278,6 +293,28 @@ small {
   display: inline;
   color: var(--ui-subtle);
   font-weight: var(--fw-400);
+}
+
+.work-wage-box {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+}
+
+.work-wage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.work-wage-hint {
+  color: var(--ui-warning);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .work-card__foot {

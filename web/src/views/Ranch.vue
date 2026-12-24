@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { NButton } from 'naive-ui/es/button'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageTabs from '@/components/PageTabs.vue'
 import { provideRanchActions, useRanchUnmountReset } from '@/components/ranch/ranch-shared'
@@ -53,9 +54,21 @@ const route = useRoute()
 const router = useRouter()
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { pending } = provideRanchActions()
-const { busy } = storeToRefs(useRanchStore())
+const ranchStore = useRanchStore()
+const { busy, quoting, error: ranchError } = storeToRefs(ranchStore)
 // 读取中允许切换页签（旧请求的结果会被丢弃）；写入和确认期间锁定。
 const locked = computed(() => busy.value || !!pending.value)
+const quoteStartedAt = ref(0)
+const quoteNow = ref(Date.now())
+watch(busy, (isBusy, _, onCleanup) => {
+  if (!isBusy)
+    return
+  quoteStartedAt.value = Date.now()
+  quoteNow.value = Date.now()
+  const timer = setInterval(() => { quoteNow.value = Date.now() }, 1000)
+  onCleanup(() => clearInterval(timer))
+})
+const quoteElapsed = computed(() => quoteStartedAt.value ? Math.max(0, Math.floor((quoteNow.value - quoteStartedAt.value) / 1000)) : 0)
 useRanchUnmountReset()
 
 const section = computed<Section>(() => (route.meta.ranchSection as Section) || 'personal')
@@ -71,6 +84,27 @@ function selectTab(key: string) {
 
 <template>
   <div class="page-stack ranch-page">
+    <div v-if="busy && !pending" class="ranch-status-banner" role="status" aria-live="polite">
+      <span class="i-svg-spinners-90-ring-with-bg text-lg" aria-hidden="true" />
+      <span class="min-w-0 flex-1">
+        正在读取操作条件，请稍候…（期间操作按钮暂时锁定）
+        <span class="ml-2 text-xs opacity-80">已等待 {{ quoteElapsed }} 秒</span>
+        <span v-if="quoteElapsed > 10" class="ml-2 font-medium text-warning">服务器响应较慢，仍在加载中（可点击「取消等待」）</span>
+      </span>
+      <small v-if="quoting" class="text-xs opacity-75">{{ quoting }}</small>
+      <NButton v-if="quoting" size="small" secondary @click="ranchStore.cancelQuote()">
+        取消等待
+      </NButton>
+    </div>
+    <div v-else-if="ranchError" class="ranch-status-banner is-error" role="alert">
+      <span class="i-carbon-warning-alt text-base" aria-hidden="true" />
+      <span class="min-w-0 flex-1">{{ ranchError }}（可重试或关闭提示）</span>
+      <NButton size="tiny" secondary @click="ranchStore.clearError()">
+        关闭
+      </NButton>
+    </div>
+    <p v-if="locked" class="m-0 text-xs text-ink-3">操作处理中，完成后自动恢复。</p>
+
     <PageTabs v-if="tabs.length > 1" :value="current.key" @update:value="selectTab">
       <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="locked && tab.key !== current.key">
         <span class="inline-flex items-center gap-2"><span :class="tab.icon" />{{ tab.label }}</span>
@@ -106,6 +140,25 @@ function selectTab(key: string) {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.ranch-status-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-primary) 30%, transparent);
+  border-radius: var(--ui-radius-control);
+  color: var(--ui-ink);
+  background: var(--ui-primary-soft);
+  font-size: 13px;
+}
+
+.ranch-status-banner.is-error {
+  border-color: color-mix(in srgb, var(--ui-danger) 35%, transparent);
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
 }
 
 @media (max-width: 640px) {

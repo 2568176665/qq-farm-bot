@@ -149,26 +149,25 @@ onBeforeUnmount(() => {
           <div>
             <h2>{{ state.title }}</h2>
             <p>{{ period(state.startTime, state.endTime) }}</p>
-            <p>
-              活动 ID {{ state.activityId }}<template v-if="state.groupId && state.groupId !== state.activityId">
-                / 组 {{ state.groupId }}
-              </template>
-            </p>
           </div>
         </div>
-        <p class="note" role="note">
-          {{ state.note }}
-        </p>
+        <div class="guide-card" role="note">
+          <strong>雪乡围炉详情请在游戏内参与与操作，本面板提供活动规则与时间参考</strong>
+          <p>当前活动为展示参考模式，具体奖励领取与玩法操作请前往游戏内对应活动页面。</p>
+        </div>
+        <details v-if="state.rules?.paragraphs?.length" class="rules-card" open>
+          <summary>{{ state.rules.title || '活动规则说明' }}</summary>
+          <p v-for="(line, i) in state.rules.paragraphs" :key="i">
+            {{ line }}
+          </p>
+        </details>
         <div v-if="state.children.length" class="group">
-          <h3>子活动</h3>
+          <h3>活动阶段与分项说明</h3>
           <div v-for="child in state.children" :key="child.activityId" class="row">
             <div>
               <strong>{{ child.title }}</strong>
-              <p>{{ period(child.startTime, child.endTime) }} · ID {{ child.activityId }}</p>
-              <p v-if="child.bodyFields.length">
-                未定义字段：{{ fieldsText(child.bodyFields) }}
-              </p>
-              <details v-if="child.rules?.paragraphs?.length">
+              <p>{{ period(child.startTime, child.endTime) }}</p>
+              <details v-if="child.rules?.paragraphs?.length" open>
                 <summary>{{ child.rules.title || '活动说明' }}</summary>
                 <p v-for="(line, i) in child.rules.paragraphs" :key="i">
                   {{ line }}
@@ -178,25 +177,31 @@ onBeforeUnmount(() => {
             <span class="child-state">{{ statusText(child.active, child.startTime) }}</span>
           </div>
         </div>
-        <div class="group">
-          <h3>协议字段探测</h3>
-          <div class="row">
-            <div>
-              <strong>活动数据体中当前协议未定义的字段</strong>
-              <p v-if="state.bodyFields.length">
-                {{ fieldsText(state.bodyFields) }}
-              </p>
-              <p v-else>
-                未发现当前协议未定义的字段
+        <details class="debug-details">
+          <summary>技术调试信息（普通玩家无需查看）</summary>
+          <div class="debug-body">
+            <p>
+              活动 ID {{ state.activityId }}<template v-if="state.groupId && state.groupId !== state.activityId">
+                / 组 ID {{ state.groupId }}
+              </template>
+            </p>
+            <p v-if="state.note">
+              原始备注：{{ state.note }}
+            </p>
+            <div v-for="child in state.children" :key="`debug-${child.activityId}`" class="debug-child">
+              <p>{{ child.title }} · 子活动 ID {{ child.activityId }}</p>
+              <p v-if="child.bodyFields.length">
+                未定义字段：{{ fieldsText(child.bodyFields) }}
               </p>
             </div>
+            <p><strong>协议字段探测</strong></p>
+            <p v-if="state.bodyFields.length">
+              活动数据体中当前协议未定义的字段：{{ fieldsText(state.bodyFields) }}
+            </p>
+            <p v-else>
+              未发现当前协议未定义的字段
+            </p>
           </div>
-        </div>
-        <details v-if="state.rules?.paragraphs?.length">
-          <summary>{{ state.rules.title || '活动说明' }}</summary>
-          <p v-for="(line, i) in state.rules.paragraphs" :key="i">
-            {{ line }}
-          </p>
         </details>
       </template>
     </main>
@@ -287,12 +292,38 @@ small,
 p[role='alert'] {
   color: var(--ui-danger);
 }
-.note {
-  margin: 4px 0 16px;
-  padding: 10px 12px;
+.guide-card {
+  margin: 4px 0 14px;
+  padding: 14px 16px;
+  border: 1px solid rgba(201, 154, 71, 0.3);
   border-radius: var(--ui-radius-card);
   background: var(--ui-warning-soft);
-  color: var(--ui-warning);
+}
+.guide-card strong {
+  color: #8a5b12;
+  font-size: 14px;
+}
+.guide-card p {
+  margin: 6px 0 0;
+  color: #7c6742;
+  font-size: 13px;
+}
+.rules-card,
+.debug-details {
+  margin: 10px 0;
+  padding: 6px 16px 12px;
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface);
+}
+.debug-details {
+  margin-top: 18px;
+  color: var(--ui-muted);
+}
+.debug-body {
+  padding-bottom: 6px;
+}
+.debug-child p {
+  font-size: 12px;
 }
 .group {
   border-radius: var(--ui-radius-card);

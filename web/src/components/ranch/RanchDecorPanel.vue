@@ -7,7 +7,7 @@ import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useRanchStore } from '@/stores/ranch'
 
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { refresh } = useRanchLoader('decor')
 const { disabled, request } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
@@ -62,7 +62,8 @@ function recall(entry: any) {
 
 <template>
   <div class="personal-panel">
-    <RanchGate @retry="refresh">
+    <RanchGate view="decor" @retry="refresh">
+      <div v-if="decor" class="contents">
       <div class="decor-bar">
         <div class="decor-bar__title">
           <span class="decor-bar__icon" aria-hidden="true"><span class="i-carbon-star" /></span>
@@ -71,21 +72,12 @@ function recall(entry: any) {
             <small>放置闪耀成体，获得对应色系光环加成</small>
           </div>
         </div>
-        <NButton circle quaternary size="small" title="刷新装扮" aria-label="刷新装扮" :loading="loading" @click="refresh">
+        <NButton circle quaternary size="small" title="刷新装扮" aria-label="刷新装扮" :loading="loading" :disabled="disabled || busy" @click="refresh">
           <template #icon>
             <span class="i-carbon-renew" />
           </template>
         </NButton>
       </div>
-
-      <EmptyState
-        v-if="!decor && !loading"
-        title="暂无装扮信息"
-        description="请在牧场中解锁闪耀动物并刷新装扮"
-        icon="i-carbon-star"
-      />
-
-      <template v-else-if="decor">
         <div class="decor-overview">
           <div class="decor-overview__head">
             <div>
@@ -190,7 +182,17 @@ function recall(entry: any) {
         </section>
 
         <p class="decor-footnote">已放置在场景中的闪耀动物会显示为「当前」，掉落的闪耀礼包可在这里直接领取并进入仓库道具；收回前会确认同色光环档位变化，收回后可在下方重新放置。</p>
-      </template>
+      </div>
+      <div v-else class="flex min-h-40 flex-col items-center justify-center gap-3" role="status">
+        <template v-if="loading || busy">
+          <span class="i-svg-spinners-90-ring-with-bg text-2xl text-primary" />
+          <p class="m-0 text-sm text-ink-3">正在加载牧场装扮…</p>
+        </template>
+        <template v-else>
+          <p class="m-0 text-sm text-danger">装扮数据加载失败或尚未返回</p>
+          <NButton size="small" secondary type="primary" @click="refresh">重试</NButton>
+        </template>
+      </div>
     </RanchGate>
   </div>
 </template>

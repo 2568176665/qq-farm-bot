@@ -5,6 +5,7 @@ import { NTab, NTabs } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import ActivityRulesDialog from '@/components/activity/ActivityRulesDialog.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useMugeStore } from '@/stores/muge'
@@ -24,6 +25,7 @@ const tab = ref<Section>('celebration')
 const rulesOpen = ref(false)
 const answering = ref(false)
 const questionIndex = ref(0)
+const restartConfirmOpen = ref(false)
 const disabled = computed(() => busy.value || needsRefresh.value || !state.value?.active)
 
 const period = computed(() => {
@@ -117,9 +119,39 @@ const question = computed(() => questions.value[questionIndex.value])
 const answers = computed(() => state.value?.personality?.answers || {})
 const allAnswered = computed(() => questions.value.length > 0 && questions.value.every(q => answers.value[q.id]))
 const isLast = computed(() => questionIndex.value === questions.value.length - 1)
-async function startSurvey() {
-  if (disabled.value || !await store.request('saveAnswers', { answers: {}, clear: true }) || needsRefresh.value)
+const answerCount = computed(() => Object.keys(answers.value || {}).length)
+const hasSavedAnswers = computed(() => answerCount.value > 0)
+function continueSurvey() {
+  if (disabled.value || !questions.value.length)
     return
+  const firstUnanswered = questions.value.findIndex(q => !answers.value[q.id])
+  if (firstUnanswered >= 0)
+    questionIndex.value = firstUnanswered
+  else {
+    let lastAnsweredIndex = -1
+    questions.value.forEach((q, index) => {
+      if (answers.value[q.id])
+        lastAnsweredIndex = index
+    })
+    questionIndex.value = Math.min(lastAnsweredIndex + 1, questions.value.length - 1)
+  }
+  answering.value = true
+}
+function startSurvey() {
+  if (disabled.value)
+    return
+  if (hasSavedAnswers.value) {
+    restartConfirmOpen.value = true
+    return
+  }
+  void restartSurvey()
+}
+async function restartSurvey() {
+  if (disabled.value)
+    return
+  if (!await store.request('saveAnswers', { answers: {}, clear: true }) || needsRefresh.value)
+    return
+  restartConfirmOpen.value = false
   answering.value = true
   questionIndex.value = 0
 }
@@ -154,6 +186,7 @@ const rules = computed(() => {
 
 watch(currentAccountId, () => {
   answering.value = false
+  restartConfirmOpen.value = false
   questionIndex.value = 0
   void store.request()
 }, { immediate: true })
@@ -320,9 +353,12 @@ watch(currentAccountId, () => {
           <section v-else-if="answering && question" class="muge-card muge-quiz" aria-label="牧场人格测试">
             <header class="muge-quiz__head">
               <span>第 <b>{{ questionIndex + 1 }}</b> / {{ questions.length }} 题</span>
-              <NButton text :disabled="busy" @click="answering = false">
-                退出测试
-              </NButton>
+              <div class="muge-quiz__exit">
+                <span class="muge-quiz__autosave">每题进度已自动保存，可随时回来继续</span>
+                <NButton text :disabled="busy" @click="answering = false">
+                  退出测试
+                </NButton>
+              </div>
             </header>
             <div class="muge-track" aria-hidden="true">
               <i :style="{ width: `${(questionIndex + 1) / questions.length * 100}%` }" />
@@ -385,9 +421,15 @@ watch(currentAccountId, () => {
                   <b>{{ state.personality.shareRewardClaimed ? '已领取' : state.personality.personalityId ? '可领取' : '完成测试后领取' }}</b>
                 </li>
               </ul>
+              <p v-if="hasSavedAnswers" class="muge-notice">
+                已保存 {{ answerCount }} / {{ questions.length }} 题答案，可继续上次进度或确认后重新测试。
+              </p>
               <div class="muge-result__actions">
-                <NButton :type="state.personality.personalityId ? 'default' : 'primary'" :secondary="!!state.personality.personalityId" :disabled="disabled" @click="startSurvey">
-                  {{ state.personality.personalityId ? '重新测试' : '开始测试' }}
+                <NButton v-if="hasSavedAnswers" type="primary" :disabled="disabled" @click="continueSurvey">
+                  继续上次进度
+                </NButton>
+                <NButton :type="hasSavedAnswers || state.personality.personalityId ? 'default' : 'primary'" :secondary="hasSavedAnswers || !!state.personality.personalityId" :disabled="disabled" @click="startSurvey">
+                  {{ hasSavedAnswers ? '重新测试' : state.personality.personalityId ? '重新测试' : '开始测试' }}
                 </NButton>
                 <NButton v-if="state.personality.personalityId && !state.personality.shareRewardClaimed" type="primary" :disabled="disabled" @click="store.request('claimShare')">
                   领取首次分享奖励
@@ -398,6 +440,17 @@ watch(currentAccountId, () => {
         </template>
       </template>
     </div>
+
+    <ConfirmModal
+      :show="restartConfirmOpen"
+      title="重新测试牧场人格"
+      :message="`将清空服务端已保存的 ${answerCount} 个答案并从头开始，确定重新测试？`"
+      confirm-text="确定重新测试"
+      type="danger"
+      :loading="busy"
+      @confirm="restartSurvey"
+      @cancel="restartConfirmOpen = false"
+    />
 
     <ActivityRulesDialog :open="rulesOpen" title="牧歌初启 · 活动说明" @close="rulesOpen = false">
       <div v-if="rules.length" class="muge-rules">
@@ -825,6 +878,19 @@ details:not([open]) > .muge-section__head > i {
 .muge-quiz__head b {
   color: var(--ui-primary);
   font-size: 15px;
+}
+
+.muge-quiz__exit {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 10px;
+}
+
+.muge-quiz__autosave {
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 
 .muge-quiz__title {

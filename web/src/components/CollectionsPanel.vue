@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CollectionItem } from '@/stores/collections'
+import type { CollectionItem, CollectionStarCost } from '@/stores/collections'
 import { NButton } from 'naive-ui/es/button'
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
@@ -30,6 +30,9 @@ const status = ref('all')
 const selected = ref<CollectionItem | null>(null)
 const rewardsOpen = ref(false)
 const upgradeConfirmation = ref<CollectionItem | null>(null)
+const upgradeError = ref('')
+const upgrading = ref(false)
+const actionError = ref('')
 
 /** 稀有度色标：普通、稀有、珍品、天工。 */
 const RARITY_COLORS: Record<number, string> = { 1: 'var(--ui-primary)', 2: 'var(--ui-blue)', 3: 'var(--ui-violet)', 4: 'var(--ui-warning)' }
@@ -78,38 +81,131 @@ async function refresh() {
     await store.fetch(currentAccountId.value)
 }
 
+function parseAmount(value: string | number | null | undefined): bigint | null {
+  if (value === null || value === undefined || value === '')
+    return null
+  try {
+    return BigInt(value)
+  }
+  catch {
+    return null
+  }
+}
+
+function formatAmount(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '')
+    return '—'
+  const parsed = parseAmount(value)
+  return parsed === null ? String(value) : parsed.toLocaleString('zh-CN')
+}
+
+/** 只用后端给出的可消耗余额计算缺口，未读到 available 时不当作 0 误报。 */
+function costShortage(cost: CollectionStarCost): string | null {
+  const available = parseAmount(cost.available)
+  const required = parseAmount(cost.count)
+  if (available === null || required === null || available >= required)
+    return null
+  return (required - available).toString()
+}
+
+function costAvailableLabel(cost: CollectionStarCost): string {
+  if (cost.available !== null && cost.available !== undefined && cost.available !== '')
+    return `可用 ${formatAmount(cost.available)}`
+  if (cost.owned !== null && cost.owned !== undefined && cost.owned !== '')
+    return `可用 ${formatAmount(cost.owned)}`
+  return '可用：读取中'
+}
+
+function upgradeBlockReason(item: CollectionItem): string {
+  if (item.canUpgrade)
+    return ''
+  const shortages = item.nextStarCosts
+    .map(cost => ({ cost, shortage: costShortage(cost) }))
+    .filter((entry): entry is { cost: CollectionStarCost, shortage: string } => entry.shortage !== null)
+  if (shortages.length)
+    return shortages.map(({ cost, shortage }) => `${cost.name}可用 ${formatAmount(cost.available)}，需 ${formatAmount(cost.count)}（缺 ${formatAmount(shortage)}）`).join('；')
+  if (!item.unlocked)
+    return item.requirements.length ? `未满足解锁条件：${item.requirements.join('、')}` : '未满足解锁条件'
+  if (item.nextStarCosts.some(cost => cost.available === null || cost.available === undefined))
+    return '材料可用数量读取中，请刷新后再试'
+  return '藏品副本不足'
+}
+
+function selectItem(item: CollectionItem) {
+  actionError.value = ''
+  selected.value = item
+}
+
+function openUpgrade(item: CollectionItem) {
+  upgradeError.value = ''
+  upgradeConfirmation.value = item
+}
+
+function closeUpgrade() {
+  if (upgrading.value || pending.value === 'upgrade')
+    return
+  upgradeConfirmation.value = null
+  upgradeError.value = ''
+}
+
 async function operate(action: 'upgrade' | 'claim' | 'display', input: Record<string, unknown>, message: string) {
   const result = await store.operate(String(currentAccountId.value || ''), action, input)
   if (result.stale)
-    return
+    return result
   if (result.ok)
     toast.success(result.data?.skipped ? '当前状态已更新，无需重复操作' : message)
   else
     toast.error(result.error || '藏品操作失败')
+  return result
 }
 
 async function upgrade() {
   const item = upgradeConfirmation.value
-  if (!item)
+  if (!item || upgrading.value || pending.value === 'upgrade')
     return
-  await operate('upgrade', {
-    collectionId: item.id,
-    expectedStarLevel: item.starLevel,
-    expectedCosts: item.nextStarCosts.map(cost => ({ itemId: cost.itemId, count: cost.count })),
-  }, item.activated ? `${item.name}已升至 ${item.starLevel + 1} 星` : `${item.name}已激活`)
-  if (upgradeConfirmation.value === item)
-    upgradeConfirmation.value = null
+  upgrading.value = true
+  upgradeError.value = ''
+  try {
+    const result = await operate('upgrade', {
+      collectionId: item.id,
+      expectedStarLevel: item.starLevel,
+      expectedCosts: item.nextStarCosts.map(cost => ({ itemId: cost.itemId, count: cost.count })),
+    }, item.activated ? `${item.name}已升至 ${item.starLevel + 1} 星` : `${item.name}已激活`)
+    if (result?.ok && !result.stale) {
+      upgradeError.value = ''
+      if (upgradeConfirmation.value === item)
+        upgradeConfirmation.value = null
+    }
+    else if (!result?.stale && upgradeConfirmation.value === item) {
+      upgradeError.value = result?.error || '升星失败，请检查材料后重试'
+    }
+  }
+  catch (cause) {
+    if (upgradeConfirmation.value === item)
+      upgradeError.value = cause instanceof Error ? cause.message : '升星失败，请重试'
+  }
+  finally {
+    upgrading.value = false
+  }
 }
 
 async function toggleDisplay() {
   const item = selected.value
-  if (!item)
+  if (!item || pending.value)
     return
-  await operate('display', {
-    collectionId: item.id,
-    displayed: !item.displayed,
-    expectedDisplayItemId: data.value?.display?.itemId || '0',
-  }, item.displayed ? '已取消展示' : `正在展示${item.name}`)
+  actionError.value = ''
+  try {
+    const result = await operate('display', {
+      collectionId: item.id,
+      displayed: !item.displayed,
+      expectedDisplayItemId: data.value?.display?.itemId || '0',
+    }, item.displayed ? '已取消展示' : `正在展示${item.name}`)
+    if (result && !result.stale)
+      actionError.value = result.ok ? '' : (result.error || '展示操作失败，请重试')
+  }
+  catch (cause) {
+    actionError.value = cause instanceof Error ? cause.message : '展示操作失败，请重试'
+  }
 }
 
 watch(data, () => {
@@ -121,6 +217,9 @@ watch([currentAccountId, isConnected], () => {
   selected.value = null
   rewardsOpen.value = false
   upgradeConfirmation.value = null
+  upgradeError.value = ''
+  upgrading.value = false
+  actionError.value = ''
   void refresh()
 }, { immediate: true, flush: 'sync' })
 onBeforeUnmount(() => store.reset())
@@ -130,7 +229,7 @@ onBeforeUnmount(() => store.reset())
   <div class="book-page">
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看藏品" icon="i-carbon-user-avatar" />
     <EmptyState v-else-if="!isConnected" title="账号未运行" description="启动账号后会读取藏品" icon="i-carbon-connection-signal-off" />
-    <EmptyState v-else-if="error" title="藏品读取失败" :description="error" tone="error" icon="i-carbon-warning-alt">
+    <EmptyState v-else-if="error && !data" title="藏品读取失败" :description="error" tone="error" icon="i-carbon-warning-alt">
       <NButton secondary :loading="loading" @click="refresh">
         重新读取
       </NButton>
@@ -139,6 +238,10 @@ onBeforeUnmount(() => store.reset())
       <span class="i-svg-spinners-90-ring-with-bg" />
     </div>
     <template v-else-if="data">
+      <div v-if="error" class="collection-refresh-error" role="alert">
+        <span>藏品数据刷新失败，当前展示上次读取结果：{{ error }}</span>
+        <NButton size="small" secondary :loading="loading" @click="refresh">重试</NButton>
+      </div>
       <BookOverview
         title="蓝晶藏品"
         icon="i-carbon-trophy"
@@ -192,7 +295,7 @@ onBeforeUnmount(() => store.reset())
           :meta-tone="!item.activated && Number(item.ownCount) > 0 ? 'warning' : 'muted'"
           interactive
           :label="`${item.name}，${itemState(item)}，查看详情`"
-          @select="selected = item"
+          @select="selectItem(item)"
         >
           <template v-if="item.displayed" #corner>
             <span class="tile-display" title="展示中"><span class="i-carbon-view" aria-hidden="true" />展示</span>
@@ -232,8 +335,16 @@ onBeforeUnmount(() => store.reset())
           <div class="collection-detail__block">
             <strong>{{ selected.nextStarCosts.length ? (selected.activated ? '升至下一星需要' : '激活需要') : '已达最高星级' }}</strong>
             <div v-if="selected.nextStarCosts.length" class="collection-detail__costs">
-              <span v-for="cost in selected.nextStarCosts" :key="cost.itemId">
-                <img v-if="cost.image" :src="cost.image" alt="" loading="lazy">{{ cost.name }}<b>×{{ Number(cost.count).toLocaleString() }}</b>
+              <span
+                v-for="cost in selected.nextStarCosts" :key="cost.itemId"
+                class="collection-cost" :class="{ 'is-shortage': costShortage(cost) !== null }"
+              >
+                <img v-if="cost.image" :src="cost.image" alt="" loading="lazy">
+                <span>{{ cost.name }}</span>
+                <span>需求 {{ formatAmount(cost.count) }}</span>
+                <span>/</span>
+                <span class="collection-cost__available">{{ costAvailableLabel(cost) }}</span>
+                <b v-if="costShortage(cost) !== null" class="collection-cost__shortage">缺 {{ formatAmount(costShortage(cost)) }}</b>
               </span>
             </div>
           </div>
@@ -242,20 +353,28 @@ onBeforeUnmount(() => store.reset())
               {{ requirement }}
             </li>
           </ul>
-          <div class="flex justify-end gap-2">
-            <NButton v-if="selected.activated" secondary :disabled="!!pending || loading" :loading="pending === 'display'" @click="toggleDisplay">
-              {{ selected.displayed ? '取消展示' : '展示' }}
-            </NButton>
-            <NButton
-              v-if="selected.starLevel < selected.maxStarLevel"
-              type="primary"
-              :disabled="!!pending || loading || !selected.canUpgrade"
-              :loading="pending === 'upgrade'"
-              :title="!selected.unlocked ? '未满足解锁条件' : !selected.canUpgrade ? '藏品副本不足' : ''"
-              @click="upgradeConfirmation = selected"
-            >
-              {{ selected.activated ? '升星' : '激活' }}
-            </NButton>
+          <p v-if="actionError" class="collection-inline-error" role="alert">
+            {{ actionError }}
+          </p>
+          <div class="collection-detail__actions">
+            <div class="flex justify-end gap-2">
+              <NButton v-if="selected.activated" secondary :disabled="!!pending || loading" :loading="pending === 'display'" @click="toggleDisplay">
+                {{ selected.displayed ? '取消展示' : '展示' }}
+              </NButton>
+              <NButton
+                v-if="selected.starLevel < selected.maxStarLevel"
+                type="primary"
+                :disabled="!!pending || loading || !selected.canUpgrade"
+                :loading="pending === 'upgrade'"
+                :title="upgradeBlockReason(selected)"
+                @click="openUpgrade(selected)"
+              >
+                {{ selected.activated ? '升星' : '激活' }}
+              </NButton>
+            </div>
+            <p v-if="selected.starLevel < selected.maxStarLevel && !selected.canUpgrade" class="collection-upgrade-reason">
+              无法{{ selected.activated ? '升星' : '激活' }}：{{ upgradeBlockReason(selected) }}
+            </p>
           </div>
         </div>
       </NCard>
@@ -287,11 +406,16 @@ onBeforeUnmount(() => store.reset())
     <ConfirmModal
       :show="!!upgradeConfirmation"
       :title="upgradeConfirmation?.activated ? '确认升星' : '确认激活'"
-      :message="upgradeConfirmation ? `${upgradeConfirmation.name} → ${upgradeConfirmation.starLevel + 1} 星\n消耗：${upgradeConfirmation.nextStarCosts.map(cost => `${cost.name} ×${Number(cost.count).toLocaleString()}`).join('、')}` : ''"
-      :loading="pending === 'upgrade'"
+      :message="upgradeConfirmation ? `${upgradeConfirmation.name} → ${upgradeConfirmation.starLevel + 1} 星\n消耗：${upgradeConfirmation.nextStarCosts.map(cost => `${cost.name} ×${formatAmount(cost.count)}`).join('、')}` : ''"
+      :loading="upgrading || pending === 'upgrade'"
+      :confirm-text="upgradeError ? '重试' : '确定'"
       @confirm="upgrade"
-      @cancel="upgradeConfirmation = null"
-    />
+      @cancel="closeUpgrade"
+    >
+      <p v-if="upgradeError" class="collection-modal-error" role="alert">
+        {{ upgradeError }}（可点击「重试」再次提交）
+      </p>
+    </ConfirmModal>
   </div>
 </template>
 
@@ -475,6 +599,56 @@ onBeforeUnmount(() => store.reset())
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
   font-size: 12px;
+}
+
+.collection-detail__costs > .collection-cost.is-shortage {
+  color: var(--ui-danger, #d03050);
+  background: color-mix(in srgb, var(--ui-danger, #d03050) 12%, var(--ui-surface-soft));
+}
+
+.collection-detail__costs b.collection-cost__shortage {
+  color: var(--ui-danger, #d03050);
+  font-weight: var(--fw-700);
+  font-variant-numeric: tabular-nums;
+}
+
+.collection-detail__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.collection-upgrade-reason {
+  margin: 0;
+  color: var(--ui-danger, #d03050);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: right;
+}
+
+.collection-inline-error,
+.collection-modal-error,
+.collection-refresh-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger, #d03050) 35%, transparent);
+  border-radius: 10px;
+  color: var(--ui-danger, #d03050);
+  background: color-mix(in srgb, var(--ui-danger, #d03050) 8%, var(--ui-surface));
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.collection-refresh-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.collection-modal-error {
+  margin-top: 12px;
 }
 
 .collection-detail__costs b {

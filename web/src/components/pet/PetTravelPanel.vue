@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { ActivityTabKey } from '@/stores/activity-center'
 import { storeToRefs } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ChuanshuMapTab, ChuanshuMemoryTab, ChuanshuTripTab } from '@/components/activity/gameplays/chuanshu'
 import { useAccountStore } from '@/stores/account'
 import { useCollectionsStore } from '@/stores/collections'
+import { useToastStore } from '@/stores/toast'
 import { useTravelStore } from '@/stores/travel'
 
 /**
@@ -14,9 +16,12 @@ import { useTravelStore } from '@/stores/travel'
 
 type TravelTab = Extract<ActivityTabKey, 'trip' | 'map' | 'memory'> | 'coop' | 'diary'
 
+const route = useRoute()
+const router = useRouter()
 const accountStore = useAccountStore()
 const travelStore = useTravelStore()
 const collectionsStore = useCollectionsStore()
+const toastStore = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { activity, loading, error, pending } = storeToRefs(travelStore)
 const { data: collectionSnapshot } = storeToRefs(collectionsStore)
@@ -32,7 +37,25 @@ const TABS: Array<{ key: TravelTab, label: string }> = [
   { key: 'diary', label: '游历日记' },
 ]
 
-const activeTab = ref<TravelTab>('trip')
+function travelTabFromQuery(raw: unknown): TravelTab | null {
+  return typeof raw === 'string' && TABS.some(tab => tab.key === raw) ? raw as TravelTab : null
+}
+
+const activeTab = ref<TravelTab>(travelTabFromQuery(route.query.travelTab) || 'trip')
+
+// 与 URL query.travelTab 双向同步：支持活动页「同游地图 / 明信片纪念」深链直达。
+watch(() => route.query.travelTab, (value) => {
+  const next = travelTabFromQuery(value)
+  if (next && next !== activeTab.value)
+    activeTab.value = next
+})
+watch(activeTab, (tab) => {
+  if (route.query.travelTab !== tab)
+    void router.replace({ query: { ...route.query, travelTab: tab } })
+})
+
+const actionError = ref('')
+const buyFoodError = ref('')
 
 function accountId() {
   return String(currentAccountId.value || '')
@@ -44,12 +67,33 @@ const selfName = computed(() => String(accountStore.currentAccount?.nick || acco
 
 const pendingMap = computed<Record<string, boolean>>(() => pending.value ?? {})
 
-async function refresh() {
+async function refresh(): Promise<boolean> {
   const id = accountId()
-  if (!id)
-    return
-  await travelStore.load(id, true)
+  if (!id || loading.value)
+    return false
+  return await travelStore.load(id, true)
 }
+
+// 旅行进行中低频自动刷新（45s）：页面隐藏或组件卸载时暂停/清理。
+const AUTO_REFRESH_MS = 45_000
+let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
+onMounted(() => {
+  autoRefreshTimer = setInterval(() => {
+    if (!accountId() || loading.value)
+      return
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      return
+    if (!activity.value?.dogs.some(dog => dog.busy))
+      return
+    void travelStore.load(accountId(), true)
+  }, AUTO_REFRESH_MS)
+})
+onBeforeUnmount(() => {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
+})
 
 refresh()
 
@@ -105,33 +149,64 @@ const memoryActivity = computed(() => {
   }
 })
 
+function operateErrorMessage(result: unknown, fallback: string): string {
+  const message = (result as { error?: unknown } | null | undefined)?.error
+  return typeof message === 'string' && message.trim() ? message : fallback
+}
+
 /** 藏品激活 / 升星：0→1 星就是「激活」，之后是升星，走同一个 UpgradeCollection 协议。 */
-function upgradeCollection(item: any) {
+async function upgradeCollection(item: any) {
   const id = accountId()
+  if (!id)
+    return
+  actionError.value = ''
   const expectedStarLevel = Number(item.starLevel) || 0
-  void collectionsStore.operate(id, 'upgrade', {
+  const result = await collectionsStore.operate(id, 'upgrade', {
     collectionId: Number(item.id),
     expectedStarLevel,
     expectedCosts: (item.nextStarCosts ?? []).map((cost: any) => ({ itemId: Number(cost.itemId), count: Number(cost.count) })),
   })
+  if (!result || result.ok !== true) {
+    const message = operateErrorMessage(result, '藏品升星/激活失败，请稍后重试')
+    actionError.value = message
+    toastStore.error(message)
+    return
+  }
+  toastStore.success(expectedStarLevel > 0 ? '藏品升星成功' : '藏品激活成功')
 }
 /** 藏品展示 / 取消展示（SwitchSceneDisplay） */
-function displayCollection(item: any, displayed: boolean) {
+async function displayCollection(item: any, displayed: boolean) {
   const id = accountId()
-  void collectionsStore.operate(id, 'display', {
+  if (!id)
+    return
+  actionError.value = ''
+  const result = await collectionsStore.operate(id, 'display', {
     collectionId: Number(item.id),
     displayed,
     expectedDisplayItemId: collectionSnapshot.value?.display?.itemId ?? '0',
   })
+  if (!result || result.ok !== true) {
+    const message = operateErrorMessage(result, displayed ? '藏品展示失败，请稍后重试' : '取消展示失败，请稍后重试')
+    actionError.value = message
+    toastStore.error(message)
+    return
+  }
+  toastStore.success(displayed ? '已设置藏品展示' : '已取消藏品展示')
 }
 function reloadCollections() {
   void collectionsStore.fetch(accountId())
 }
 
-function place(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }) {
-  travelStore.place(accountId(), input).then(() => {
+async function place(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }): Promise<boolean> {
+  actionError.value = ''
+  const result = await travelStore.place(accountId(), input)
+  if (result) {
+    // 成功 toast 统一由 travelStore.mutate 在重读快照成功后发出，这里不再重复弹。
     companion.value = null
-  }).catch(() => {})
+    return true
+  }
+  actionError.value = travelStore.error || '出发失败，请检查食物库存与狗狗状态后重试'
+  return false
 }
 /**
  * 出发前要收回看家的狗再出发。
@@ -142,16 +217,24 @@ function place(input: { foodId: string, foodCount?: number, toyId: string, dogId
 async function recallAndPlace(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }) {
   const guardId = String(activity.value?.guardDogId || '')
   if (guardId && guardId === String(input.dogId)) {
-    // mutate 失败返回 null（并已弹失败 toast），收回没成功就别继续出发
+    actionError.value = ''
+    // mutate 失败返回 null/false（并已弹失败 toast），收回没成功就别继续出发
     const withdrawn = await travelStore.withdrawGuardDog(accountId())
-    if (!withdrawn)
+    if (!withdrawn) {
+      actionError.value = travelStore.error || '收回守护宠物失败，未执行出发'
       return
+    }
   }
-  place(input)
+  await place(input)
 }
-/** 行囊食物购买：缺货卡片点开弹层，确认后按 goods_id + 份数发 BuyGoods。 */
-function buyFood(input: { goodsId: string, count: number }) {
-  travelStore.buyFood(accountId(), input)
+/** 行囊食物购买：返回是否购买且刷新成功；失败原因交给购买弹窗内联展示。 */
+async function buyFood(input: { goodsId: string, count: number }): Promise<boolean> {
+  buyFoodError.value = ''
+  const result = await travelStore.buyFood(accountId(), input)
+  if (result)
+    return true
+  buyFoodError.value = travelStore.error || '购买失败，请检查余额后重试'
+  return false
 }
 /** 领取宠物寄回的信件奖励（ClaimLetter），成功后 store 会刷新。 */
 function claimLetter() {
@@ -236,20 +319,35 @@ function claimInitial() {
 
 <template>
   <div class="pet-travel">
-    <nav class="pet-travel__tabs" role="tablist">
+    <div class="pet-travel__toolbar">
+      <nav class="pet-travel__tabs" role="tablist">
+        <button
+          v-for="tab in TABS"
+          :key="tab.key"
+          type="button"
+          role="tab"
+          class="pet-travel__tab"
+          :class="{ 'pet-travel__tab--on': activeTab === tab.key }"
+          :aria-selected="activeTab === tab.key"
+          @click="activeTab = tab.key"
+        >
+          {{ tab.label }}
+        </button>
+      </nav>
       <button
-        v-for="tab in TABS"
-        :key="tab.key"
         type="button"
-        role="tab"
-        class="pet-travel__tab"
-        :class="{ 'pet-travel__tab--on': activeTab === tab.key }"
-        :aria-selected="activeTab === tab.key"
-        @click="activeTab = tab.key"
+        class="pet-travel__refresh"
+        :disabled="loading || !currentAccountId"
+        @click="refresh"
       >
-        {{ tab.label }}
+        {{ loading ? '刷新中…' : '刷新状态' }}
       </button>
-    </nav>
+    </div>
+
+    <div v-if="(actionError || (activity && error)) && currentAccountId" class="pet-travel__alert" role="alert">
+      <span>{{ actionError || error }}</span>
+      <button type="button" @click="actionError = ''; error = ''">知道了</button>
+    </div>
 
     <div v-if="!currentAccountId" class="pet-travel__state">
       请先选择账号
@@ -274,6 +372,8 @@ function claimInitial() {
         :self-avatar="selfAvatar"
         :self-name="selfName"
         :letter-log="travelStore.letterLog"
+        :buy-error="buyFoodError"
+        :on-buy-food="buyFood"
         @place="place"
         @recall-place="recallAndPlace"
         @invite="invite"
@@ -286,6 +386,7 @@ function claimInitial() {
         @claim-letter="claimLetter"
         @claim-settle="claimSettle"
         @buy-food="buyFood"
+        @refresh="refresh"
       />
       <ChuanshuMapTab v-else-if="activeTab === 'map'" :activity="memoryActivity" />
       <ChuanshuMemoryTab
@@ -293,6 +394,8 @@ function claimInitial() {
         :section="activeTab === 'diary' ? 'diary' : 'memory'"
         :activity="memoryActivity"
         :card-holders="travelStore.cardHolders"
+        :holders-errors="travelStore.cardHoldersErrors"
+        :collection-error="actionError"
         :pending="pendingMap"
         :collection-pending="collectionsStore.pending || undefined"
         @unlock-card="unlockCard"
@@ -320,13 +423,58 @@ function claimInitial() {
   gap: 12px;
   color: var(--ui-ink);
 }
+.pet-travel__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--ui-border);
+}
 .pet-travel__tabs {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 4px;
   padding: 0 2px;
-  border-bottom: 1px solid var(--ui-border);
   overflow-x: auto;
   scrollbar-width: none;
+}
+.pet-travel__refresh {
+  flex: none;
+  margin-bottom: 5px;
+  padding: 5px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--ui-ink);
+  background: var(--ui-surface-solid);
+  cursor: pointer;
+}
+.pet-travel__refresh:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pet-travel__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 40%, var(--ui-border));
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-danger);
+  background: color-mix(in srgb, var(--ui-danger) 8%, var(--ui-surface-solid));
+}
+.pet-travel__alert button {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--ui-ink);
+  background: var(--ui-surface-solid);
+  cursor: pointer;
 }
 .pet-travel__tabs::-webkit-scrollbar {
   display: none;

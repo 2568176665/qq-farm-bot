@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MallGoodsDto } from '@/stores/commerce'
 import { NButton } from 'naive-ui/es/button'
+import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -22,8 +23,9 @@ const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const route = useRoute()
 const { currentAccountId } = storeToRefs(accountStore)
-const { mall, mallLoading, purchasingGoodsId, error, notice } = storeToRefs(commerceStore)
+const { mall, mallLoading, purchasingGoodsId, error, actionError, notice } = storeToRefs(commerceStore)
 const selected = ref<MallGoodsDto | null>(null)
+const guideDialog = ref<{ title: string, message: string } | null>(null)
 const filter = ref<FilterKey>(route.query.category === 'pet-diary' ? 'activity' : 'all')
 const query = ref('')
 const clock = ref(Date.now())
@@ -62,7 +64,7 @@ const filteredGoods = computed(() => {
     if (filter.value === 'pet')
       return names.includes('狗粮')
     if (filter.value === 'activity')
-      return goods.isDiscounted || goods.rewards.some(item => ACTIVITY_ITEM_IDS.has(Number(item.id)))
+      return isActivityLimited(goods)
     return true
   })
   // 购买校验要求保留当前目录的商品引用，展示状态单独存放。
@@ -128,9 +130,55 @@ function load() {
   commerceStore.fetchMall(String(currentAccountId.value || ''), slotType, propsShop)
 }
 
+// 活动限定只认服务端活动标记/活动来源/活动道具清单，普通 isDiscounted 打折商品不算。
+function isActivityLimited(goods: MallGoodsDto) {
+  if (typeof goods.activityOnly === 'boolean')
+    return goods.activityOnly
+  if (goods.activitySource)
+    return true
+  if (ACTIVITY_ITEM_IDS.has(Number(goods.id)) || goods.rewards.some(item => ACTIVITY_ITEM_IDS.has(Number(item.id))))
+    return true
+  return /活动限定|活动专属|联动限定/.test(`${goods.name} ${goods.description || ''}`)
+}
+
+function isGuidanceGoods(goods: MallGoodsDto) {
+  return goods.purchaseStatus === 'ad_required' || goods.purchaseStatus === 'share_required'
+}
+
+function isBuyDisabled(goods: MallGoodsDto, action: { enabled: boolean }) {
+  return isGuidanceGoods(goods)
+    ? purchasingGoodsId.value !== null
+    : !action.enabled || purchasingGoodsId.value !== null
+}
+
+function unavailableReason(goods: MallGoodsDto, action: { enabled: boolean, label: string, reason: string }) {
+  if (action.enabled)
+    return ''
+  return goods.unavailableReason || action.reason || action.label
+}
+
 function choose(goods: MallGoodsDto) {
-  if (getMallPurchaseAction(goods, slotType === 4 ? mall.value?.membership : null).enabled)
+  const action = getMallPurchaseAction(goods, slotType === 4 ? mall.value?.membership : null)
+  if (isGuidanceGoods(goods)) {
+    const isAd = goods.purchaseStatus === 'ad_required'
+    const message = isAd
+      ? `${goods.unavailableReason || action.reason || '请在游戏内观看广告领取'}。\n请前往游戏内商城找到「${goods.name}」，观看广告后领取；网页端不会替你播放或伪造广告进度。`
+      : `${goods.unavailableReason || action.reason || '请先完成分享条件'}。\n请前往游戏内完成「${goods.name}」要求的分享操作，分享状态生效后再回来领取。`
+    guideDialog.value = { title: isAd ? '需在游戏内看广告领取' : '需先完成分享', message }
+    toast.info(isAd ? '请在游戏内观看广告后领取该商品' : '请先在游戏内完成分享条件')
+    return
+  }
+  if (action.enabled) {
+    commerceStore.clearActionError()
     selected.value = goods
+  }
+}
+
+function closePurchaseDialog() {
+  if (purchasingGoodsId.value !== null)
+    return
+  selected.value = null
+  commerceStore.clearActionError()
 }
 
 async function purchase(count: number) {
@@ -142,10 +190,9 @@ async function purchase(count: number) {
     toast.success(`购买成功：${goods.name} x${count}`)
     selected.value = null
   }
-  else if (selected.value === goods) {
-    if (!error.value)
-      selected.value = null
-    toast.error(error.value || '商城信息已更新，请刷新后重新选择商品')
+  else {
+    // 保持弹窗与数量上下文打开，具体错误通过 PurchaseDialog 的 error 横幅内联展示。
+    toast.error(actionError.value || '购买失败，请刷新商城确认商品与余额状态')
   }
 }
 
@@ -184,8 +231,8 @@ onUnmounted(() => {
       @refresh="load"
     />
 
-    <div v-if="(error && mall) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
-      <span>{{ error || notice }}</span>
+    <div v-if="(error && mall) || (actionError && !selected) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error && !(actionError && !selected) }" role="status">
+      <span>{{ (!selected && actionError) || error || notice }}</span>
       <button type="button" title="关闭消息" aria-label="关闭消息" @click="commerceStore.clearMessages">
         <span class="i-carbon-close" />
       </button>
@@ -226,7 +273,7 @@ onUnmounted(() => {
         v-for="{ goods, action } in filteredGoods"
         :key="goods.id"
         class="goods-card"
-        :class="{ 'is-unavailable': !action.enabled }"
+        :class="{ 'is-unavailable': !action.enabled && !isGuidanceGoods(goods) }"
       >
         <div class="goods-card__visual">
           <CommerceItemImage :src="goods.rewards[0]?.image" :alt="goods.rewards[0]?.name || goods.name" size="md" />
@@ -271,11 +318,14 @@ onUnmounted(() => {
             :type="action.enabled ? 'primary' : 'default'"
             :secondary="!action.enabled"
             :title="action.reason"
-            :disabled="!action.enabled || purchasingGoodsId !== null"
+            :disabled="isBuyDisabled(goods, action)"
             @click="choose(goods)"
           >
             {{ action.label }}
           </NButton>
+          <small v-if="!action.enabled" class="goods-card__reason">
+            {{ unavailableReason(goods, action) }}
+          </small>
         </div>
       </article>
     </section>
@@ -285,9 +335,26 @@ onUnmounted(() => {
       :goods="selected"
       :limit-label="selected ? limitLabel(selected) : undefined"
       :pending="purchasingGoodsId === selected?.id"
-      @close="selected = null"
+      :error="selected ? actionError : ''"
+      @close="closePurchaseDialog"
       @confirm="purchase"
     />
+
+    <NModal
+      :show="!!guideDialog"
+      preset="card"
+      :title="guideDialog?.title || '领取说明'"
+      :bordered="false"
+      style="width: min(420px, calc(100vw - 32px))"
+      @update:show="value => { if (!value) guideDialog = null }"
+    >
+      <p class="goods-guide-text">{{ guideDialog?.message }}</p>
+      <template #footer>
+        <div class="goods-guide-foot">
+          <NButton type="primary" @click="guideDialog = null">知道了</NButton>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>
 
@@ -534,6 +601,28 @@ onUnmounted(() => {
 
 .goods-card__buy :deep(.n-button) {
   min-width: 72px;
+}
+
+.goods-card__reason {
+  max-width: 168px;
+  color: var(--ui-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.goods-guide-text {
+  margin: 0;
+  color: var(--ui-ink);
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.goods-guide-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .goods-price {

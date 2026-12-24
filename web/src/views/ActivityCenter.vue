@@ -4,7 +4,7 @@ import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/act
 import { useNotification } from 'naive-ui/es/notification'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
 import ShareRewardActivity from '@/components/activity/ShareRewardActivity.vue'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
@@ -30,31 +30,121 @@ import WeatherActivityPage from './activity-center/WeatherActivityPage.vue'
 import YishuHuanfuActivityPage from './activity-center/YishuHuanfuActivityPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
+const route = useRoute()
 const router = useRouter()
 const notification = useNotification()
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
 const friendStore = useFriendStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { season, shop, solarTerms, constellation, notice, actionError } = storeToRefs(activityStore)
+const { season, shop, solarTerms, constellation, notice, noticeType, actionError, activities } = storeToRefs(activityStore)
 const selectedActivity = ref<ActivityGameplayKey | null>(null)
 const selectedInstanceId = ref('')
 const { serverNow } = useActivityClock()
 const selectedYishuEnd = ref(0)
-const selectedYishuAvailable = computed(() => isYishuWindowOpen(serverNow.value) && serverNow.value < selectedYishuEnd.value)
-watch(selectedYishuAvailable, (available) => {
-  if (!available && selectedActivity.value === 'yishuhuanfu')
-    goBack()
-})
+const yishuWindowClosed = computed(() => !isYishuWindowOpen(serverNow.value) || (selectedYishuEnd.value > 0 && serverNow.value >= selectedYishuEnd.value))
 const appStore = useAppStore()
-watch(selectedActivity, (value) => {
-  appStore.activityDetailOpen = !!value
-}, { immediate: true })
 const stellarEntryTab = ref<ActivityTab>('travel')
 const stellarDetailsAvailable = computed(() => !!(season.value || shop.value || constellation.value || solarTerms.value))
 
+const GAMEPLAY_KEYS: ActivityGameplayKey[] = [
+  'stellar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge',
+  'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village',
+]
+const DETAIL_SKIP_GAMEPLAYS = ['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village']
+
 function accountId() {
   return String(currentAccountId.value || '')
+}
+
+function routeQueryString(value: unknown): string {
+  const raw = Array.isArray(value) ? value[0] : value
+  return typeof value === 'string' ? value.trim() : (typeof raw === 'string' ? raw.trim() : '')
+}
+
+function routeActivityParam() {
+  return routeQueryString(route.query.activity)
+}
+
+function routeEntryTabParam() {
+  return routeQueryString(route.query.entryTab)
+}
+
+function cleanDetailQuery() {
+  const query = { ...route.query }
+  delete query.activity
+  delete query.entryTab
+  return query
+}
+
+function instanceIdForActivity(activity: ActivityDirectoryItemDto | undefined) {
+  if (!activity)
+    return ''
+  return activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
+}
+
+interface RouteActivityTarget {
+  moduleKey: ActivityGameplayKey
+  instanceId: string
+  entryTab?: string
+  yishuEnd?: number | null
+}
+
+function resolveRouteTarget(param: string): RouteActivityTarget | null {
+  if (!param)
+    return null
+  const matched = activities.value.find(item =>
+    item.id === param || item.instanceId === param || item.activityIds.includes(param),
+  )
+  if (matched) {
+    const gameplay = resolveActivityGameplay(matched)
+    if (!gameplay)
+      return null
+    const entryTab = routeEntryTabParam()
+      ? routeEntryTabParam()
+      : String(gameplay.entryTab || '')
+    return {
+      moduleKey: gameplay.module.key,
+      instanceId: instanceIdForActivity(matched),
+      entryTab: entryTab || undefined,
+      yishuEnd: matched.endTime,
+    }
+  }
+  if (GAMEPLAY_KEYS.includes(param as ActivityGameplayKey)) {
+    const moduleKey = param as ActivityGameplayKey
+    const representative = activities.value.find(item => resolveActivityGameplay(item)?.module.key === moduleKey)
+    return {
+      moduleKey,
+      instanceId: instanceIdForActivity(representative),
+      entryTab: routeEntryTabParam() || undefined,
+      yishuEnd: representative?.endTime,
+    }
+  }
+  return null
+}
+
+async function activateGameplay(target: RouteActivityTarget) {
+  const { moduleKey } = target
+  if (moduleKey === 'yishuhuanfu')
+    selectedYishuEnd.value = target.yishuEnd || 0
+  if (moduleKey === 'stellar' && target.entryTab && ['travel', 'constellation', 'shop', 'solar'].includes(target.entryTab))
+    stellarEntryTab.value = target.entryTab as ActivityTab
+
+  const changed = selectedActivity.value !== moduleKey
+  selectedActivity.value = moduleKey
+  selectedInstanceId.value = target.instanceId || (changed ? '' : selectedInstanceId.value)
+  if (!changed || DETAIL_SKIP_GAMEPLAYS.includes(moduleKey))
+    return
+
+  const detailsLoaded = await activityStore.loadDetails(accountId(), moduleKey)
+  if (selectedActivity.value !== moduleKey)
+    return
+  if (moduleKey === 'qixi' && currentAccountId.value) {
+    await friendStore.fetchFriends(String(currentAccountId.value))
+  }
+  else if (moduleKey === 'weather' && currentAccountId.value && detailsLoaded) {
+    void activityStore.loadWeatherFriends(String(currentAccountId.value))
+  }
 }
 
 async function openActivity(activity: ActivityDirectoryItemDto) {
@@ -68,37 +158,99 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
     }
     selectedYishuEnd.value = activity.endTime
   }
-  if (gameplay.module.key === 'stellar')
-    stellarEntryTab.value = gameplay.entryTab as ActivityTab
-
-  selectedActivity.value = gameplay.module.key
-  selectedInstanceId.value = activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
-  if (['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village'].includes(gameplay.module.key))
-    return
-  const detailsLoaded = await activityStore.loadDetails(accountId(), gameplay.module.key)
-  if (gameplay.module.key === 'qixi' && currentAccountId.value) {
-    await friendStore.fetchFriends(String(currentAccountId.value))
-  }
-  else if (gameplay.module.key === 'weather' && currentAccountId.value && detailsLoaded) {
-    void activityStore.loadWeatherFriends(String(currentAccountId.value))
-  }
+  const entryTab = gameplay.module.key === 'stellar' ? String(gameplay.entryTab || '') : ''
+  const query: Record<string, any> = { ...route.query, activity: gameplay.module.key }
+  if (entryTab)
+    query.entryTab = entryTab
+  else
+    delete query.entryTab
+  if (routeActivityParam() !== gameplay.module.key)
+    void router.push({ query }).catch(() => {})
+  await activateGameplay({
+    moduleKey: gameplay.module.key,
+    instanceId: instanceIdForActivity(activity),
+    entryTab: entryTab || undefined,
+    yishuEnd: gameplay.module.key === 'yishuhuanfu' ? activity.endTime : undefined,
+  })
 }
+
+let routeSyncSeq = 0
+async function syncFromRoute() {
+  const seq = ++routeSyncSeq
+  const param = routeActivityParam()
+  if (!param) {
+    if (selectedActivity.value) {
+      selectedActivity.value = null
+      selectedInstanceId.value = ''
+    }
+    return
+  }
+  const target = resolveRouteTarget(param)
+  if (!target) {
+    if (!activities.value.length && GAMEPLAY_KEYS.indexOf(param as ActivityGameplayKey) === -1) {
+      // 目录尚未加载时若参数像目录 id，先等目录加载后再尝试，不立刻误判为无效。
+      return
+    }
+    if (selectedActivity.value)
+      selectedActivity.value = null
+    return
+  }
+  if (selectedActivity.value === target.moduleKey) {
+    // 同一活动内浏览器前进/后退或外部修改 query 时，同步子页签与实例参数而不重复拉详情。
+    if (target.moduleKey === 'stellar' && target.entryTab && ['travel', 'constellation', 'shop', 'solar'].includes(target.entryTab))
+      stellarEntryTab.value = target.entryTab as ActivityTab
+    if (target.instanceId)
+      selectedInstanceId.value = target.instanceId
+    return
+  }
+  if (seq === routeSyncSeq)
+    await activateGameplay(target)
+}
+
+function updateStellarEntryTab(tab: ActivityTab) {
+  stellarEntryTab.value = tab
+  if (routeEntryTabParam() !== tab)
+    void router.replace({ query: { ...route.query, entryTab: tab } }).catch(() => {})
+}
+
+watch([() => route.query.activity, () => route.query.entryTab], () => {
+  void syncFromRoute()
+}, { immediate: true })
+watch(activities, () => {
+  if (!selectedActivity.value && routeActivityParam())
+    void syncFromRoute()
+})
 
 function goBack() {
   if (selectedActivity.value) {
+    const back = typeof window !== 'undefined' ? window.history.state?.back : null
+    const backPath = typeof back === 'string' ? back.split('?')[0] : ''
+    if (backPath && backPath === route.path) {
+      router.back()
+      return
+    }
     selectedActivity.value = null
+    selectedInstanceId.value = ''
+    void router.replace({ query: cleanDetailQuery() }).catch(() => {})
     return
   }
   router.back()
 }
 
+watch(selectedActivity, (value) => {
+  appStore.activityDetailOpen = !!value
+}, { immediate: true })
+
 watch(currentAccountId, () => {
   selectedActivity.value = null
+  selectedInstanceId.value = ''
+  if (routeActivityParam())
+    void router.replace({ query: cleanDetailQuery() }).catch(() => {})
   if (props.space === 'farm')
     activityStore.refresh(accountId())
 }, { flush: 'post' })
 
-watch([notice, actionError], ([successMessage, failureMessage]) => {
+watch([notice, actionError], ([noticeMessage, failureMessage]) => {
   if (!selectedActivity.value)
     return
 
@@ -110,24 +262,34 @@ watch([notice, actionError], ([successMessage, failureMessage]) => {
       keepAliveOnHover: true,
     })
   }
-  else if (successMessage) {
-    notification.success({
-      title: '操作成功',
-      content: successMessage,
-      duration: 3500,
-      keepAliveOnHover: true,
-    })
+  else if (noticeMessage) {
+    const isSuccess = noticeType.value === 'success' && !/请稍后再试|正在执行|请刷新|稍后/.test(noticeMessage)
+    if (isSuccess) {
+      notification.success({
+        title: '操作成功',
+        content: noticeMessage,
+        duration: 3500,
+        keepAliveOnHover: true,
+      })
+    }
+    else {
+      notification.info({
+        title: '提示',
+        content: noticeMessage,
+        duration: 4000,
+        keepAliveOnHover: true,
+      })
+    }
   }
-  else {
-    return
-  }
-
-  activityStore.clearActionMessages()
+  // 保留 store 内联错误与提示，让详情页内联横幅可常驻查看并手动关闭。
 })
 
 watch(stellarDetailsAvailable, (available) => {
-  if (selectedActivity.value === 'stellar' && !available)
+  if (selectedActivity.value === 'stellar' && !available) {
     selectedActivity.value = null
+    if (routeActivityParam())
+      void router.replace({ query: cleanDetailQuery() }).catch(() => {})
+  }
 })
 
 onMounted(() => {
@@ -148,7 +310,14 @@ onUnmounted(() => {
   />
   <InviteGiftsPage v-else-if="selectedActivity === 'invite-gifts'" @back="goBack" />
   <MugePage v-else-if="selectedActivity === 'muge'" @back="goBack" />
-  <YishuHuanfuActivityPage v-else-if="selectedActivity === 'yishuhuanfu'" @back="goBack" />
+  <div v-else-if="selectedActivity === 'yishuhuanfu'" class="yishu-detail-wrap">
+    <div v-if="yishuWindowClosed" class="yishu-window-banner" role="status">
+      以薯交易窗口已结束，出售/兑换暂不可用，你未提交的输入已保留
+    </div>
+    <div class="yishu-detail-body">
+      <YishuHuanfuActivityPage @back="goBack" />
+    </div>
+  </div>
   <MilkTeaPage v-else-if="selectedActivity === 'milk'" @back="goBack" />
   <ShareRewardActivity v-else-if="selectedActivity === 'happy'" :activity-id="selectedInstanceId" @back="goBack" />
   <AutumnActivityPage
@@ -159,6 +328,7 @@ onUnmounted(() => {
   <StellarActivityPage
     v-else-if="selectedActivity === 'stellar'"
     :entry-tab="stellarEntryTab"
+    @update:entry-tab="updateStellarEntryTab"
     @back="goBack"
   />
   <QixiActivityPage
@@ -184,6 +354,33 @@ onUnmounted(() => {
 </template>
 
 <style>
+.yishu-detail-wrap {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.yishu-window-banner {
+  flex: none;
+  margin: 8px 16px 0;
+  padding: 9px 14px;
+  border: 1px solid rgba(186, 125, 27, 0.35);
+  border-radius: 10px;
+  color: #8a5b12;
+  background: rgba(255, 246, 222, 0.96);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.yishu-detail-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
 .activity-picker {
   position: relative;
   width: 100%;

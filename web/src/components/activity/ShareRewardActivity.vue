@@ -43,6 +43,10 @@ const busy = ref(false)
 const records = ref<ShareRecord[]>([])
 const logTab = ref(1)
 const logsOpen = ref(false)
+const pageError = ref('')
+const logError = ref('')
+const lastFailedAction = ref('')
+const retryLogTab = ref(1)
 const rewardDetails = ref<Record<string, boolean>>({})
 const brokenImages = ref<Record<string, boolean>>({})
 let sequence = 0
@@ -92,17 +96,24 @@ function recordLabel(entry: ShareRecord) {
     return `${entry.actor?.name || '好友'}领取了我的快乐包`
   return '快乐值记录'
 }
-async function request(action = '') {
+async function request(action = '', tabOverride?: number) {
   const accountId = String(currentAccountId.value || '')
   const activityId = props.activityId
   if (!accountId || !activityId || busy.value)
     return
   const version = ++sequence
+  const requestedTab = tabOverride ?? logTab.value
   busy.value = true
+  if (action === 'logs') {
+    logError.value = ''
+    retryLogTab.value = requestedTab
+  }
+  else
+    pageError.value = ''
   try {
     const url = `/api/activities/share-reward/${encodeURIComponent(activityId)}${action ? `/${action}` : ''}`
     const options = { headers: { 'x-account-id': accountId }, skipErrorToast: true } as any
-    const response = action ? await api.post(url, { tab: logTab.value }, options) : await api.get(url, options)
+    const response = action ? await api.post(url, { tab: requestedTab }, options) : await api.get(url, options)
     if (version !== sequence)
       return
     if (!response.data?.ok)
@@ -112,8 +123,11 @@ async function request(action = '') {
     if (next && String(next.id) !== activityId)
       throw new Error('活动回包不匹配，请重新加载')
     state.value = next
-    if (action === 'logs')
+    if (action === 'logs') {
+      // 成功后才替换 tab 与记录；失败时保留用户原来的 tab 和已读记录。
+      logTab.value = requestedTab
       records.value = data.result.logs || []
+    }
     if (action && action !== 'logs') {
       const rewards = (data.rewards || []).map((item: CommerceItemDto) => `${item.name} ×${item.count}`).join('、')
       const message = rewards || (data.result?.granted_score ? `获得 ${data.result.granted_score} 快乐值` : '领取成功')
@@ -124,9 +138,14 @@ async function request(action = '') {
   }
   catch (cause: any) {
     if (version === sequence) {
-      toast.error(cause?.response?.data?.error || cause?.message || '加载失败，请刷新重试')
-      if (action)
-        state.value = null
+      const message = cause?.response?.data?.error || cause?.message || '加载失败，请刷新重试'
+      toast.error(message)
+      if (action === 'logs')
+        logError.value = message
+      else {
+        pageError.value = message
+        lastFailedAction.value = action
+      }
     }
   }
   finally {
@@ -135,14 +154,23 @@ async function request(action = '') {
   }
 }
 function switchLogTab(tab: number) {
-  logTab.value = tab
-  records.value = []
-  void request('logs')
+  if (busy.value)
+    return
+  retryLogTab.value = tab
+  void request('logs', tab)
+}
+function retryPage() {
+  void request(lastFailedAction.value)
+}
+function retryLogs() {
+  void request('logs', retryLogTab.value)
 }
 function toggleLogs() {
   logsOpen.value = !logsOpen.value
-  if (logsOpen.value)
+  if (logsOpen.value) {
+    retryLogTab.value = logTab.value
     void request('logs')
+  }
 }
 watch([currentAccountId, () => props.activityId], () => {
   sequence++
@@ -151,6 +179,9 @@ watch([currentAccountId, () => props.activityId], () => {
   records.value = []
   logTab.value = 1
   logsOpen.value = false
+  pageError.value = ''
+  logError.value = ''
+  lastFailedAction.value = ''
   rewardDetails.value = {}
   void request()
 }, { immediate: true })
@@ -179,6 +210,13 @@ onUnmounted(() => sequence++)
         </template>
       </NButton>
     </header>
+
+    <div v-if="pageError && state" class="error-banner" role="alert">
+      <span>{{ lastFailedAction ? '操作失败' : '加载失败' }}：{{ pageError }}（当前显示的是上次数据）</span>
+      <NButton size="small" secondary :disabled="busy" @click="retryPage">
+        重试
+      </NButton>
+    </div>
 
     <main>
       <EmptyState
@@ -281,6 +319,12 @@ onUnmounted(() => sequence++)
                 领取我的
               </NTab>
             </NTabs>
+            <div v-if="logError" class="log-error" role="alert">
+              <span>日志加载失败：{{ logError }}（已保留上次记录）</span>
+              <NButton size="tiny" secondary :disabled="busy" @click="retryLogs">
+                重试
+              </NButton>
+            </div>
             <ul v-if="records.length" class="share-records">
               <li v-for="entry in records" :key="`${entry.seq}-${entry.kind}`">
                 <span>{{ recordLabel(entry) }}</span>
@@ -288,7 +332,7 @@ onUnmounted(() => sequence++)
                 <b>+{{ entry.score }}</b>
               </li>
             </ul>
-            <p v-else class="share-logs__empty">
+            <p v-else-if="!logError" class="share-logs__empty">
               {{ busy ? '正在读取记录…' : '暂无记录' }}
             </p>
           </div>
@@ -352,6 +396,31 @@ onUnmounted(() => sequence++)
 .share-head__badge.is-ended {
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
+}
+
+.error-banner,
+.log-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 30%, transparent);
+  border-radius: var(--ui-radius-control, 8px);
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
+  font-size: 13px;
+}
+
+.error-banner {
+  margin: 12px auto 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+.log-error {
+  padding: 8px 10px;
 }
 
 .share-content {

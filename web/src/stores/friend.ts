@@ -105,6 +105,8 @@ export const useFriendStore = defineStore('friend', () => {
     loading.value = false
     friendsListState.value = 'unloaded'
     friendsError.value = ''
+    resetBlacklistState()
+    resetFriendLandState()
   }, { flush: 'sync' })
   const friendLands = ref<Record<string, any[]>>({})
   const friendLandsLoading = ref<Record<string, boolean>>({})
@@ -113,6 +115,14 @@ export const useFriendStore = defineStore('friend', () => {
   const friendCareer = ref<Record<string, CareerHarvestSteal | null>>({})
   const blacklist = ref<BlacklistItem[]>([])
   const stealBlacklist = ref<BlacklistItem[]>([])
+  const blacklistLoading = ref(false)
+  const stealBlacklistLoading = ref(false)
+  const blacklistError = ref('')
+  const stealBlacklistError = ref('')
+  const blacklistLoadedAccount = ref('')
+  const stealBlacklistLoadedAccount = ref('')
+  let blacklistRequestSequence = 0
+  let stealBlacklistRequestSequence = 0
   const interactRecords = ref<any[]>([])
   const interactLoading = ref(false)
   const interactError = ref('')
@@ -129,7 +139,8 @@ export const useFriendStore = defineStore('friend', () => {
     updatedAt: number
   }>>({})
   const FRIEND_LAND_OVERLAY_TTL_MS = 15 * 60 * 1000
-  let friendLandRequestSequence = 0
+  const friendLandRequestSequences = new Map<string, number>()
+  let friendLandAccountGeneration = 0
   let interactionItemsRequestSequence = 0
 
   function normalizeLandId(value: unknown) {
@@ -399,53 +410,138 @@ export const useFriendStore = defineStore('friend', () => {
     }
   }
 
-  async function fetchBlacklist(accountId: string) {
-    if (!accountId)
-      return
+  function resetBlacklistState() {
+    blacklistRequestSequence++
+    stealBlacklistRequestSequence++
+    blacklist.value = []
+    stealBlacklist.value = []
+    blacklistLoading.value = false
+    stealBlacklistLoading.value = false
+    blacklistError.value = ''
+    stealBlacklistError.value = ''
+    blacklistLoadedAccount.value = ''
+    stealBlacklistLoadedAccount.value = ''
+  }
+
+  async function fetchBlacklist(accountId: string): Promise<boolean> {
+    const requestedAccountId = String(accountId || '').trim()
+    if (!requestedAccountId)
+      return false
+    const sequence = ++blacklistRequestSequence
+    if (blacklistLoadedAccount.value && blacklistLoadedAccount.value !== requestedAccountId) {
+      blacklist.value = []
+      blacklistLoadedAccount.value = ''
+    }
+    blacklistLoading.value = true
+    blacklistError.value = ''
     try {
       const res = await api.get('/api/friend-blacklist', {
-        headers: { 'x-account-id': accountId },
-      })
-      if (res.data.ok) {
-        blacklist.value = res.data.data || []
+        headers: { 'x-account-id': requestedAccountId },
+        skipErrorToast: true,
+      } as any)
+      if (sequence !== blacklistRequestSequence || requestedAccountId !== accountStore.currentAccountId)
+        return false
+      if (!res.data?.ok)
+        throw new Error(getApiErrorMessage(res.data, '读取好友黑名单失败'))
+      blacklist.value = Array.isArray(res.data.data) ? res.data.data : []
+      blacklistLoadedAccount.value = requestedAccountId
+      blacklistError.value = ''
+      return true
+    }
+    catch (error: any) {
+      if (sequence === blacklistRequestSequence && requestedAccountId === accountStore.currentAccountId) {
+        blacklistError.value = getApiErrorMessage(error, '读取好友黑名单失败')
+        if (blacklistLoadedAccount.value !== requestedAccountId)
+          blacklist.value = []
       }
+      return false
     }
-    catch { /* ignore */ }
+    finally {
+      if (sequence === blacklistRequestSequence)
+        blacklistLoading.value = false
+    }
   }
 
-  async function toggleBlacklist(accountId: string, gid: number) {
+  async function toggleBlacklist(accountId: string, gid: number): Promise<{ ok: boolean, message: string }> {
     if (!accountId || !gid)
-      return
-    const res = await api.post('/api/friend-blacklist/toggle', { gid }, {
-      headers: { 'x-account-id': accountId },
-    })
-    if (res.data.ok) {
-      blacklist.value = res.data.data || []
+      return { ok: false, message: '参数无效' }
+    try {
+      const res = await api.post('/api/friend-blacklist/toggle', { gid }, {
+        headers: { 'x-account-id': accountId },
+        skipErrorToast: true,
+      } as any)
+      if (!res.data?.ok)
+        return { ok: false, message: getApiErrorMessage(res.data, '切换黑名单失败') }
+      if (accountId === accountStore.currentAccountId) {
+        blacklist.value = Array.isArray(res.data.data) ? res.data.data : []
+        blacklistLoadedAccount.value = accountId
+        blacklistError.value = ''
+      }
+      return { ok: true, message: res.data.message || '黑名单已更新' }
+    }
+    catch (error: any) {
+      return { ok: false, message: getApiErrorMessage(error, '切换黑名单失败') }
     }
   }
 
-  async function fetchStealBlacklist(accountId: string) {
-    if (!accountId)
-      return
+  async function fetchStealBlacklist(accountId: string): Promise<boolean> {
+    const requestedAccountId = String(accountId || '').trim()
+    if (!requestedAccountId)
+      return false
+    const sequence = ++stealBlacklistRequestSequence
+    if (stealBlacklistLoadedAccount.value && stealBlacklistLoadedAccount.value !== requestedAccountId) {
+      stealBlacklist.value = []
+      stealBlacklistLoadedAccount.value = ''
+    }
+    stealBlacklistLoading.value = true
+    stealBlacklistError.value = ''
     try {
       const res = await api.get('/api/steal-blacklist', {
-        headers: { 'x-account-id': accountId },
-      })
-      if (res.data.ok) {
-        stealBlacklist.value = res.data.data || []
-      }
+        headers: { 'x-account-id': requestedAccountId },
+        skipErrorToast: true,
+      } as any)
+      if (sequence !== stealBlacklistRequestSequence || requestedAccountId !== accountStore.currentAccountId)
+        return false
+      if (!res.data?.ok)
+        throw new Error(getApiErrorMessage(res.data, '读取不偷名单失败'))
+      stealBlacklist.value = Array.isArray(res.data.data) ? res.data.data : []
+      stealBlacklistLoadedAccount.value = requestedAccountId
+      stealBlacklistError.value = ''
+      return true
     }
-    catch { /* ignore */ }
+    catch (error: any) {
+      if (sequence === stealBlacklistRequestSequence && requestedAccountId === accountStore.currentAccountId) {
+        stealBlacklistError.value = getApiErrorMessage(error, '读取不偷名单失败')
+        if (stealBlacklistLoadedAccount.value !== requestedAccountId)
+          stealBlacklist.value = []
+      }
+      return false
+    }
+    finally {
+      if (sequence === stealBlacklistRequestSequence)
+        stealBlacklistLoading.value = false
+    }
   }
 
-  async function toggleStealBlacklist(accountId: string, gid: number) {
+  async function toggleStealBlacklist(accountId: string, gid: number): Promise<{ ok: boolean, message: string }> {
     if (!accountId || !gid)
-      return
-    const res = await api.post('/api/steal-blacklist/toggle', { gid }, {
-      headers: { 'x-account-id': accountId },
-    })
-    if (res.data.ok) {
-      stealBlacklist.value = res.data.data || []
+      return { ok: false, message: '参数无效' }
+    try {
+      const res = await api.post('/api/steal-blacklist/toggle', { gid }, {
+        headers: { 'x-account-id': accountId },
+        skipErrorToast: true,
+      } as any)
+      if (!res.data?.ok)
+        return { ok: false, message: getApiErrorMessage(res.data, '切换不偷名单失败') }
+      if (accountId === accountStore.currentAccountId) {
+        stealBlacklist.value = Array.isArray(res.data.data) ? res.data.data : []
+        stealBlacklistLoadedAccount.value = accountId
+        stealBlacklistError.value = ''
+      }
+      return { ok: true, message: res.data.message || '不偷名单已更新' }
+    }
+    catch (error: any) {
+      return { ok: false, message: getApiErrorMessage(error, '切换不偷名单失败') }
     }
   }
 
@@ -468,6 +564,7 @@ export const useFriendStore = defineStore('friend', () => {
       const nextLandsError = { ...friendLandsError.value }
       const nextLandsLoaded = { ...friendLandsLoaded.value }
       const nextCareer = { ...friendCareer.value }
+      friendLandRequestSequences.set(key, (friendLandRequestSequences.get(key) || 0) + 1)
       delete nextLands[key]
       delete nextLandsLoading[key]
       delete nextLandsError[key]
@@ -483,23 +580,25 @@ export const useFriendStore = defineStore('friend', () => {
         fetchBlacklist(accountId),
         fetchKnownFriendSettings(accountId),
       ])
-      const displayName = String(friend.name || '').trim()
-      const displayAvatar = String(friend.avatarUrl || '').trim()
-      const existing = blacklist.value.find(item => Number(item.gid) === gid)
-      if (!existing) {
-        blacklist.value = [
-          ...blacklist.value,
-          { gid, name: displayName, avatarUrl: displayAvatar },
-        ]
-      }
-      else if ((!existing.name && displayName) || (!existing.avatarUrl && displayAvatar)) {
-        blacklist.value = blacklist.value.map(item => Number(item.gid) === gid
-          ? {
-              ...item,
-              name: item.name || displayName,
-              avatarUrl: item.avatarUrl || displayAvatar,
-            }
-          : item)
+      if (accountId === accountStore.currentAccountId && blacklistLoadedAccount.value === accountId) {
+        const displayName = String(friend.name || '').trim()
+        const displayAvatar = String(friend.avatarUrl || '').trim()
+        const existing = blacklist.value.find(item => Number(item.gid) === gid)
+        if (!existing) {
+          blacklist.value = [
+            ...blacklist.value,
+            { gid, name: displayName, avatarUrl: displayAvatar },
+          ]
+        }
+        else if ((!existing.name && displayName) || (!existing.avatarUrl && displayAvatar)) {
+          blacklist.value = blacklist.value.map(item => Number(item.gid) === gid
+            ? {
+                ...item,
+                name: item.name || displayName,
+                avatarUrl: item.avatarUrl || displayAvatar,
+              }
+            : item)
+        }
       }
       return { ok: true, message: res.data?.message || '删除好友成功' }
     }
@@ -511,49 +610,55 @@ export const useFriendStore = defineStore('friend', () => {
   async function fetchFriendLands(accountId: string, friendId: string) {
     if (!accountId || !friendId)
       return false
-    const sequence = ++friendLandRequestSequence
     const key = String(friendId)
-    friendLandsLoading.value[key] = true
-    friendLandsError.value[key] = ''
-    friendLandsLoaded.value[key] = false
+    const sequence = (friendLandRequestSequences.get(key) || 0) + 1
+    friendLandRequestSequences.set(key, sequence)
+    const generation = friendLandAccountGeneration
+    const isLatestForKey = () => friendLandRequestSequences.get(key) === sequence
+      && generation === friendLandAccountGeneration
+      && (!accountStore.currentAccountId || accountStore.currentAccountId === accountId)
+    friendLandsLoading.value = { ...friendLandsLoading.value, [key]: true }
+    friendLandsError.value = { ...friendLandsError.value, [key]: '' }
+    friendLandsLoaded.value = { ...friendLandsLoaded.value, [key]: false }
     try {
       const res = await api.get(`/api/friend/${key}/lands`, {
         headers: { 'x-account-id': accountId },
         skipErrorToast: true,
       } as any)
-      if (sequence !== friendLandRequestSequence)
+      if (!isLatestForKey())
         return false
       if (res.data.ok) {
         const lands = applyFriendLandOverlay(key, res.data.data.lands || [])
         const summary = res.data.data.summary || null
-        friendLands.value[key] = lands
+        friendLands.value = { ...friendLands.value, [key]: lands }
         friendCareer.value = { ...friendCareer.value, [key]: res.data.data.career || null }
         syncFriendPlantSummary(key, lands, summary)
         return true
       }
-      friendLands.value[key] = []
+      friendLands.value = { ...friendLands.value, [key]: [] }
       friendCareer.value = { ...friendCareer.value, [key]: null }
-      friendLandsError.value[key] = getApiErrorMessage(res.data, '无法读取好友土地')
+      friendLandsError.value = { ...friendLandsError.value, [key]: getApiErrorMessage(res.data, '无法读取好友土地') }
       return false
     }
     catch (error: any) {
-      if (sequence !== friendLandRequestSequence)
+      if (!isLatestForKey())
         return false
-      friendLands.value[key] = []
+      friendLands.value = { ...friendLands.value, [key]: [] }
       friendCareer.value = { ...friendCareer.value, [key]: null }
-      friendLandsError.value[key] = getApiErrorMessage(error, '无法读取好友土地，请稍后重试')
+      friendLandsError.value = { ...friendLandsError.value, [key]: getApiErrorMessage(error, '无法读取好友土地，请稍后重试') }
       return false
     }
     finally {
-      if (sequence === friendLandRequestSequence) {
-        friendLandsLoaded.value[key] = true
-        friendLandsLoading.value[key] = false
+      if (isLatestForKey()) {
+        friendLandsLoaded.value = { ...friendLandsLoaded.value, [key]: true }
+        friendLandsLoading.value = { ...friendLandsLoading.value, [key]: false }
       }
     }
   }
 
   function resetFriendLandState() {
-    friendLandRequestSequence++
+    friendLandAccountGeneration++
+    friendLandRequestSequences.clear()
     friendLands.value = {}
     friendLandsLoading.value = {}
     friendLandsError.value = {}
@@ -812,6 +917,13 @@ export const useFriendStore = defineStore('friend', () => {
     friendCareer,
     blacklist,
     stealBlacklist,
+    blacklistLoading,
+    stealBlacklistLoading,
+    blacklistError,
+    stealBlacklistError,
+    blacklistLoadedAccount,
+    stealBlacklistLoadedAccount,
+    resetBlacklistState,
     interactRecords,
     interactLoading,
     interactError,

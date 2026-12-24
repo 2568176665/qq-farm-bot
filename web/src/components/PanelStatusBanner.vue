@@ -6,36 +6,44 @@ import { useAppUpdateStore } from '@/stores/app-update'
 
 const route = useRoute()
 const appUpdateStore = useAppUpdateStore()
-const { reconnecting, updatePromptVisible } = storeToRefs(appUpdateStore)
+const { reconnecting, updatePromptVisible, recoveryPromptVisible, hasUnsavedEdits } = storeToRefs(appUpdateStore)
 
-const showReconnect = computed(() => route.name !== 'login' && reconnecting.value)
-const showRefreshPrompt = computed(() => !showReconnect.value && route.name !== 'login' && updatePromptVisible.value)
+const showRefreshPrompt = computed(() => route.name !== 'login' && (updatePromptVisible.value || recoveryPromptVisible.value))
+const showReconnect = computed(() => route.name !== 'login' && reconnecting.value && !showRefreshPrompt.value)
+
+function handleRefreshClick() {
+  if (recoveryPromptVisible.value && !updatePromptVisible.value)
+    appUpdateStore.reloadForRecovery()
+  else
+    appUpdateStore.applyPendingUpdate()
+}
 </script>
 
 <template>
   <div class="panel-status-host">
     <Transition name="panel-banner">
+      <button
+        v-if="showRefreshPrompt"
+        key="refresh-prompt"
+        type="button"
+        class="panel-status-pill panel-status-pill--action"
+        aria-live="polite"
+        :title="hasUnsavedEdits ? '当前有未保存修改，刷新前会先确认' : undefined"
+        @click="handleRefreshClick"
+      >
+        <span class="panel-status-pill__icon i-carbon-renew" aria-hidden="true" />
+        <span>{{ recoveryPromptVisible && !updatePromptVisible ? '页面资源加载失败，点击刷新恢复' : '新版已就绪，点击刷新' }}</span>
+      </button>
       <div
-        v-if="showReconnect"
+        v-else-if="showReconnect"
         key="reconnecting"
         class="panel-status-pill panel-status-pill--warn"
         role="status"
         aria-live="polite"
       >
         <span class="panel-status-pill__icon i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
-        <span>正在重新连接</span>
+        <span>连接不稳定，正在重新连接…</span>
       </div>
-      <button
-        v-else-if="showRefreshPrompt"
-        key="refresh-prompt"
-        type="button"
-        class="panel-status-pill panel-status-pill--action"
-        aria-live="polite"
-        @click="appUpdateStore.applyPendingUpdate()"
-      >
-        <span class="panel-status-pill__icon i-carbon-renew" aria-hidden="true" />
-        <span>新版已就绪，点击刷新</span>
-      </button>
     </Transition>
   </div>
 </template>

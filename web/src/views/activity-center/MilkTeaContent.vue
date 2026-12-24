@@ -13,9 +13,13 @@ import { affordableCount } from '@/utils/purchase-count'
 import MilkTeaWork from './MilkTeaWork.vue'
 
 const { state, page, busy } = defineProps<{ state: any, page: string, busy: boolean }>()
-const emit = defineEmits<{ navigate: [page: string], operation: [action: string, input: any], confirmation: [value: any], reload: [input: any] }>()
+const emit = defineEmits<{ navigate: [page: string], operation: [action: string, input: any], confirmation: [value: any], reload: [input: any], refresh: [] }>()
 const name = ref('')
 const hireDisabled = ref(false)
+const nameDirty = ref(false)
+const hireDirty = ref(false)
+let shopIdentity = ''
+let shopInitialized = false
 const durationId = ref(1)
 const receivedAt = ref(Date.now())
 const tick = ref(Date.now())
@@ -151,13 +155,42 @@ function boost() {
   const itemId = Number(state.shop.sales_item_id)
   select('boost', '一键爆单', {}, [{ id: itemId, name: '宣传喇叭', count: 1 }], [], Math.min(9999, state.balances[itemId]))
 }
-watch(() => state, () => {
+watch(() => state, (next) => {
   receivedAt.value = Date.now()
   tick.value = receivedAt.value
-  name.value = state?.summary.shop_name || state?.recommendedNames?.[0] || ''
-  hireDisabled.value = !!state?.summary.hire_disabled
-  selectedFruitUids.value = []
+  const identity = String(next?.summary?.shop_id || next?.id || '')
+  const sameShop = shopInitialized && identity === shopIdentity
+  if (!sameShop) {
+    shopIdentity = identity
+    shopInitialized = true
+    name.value = next?.summary?.shop_name || next?.recommendedNames?.[0] || ''
+    nameDirty.value = false
+    hireDisabled.value = !!next?.summary?.hire_disabled
+    hireDirty.value = false
+    selectedFruitUids.value = []
+    return
+  }
+  // 同一店铺普通刷新：保留用户未保存的店名、勾选果实与开关草稿。
+  if (!nameDirty.value)
+    name.value = next?.summary?.shop_name || next?.recommendedNames?.[0] || ''
+  else if (name.value === next?.summary?.shop_name)
+    nameDirty.value = false
+  if (!hireDirty.value)
+    hireDisabled.value = !!next?.summary?.hire_disabled
+  else if (hireDisabled.value === !!next?.summary?.hire_disabled)
+    hireDirty.value = false
+  const existingUids = new Set((next?.fruits || []).map((fruit: any) => String(fruit.uid)))
+  if (existingUids.size)
+    selectedFruitUids.value = selectedFruitUids.value.filter(uid => existingUids.has(uid))
 }, { immediate: true })
+function isSettingsDirty() {
+  if (!state)
+    return false
+  return nameDirty.value || hireDirty.value
+    || name.value !== (state?.summary?.shop_name || '')
+    || hireDisabled.value !== !!state?.summary?.hire_disabled
+}
+defineExpose({ isSettingsDirty })
 // 升级 / 基金弹窗首次打开时，把下一级或可领取的档位滚到可视区域；之后的刷新保持用户自己的滚动位置
 const listElement = ref<HTMLElement | null>(null)
 onMounted(() => {
@@ -180,9 +213,9 @@ onMounted(() => {
         </div>
       </div>
       <div class="tea-open__form">
-        <NInput v-model:value="name" :maxlength="8" show-count placeholder="输入店名" aria-label="店名" :disabled="busy" />
+        <NInput v-model:value="name" :maxlength="8" show-count placeholder="输入店名" aria-label="店名" :disabled="busy" @update:value="nameDirty = true" />
         <div v-if="state.recommendedNames?.length" class="tea-open__names" aria-label="推荐店名">
-          <button v-for="suggestion in state.recommendedNames" :key="suggestion" type="button" class="tea-pick" :class="{ 'is-selected': name === suggestion }" :aria-pressed="name === suggestion" @click="name = suggestion">
+          <button v-for="suggestion in state.recommendedNames" :key="suggestion" type="button" class="tea-pick" :class="{ 'is-selected': name === suggestion }" :aria-pressed="name === suggestion" @click="name = suggestion; nameDirty = true">
             {{ suggestion }}
           </button>
         </div>
@@ -345,14 +378,14 @@ onMounted(() => {
     </section>
 
     <!-- 我的工作 / 工作事项 -->
-    <MilkTeaWork v-else-if="['work', 'workItems'].includes(page) && state.work" :state="state" :busy="busy" :selection-only="page === 'workItems'" @navigate="switchPage" @operation="request" @confirmation="emit('confirmation', $event)" />
+    <MilkTeaWork v-else-if="['work', 'workItems'].includes(page) && state.work" :state="state" :busy="busy" :selection-only="page === 'workItems'" @navigate="switchPage" @operation="request" @confirmation="emit('confirmation', $event)" @refresh="emit('refresh')" />
 
     <!-- 店铺设置 -->
     <div v-else-if="page === 'settings'" class="tea-panel tea-panel--form">
       <section class="tea-field">
         <h4>店铺改名</h4>
         <div class="tea-field__row">
-          <NInput v-model:value="name" :maxlength="8" show-count aria-label="店铺改名" :disabled="busy" />
+          <NInput v-model:value="name" :maxlength="8" show-count aria-label="店铺改名" :disabled="busy" @update:value="nameDirty = true" />
           <NButton type="primary" :disabled="busy || !canWork || !name || name === state.summary.shop_name || Number(state.summary.rename_cd_until_at) > state.serverTime" @click="select('rename', '店铺改名', { name })">
             改名
           </NButton>
@@ -370,7 +403,7 @@ onMounted(() => {
               开启后好友无法雇佣你
             </p>
           </div>
-          <NSwitch v-model:value="hireDisabled" :disabled="busy" aria-labelledby="milk-hire-mode-label" />
+          <NSwitch v-model:value="hireDisabled" :disabled="busy" aria-labelledby="milk-hire-mode-label" @update:value="hireDirty = true" />
         </div>
       </section>
       <footer class="tea-panel__foot">

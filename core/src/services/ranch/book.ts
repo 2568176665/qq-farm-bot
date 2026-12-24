@@ -190,7 +190,14 @@ async function getBook(): Promise<any> {
     };
 }
 
-async function clearGiantBookNew(): Promise<{ cleared: number[]; notice: string }> {
+async function clearGiantBookNew(input?: any): Promise<{ cleared: number[]; notice: string }> {
+    if (input !== undefined && input !== null) {
+        if (typeof input !== 'object' || Array.isArray(input)) throw error('INVALID_ARGUMENT', '清除牧场图鉴未读参数格式无效');
+        const { kind, scope } = input as { kind?: unknown; scope?: unknown };
+        if (kind !== undefined && kind !== 'giant' && kind !== 'shiny') throw error('INVALID_ARGUMENT', '未知的牧场图鉴清除类型');
+        if (kind === 'shiny') throw error('RANCH_SHINE_CLEAR_UNSUPPORTED', '协议无清除闪耀图鉴未读标记的服务端接口，请使用面板本地已读');
+        if (scope !== undefined && Number(scope) !== 2) throw error('INVALID_ARGUMENT', '牧场图鉴未读清除接口仅支持巨大图鉴（scope=2）');
+    }
     return inScene(async () => {
         const { list } = await readNormalBook();
         // 官方请求使用普通产物 ID，scope=2 只清巨大标记。

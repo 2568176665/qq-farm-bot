@@ -5,9 +5,10 @@ import { computed, ref } from 'vue'
 import { formatCount, formatDuration, RANCH_IMAGE, sortFacilities, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { refresh } = useRanchLoader('facilities')
 const { disabled, request } = useRanchActions()
 const { serverNow, remainingSeconds } = useRanchClock()
@@ -39,6 +40,50 @@ function accelerate(f: any) {
     void request('speedUpUpgrade', { facilityId: f.id, seconds })
 }
 
+function toBig(value: unknown): bigint {
+  try {
+    return BigInt(String(value ?? '0'))
+  }
+  catch {
+    return 0n
+  }
+}
+/** 持有量优先读 state.currencies（1007 等货币均在快照内），牧草/沙漏/背包物品兜底。 */
+function ownedOf(cost: { id: number | string, count: string }) {
+  const id = Number(cost.id)
+  const row = (state.value?.currencies || []).find((item: any) => Number(item.id) === id)
+  if (row)
+    return { known: true, count: String(row.count ?? '0') }
+  if (id === 7001)
+    return { known: true, count: String(state.value?.grass ?? '0') }
+  if (id === 1006)
+    return { known: true, count: String(state.value?.hourglassSeconds ?? '0') }
+  const bagRow = Array.isArray(state.value?.bag) ? state.value.bag.find((item: any) => Number(item.id) === id) : null
+  return bagRow ? { known: true, count: String(bagRow.count ?? '0') } : { known: false, count: '0' }
+}
+function materialRows(f: any): Array<{ id: number | string, name: string, image?: string, count: string, known: boolean, owned: string, short: boolean, missing: string }> {
+  return (f.next?.costs || []).map((cost: any) => {
+    const owned = ownedOf(cost)
+    const need = toBig(cost.count)
+    const have = toBig(owned.count)
+    const gap = have < need ? need - have : 0n
+    return { ...cost, known: owned.known, owned: owned.count, short: owned.known && gap > 0n, missing: gap.toString() }
+  })
+}
+function upgradeBlockReason(f: any): string {
+  if (!f.next || disabled.value)
+    return ''
+  if (f.next.requiredLevel && Number(state.value?.level) < Number(f.next.requiredLevel))
+    return `等级不足：需牧场 Lv.${f.next.requiredLevel}（当前 Lv.${state.value?.level}）`
+  const missing = materialRows(f).filter(row => row.short).map(row => `${row.name} 缺 ${formatCount(row.missing)}`)
+  if (missing.length)
+    return `材料不足：${missing.join('、')}`
+  return f.next.available ? '' : '当前状态不可升级，请刷新核对'
+}
+function canUpgradeNow(f: any) {
+  return !!f.next?.available && !upgradeBlockReason(f)
+}
+
 function submitGrass(count: number) {
   const f = grassTarget.value
   grassTarget.value = null
@@ -49,7 +94,7 @@ function submitGrass(count: number) {
 
 <template>
   <div class="personal-panel">
-    <RanchGate @retry="refresh">
+    <RanchGate view="facilities" @retry="refresh">
       <div class="facility-bar">
         <div class="flex flex-wrap gap-2">
           <span class="facility-bar__stock"><img :src="RANCH_IMAGE(7001)" alt="">牧草库存 <b>{{ formatCount(state?.grass ?? 0) }}</b></span>
@@ -57,7 +102,7 @@ function submitGrass(count: number) {
             <img :src="RANCH_IMAGE(1006)" alt="">沙漏 <b>{{ formatDuration(hourglass) }}</b>
           </span>
         </div>
-        <NButton circle quaternary size="small" title="刷新设施" aria-label="刷新设施" :loading="loading" @click="refresh">
+        <NButton circle quaternary size="small" title="刷新设施" aria-label="刷新设施" :loading="loading" :disabled="busy || disabled" @click="refresh">
           <template #icon>
             <span class="i-carbon-renew" />
           </template>
@@ -101,7 +146,11 @@ function submitGrass(count: number) {
               <span v-if="f.next.requiredLevel" :class="{ 'is-unmet': !f.next.available && Number(state?.level) < f.next.requiredLevel }">需牧场 {{ f.next.requiredLevel }} 级</span>
             </div>
             <div class="facility__costs">
-              <span v-for="cost in f.next.costs" :key="cost.id" :title="cost.name"><img :src="cost.image" alt="" loading="lazy">{{ formatCount(cost.count) }}</span>
+              <div v-for="row in materialRows(f)" :key="row.id" class="facility__cost" :class="{ 'is-short': row.short }">
+                <span class="facility__cost-title"><img :src="row.image" :alt="row.name" loading="lazy"><b>{{ row.name }}</b></span>
+                <small>需 {{ formatCount(row.count) }}<template v-if="row.known"> / 持有 {{ formatCount(row.owned) }}</template></small>
+                <small v-if="row.short" class="facility__cost-gap">缺口 {{ formatCount(row.missing) }}</small>
+              </div>
             </div>
           </div>
           <p v-else-if="f.active" class="facility__note">
@@ -114,18 +163,32 @@ function submitGrass(count: number) {
             </NButton>
           </footer>
           <footer v-else-if="f.active" class="facility__foot">
-            <NButton v-if="f.feed" size="small" secondary :disabled="disabled || f.feed.count >= f.capacity || grass < 1" @click="grassTarget = f">
-              <span class="i-carbon-add mr-0.5" aria-hidden="true" />补充牧草
-            </NButton>
-            <NButton v-if="f.upgradeState && !upgradeDone(f)" size="small" secondary :disabled="disabled || hourglass < 1" @click="accelerate(f)">
-              沙漏加速
-            </NButton>
+            <div v-if="f.feed" class="facility__foot-item">
+              <NButton size="small" secondary :disabled="disabled || f.feed.count >= f.capacity || grass < 1" @click="grassTarget = f">
+                <span class="i-carbon-add mr-0.5" aria-hidden="true" />补充牧草
+              </NButton>
+              <small v-if="grass < 1" class="facility__block-reason">
+                背包牧草不足
+                <BaseButton variant="text" size="sm" to="/ranch/game-mall?shopId=6">
+                  去商城购买
+                </BaseButton>
+              </small>
+            </div>
+            <div v-if="f.upgradeState && !upgradeDone(f)" class="facility__foot-item">
+              <NButton size="small" secondary :disabled="disabled || hourglass < 1" @click="accelerate(f)">
+                沙漏加速
+              </NButton>
+              <small v-if="hourglass < 1" class="facility__block-reason">沙漏不足</small>
+            </div>
             <NButton v-else-if="f.upgradeState" size="small" type="primary" :disabled="disabled" @click="request('completeUpgrade', { facilityId: f.id })">
               完成升级
             </NButton>
-            <NButton v-else-if="f.next" size="small" :type="f.next.available ? 'primary' : 'default'" :secondary="!f.next.available" :disabled="disabled || !f.next.available" @click="request('upgrade', { facilityId: f.id })">
-              <span class="i-carbon-upgrade mr-0.5" aria-hidden="true" />升级
-            </NButton>
+            <div v-else-if="f.next" class="facility__foot-item">
+              <NButton size="small" :type="canUpgradeNow(f) ? 'primary' : 'default'" :secondary="!canUpgradeNow(f)" :disabled="disabled || !canUpgradeNow(f)" @click="request('upgrade', { facilityId: f.id })">
+                <span class="i-carbon-upgrade mr-0.5" aria-hidden="true" />升级
+              </NButton>
+              <small v-if="upgradeBlockReason(f)" class="facility__block-reason">{{ upgradeBlockReason(f) }}</small>
+            </div>
           </footer>
         </article>
       </div>
@@ -330,13 +393,32 @@ function submitGrass(count: number) {
   gap: 4px 12px;
 }
 
-.facility__costs span {
+.facility__cost {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ui-ink);
+  font-size: 12px;
+}
+
+.facility__cost.is-short {
+  color: var(--ui-danger, #d03050);
+}
+
+.facility__cost small {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.facility__cost.is-short small,
+.facility__cost .facility__cost-gap {
+  color: var(--ui-danger, #d03050);
+}
+
+.facility__cost-title {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--ui-ink);
-  font-size: 13px;
-  font-weight: var(--fw-600);
 }
 
 .facility__costs img {
@@ -347,9 +429,31 @@ function submitGrass(count: number) {
 
 .facility__foot {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 8px 12px;
   margin-top: auto;
+}
+
+.facility__foot-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.facility__block-reason {
+  max-width: 240px;
+  color: var(--ui-warning);
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.facility__block-reason :deep(.base-button) {
+  font-size: 11px;
+  min-height: 0;
 }
 
 .facility__foot:empty {

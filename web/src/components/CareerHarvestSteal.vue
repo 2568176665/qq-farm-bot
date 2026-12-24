@@ -16,7 +16,10 @@ const props = withDefaults(defineProps<{
 })
 
 function formatWan(count: number) {
-  const wan = Math.max(0, count) / 10000
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0))
+  if (safeCount < 10000)
+    return safeCount.toLocaleString('zh-CN')
+  const wan = safeCount / 10000
   const text = wan.toFixed(2).replace(/\.?0+$/, '')
   return `${text}万`
 }

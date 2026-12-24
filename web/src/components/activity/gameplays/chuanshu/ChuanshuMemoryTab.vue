@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import type { TravelActivityDto, TravelCardDto, TravelCardHolderDto, TravelCollectionDto, TravelDiaryDto } from '@/stores/travel'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import type { TravelActivityDto, TravelCardDto, TravelCardHolderDto, TravelCollectionDto, TravelDiaryDto, TravelCardInboxDto } from '@/stores/travel'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import { travelAsset } from './assets'
 
 const props = defineProps<{
   activity: TravelActivityDto | null
   /** 好友持卡缓存（cardId → 好友列表），由页面按需拉取 */
   cardHolders?: Record<string, TravelCardHolderDto[]>
+  /** 好友持卡查询失败原因（cardId → 错误文案），由 store.cardHoldersErrors 透传 */
+  holdersErrors?: Record<string, string>
+  /** 藏品升星/展示失败原因（面板内联提示） */
+  collectionError?: string
   pending?: Record<string, boolean>
   /** 藏品系统的操作在途 action（upgrade/display），空串表示空闲 */
   collectionPending?: string
@@ -32,17 +37,22 @@ const emit = defineEmits<{
 const tab = ref<'cards' | 'collections'>('cards')
 /** 点开的明信片：只存 id，详情从最新 activity 里取，解锁成功后能立刻变成「已收录」 */
 const pickedCardId = ref('')
-/** 点开的藏品：详情弹层（描述 + 效果 + 获取途径） */
-const pickedCollection = ref<TravelCollectionDto | null>(null)
+/** 点开的藏品：只存 id，详情从最新 collections 里 computed 查找，升星/展示后自动拿到新星级与新成本 */
+const pickedCollectionId = ref('')
+const pickedCollection = computed<TravelCollectionDto | null>(() => (
+  pickedCollectionId.value
+    ? (props.activity?.collections ?? []).find(item => String(item.id) === pickedCollectionId.value) ?? null
+    : null
+))
 function openCard(card: TravelCardDto) {
   pickedCardId.value = card.id
-  pickedCollection.value = null
-  // 每张卡只查一次好友持卡，缓存由 store 持有
-  if (!props.cardHolders?.[card.id])
+  pickedCollectionId.value = ''
+  // 没有缓存或上次查询失败时拉取好友持卡；失败可点「重试」重新查询
+  if (!props.cardHolders?.[card.id] || props.holdersErrors?.[card.id])
     emit('load-holders', card.id)
 }
 function openCollection(item: TravelCollectionDto) {
-  pickedCollection.value = item
+  pickedCollectionId.value = String(item.id)
   pickedCardId.value = ''
 }
 /** 点开的游历日记：存下标，配合 diaries 做上一封/下一封 */
@@ -51,7 +61,7 @@ const diaries = computed<TravelDiaryDto[]>(() => props.activity?.diaries ?? [])
 function openDiary(index: number) {
   diaryIndex.value = index
   pickedCardId.value = ''
-  pickedCollection.value = null
+  pickedCollectionId.value = ''
 }
 function stepDiary(step: number) {
   const next = diaryIndex.value + step
@@ -60,7 +70,7 @@ function stepDiary(step: number) {
 }
 function closeDetail() {
   pickedCardId.value = ''
-  pickedCollection.value = null
+  pickedCollectionId.value = ''
   diaryIndex.value = -1
   closePicker()
 }
@@ -129,7 +139,14 @@ const holders = computed<TravelCardHolderDto[]>(() => {
     return []
   return props.cardHolders?.[card.id] ?? []
 })
-const holdersLoading = computed(() => !!props.pending?.cardHolders)
+const holdersLoading = computed(() => {
+  const cardId = pickedCard.value?.id || ''
+  return cardId ? !!props.pending?.[`cardHolders:${cardId}`] : false
+})
+const holdersError = computed(() => {
+  const cardId = pickedCard.value?.id || ''
+  return cardId ? (props.holdersErrors?.[cardId] || '') : ''
+})
 const unlocking = computed(() => !!props.pending?.unlockCard)
 
 /** 明信片社交的选人弹层：'' 关闭 / 'ask' 索要 / 'gift' 赠送 */
@@ -214,13 +231,74 @@ function giftBlocked() {
 function askBlocked() {
   if ((quota.value?.askLeft ?? 0) <= 0)
     return '今日索要次数已用完'
-  if (!holdersLoading.value && !askRows.value.length)
+  if (holdersLoading.value)
+    return '正在查询好友持卡…'
+  if (holdersError.value)
+    return '好友持卡查询失败，请点击重试'
+  if (!askRows.value.length)
     return '暂时没有好友持有这张明信片'
   return ''
 }
 
+function retryHolders() {
+  const card = pickedCard.value
+  if (card && !holdersLoading.value)
+    emit('load-holders', card.id)
+}
+
 /** 收件箱：kind=1 好友赠卡（可收取）、kind=2 好友求卡（可同意/谢绝） */
 const inbox = computed(() => props.activity?.cardInbox ?? [])
+/** 收件箱折叠状态：有未处理消息时默认展开，收到新消息自动展开 */
+const inboxOpen = ref((props.activity?.cardInbox?.length ?? 0) > 0)
+watch(() => inbox.value.length, (next, prev) => {
+  if (next > 0 && next !== prev)
+    inboxOpen.value = true
+})
+
+function inboxOwnedCount(cardId: string): number {
+  const card = cards.value.find(row => row.id === cardId)
+  if (!card || !card.owned)
+    return 0
+  return Number(card.count) || 0
+}
+
+function agreeDisabled(row: TravelCardInboxDto): boolean {
+  return inboxBusy.value
+    || (quota.value?.giveLeft ?? 0) <= 0
+    || inboxOwnedCount(row.cardId) < 2
+}
+
+function agreeReason(row: TravelCardInboxDto): string {
+  if ((quota.value?.giveLeft ?? 0) <= 0)
+    return '今日赠送次数已用完'
+  if (inboxOwnedCount(row.cardId) < 2)
+    return `需至少持有 2 张才可赠送（当前 ${inboxOwnedCount(row.cardId)} 张）`
+  return ''
+}
+
+/** 「同意」求卡先弹确认框，说明把哪张卡送给谁，确认后才 emit agree-request */
+const agreeTarget = ref<TravelCardInboxDto | null>(null)
+const agreeConfirmMessage = computed(() => {
+  const row = agreeTarget.value
+  if (!row)
+    return ''
+  const name = inboxCardName(row.cardId)
+  const nick = row.nickname || `好友 ${String(row.uid).slice(-4)}`
+  const owned = inboxOwnedCount(row.cardId)
+  return `将自己的 1 张【${name}】赠送给【${nick}】？当前自己持有 ${owned} 张，赠出后剩余 ${owned - 1} 张（需自留至少 1 张），今日剩余赠送次数 ${quota.value?.giveLeft ?? 0} 次。`
+})
+function askAgree(row: TravelCardInboxDto) {
+  if (agreeDisabled(row))
+    return
+  agreeTarget.value = row
+}
+function confirmAgree() {
+  const row = agreeTarget.value
+  if (!row || agreeDisabled(row))
+    return
+  agreeTarget.value = null
+  emit('agree-request', row.message)
+}
 /** 新收录未查看的明信片 id（NEW 角标） */
 const freshIds = computed(() => new Set(props.activity?.cardFresh ?? []))
 function inboxCardName(cardId: string) {
@@ -301,6 +379,14 @@ function collectionRarityName(rarity: number) {
 function collectionRarityColor(rarity: number) {
   return COLLECTION_RARITY_COLORS[rarity] || 'var(--ui-primary)'
 }
+
+/** 展示/取消展示：按最新快照的 displayed 取反，不重复发 displayed: true */
+function toggleCollectionDisplay() {
+  const item = pickedCollection.value
+  if (!item || props.collectionPending)
+    return
+  emit('display-collection', item, !item.displayed)
+}
 </script>
 
 <template>
@@ -371,6 +457,71 @@ function collectionRarityColor(rarity: number) {
 
     <div v-if="tab === 'cards'" class="memory__body memory__body--cards">
     <div class="memory__main">
+      <!-- 明信片收件箱：独立于单张卡详情弹窗的常驻区块，带未处理角标与折叠 -->
+      <section class="panel inbox-panel">
+        <button
+          type="button"
+          class="inbox-panel__head"
+          :aria-expanded="inboxOpen"
+          @click="inboxOpen = !inboxOpen"
+        >
+          <span class="inbox-panel__title">明信片收件箱（{{ inbox.length }} 条）</span>
+          <span v-if="inbox.length" class="inbox-panel__badge">未处理 {{ inbox.length }}</span>
+          <i class="letterlog-arrow" :class="{ 'letterlog-arrow--open': inboxOpen }" aria-hidden="true">{{ inboxOpen ? '▾' : '▸' }}</i>
+        </button>
+        <div v-if="inboxOpen" class="inbox-panel__body">
+          <ul v-if="inbox.length" class="inbox__list">
+            <li v-for="row in inbox" :key="row.message" class="inbox__row">
+              <span class="inbox__tag" :class="{ 'inbox__tag--ask': row.kind === 2 }">
+                {{ row.kind === 1 ? '赠卡' : '求卡' }}
+              </span>
+              <span class="inbox__text">
+                <b>{{ row.nickname || `好友 ${String(row.uid).slice(-4)}` }}</b>
+                <small>{{ row.kind === 1 ? '送来' : '想要' }}「{{ inboxCardName(row.cardId) }}」</small>
+                <small
+                  v-if="row.kind === 2"
+                  class="inbox__quota-hint"
+                  :class="{ 'inbox__quota-hint--warn': inboxOwnedCount(row.cardId) < 2 || (quota?.giveLeft ?? 0) <= 0 }"
+                >
+                  {{ agreeReason(row) }}
+                </small>
+              </span>
+              <div class="inbox__actions">
+                <button
+                  v-if="row.kind === 1"
+                  type="button"
+                  class="holders__act"
+                  :disabled="inboxBusy"
+                  @click.stop="emit('claim-gift', row.message)"
+                >
+                  收取
+                </button>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="holders__act"
+                    :disabled="agreeDisabled(row)"
+                    :title="agreeReason(row)"
+                    @click.stop="askAgree(row)"
+                  >
+                    同意
+                  </button>
+                  <button
+                    type="button"
+                    class="holders__act holders__act--ghost"
+                    :disabled="inboxBusy"
+                    @click.stop="emit('decline-request', row.message)"
+                  >
+                    谢绝
+                  </button>
+                </template>
+              </div>
+            </li>
+          </ul>
+          <p v-else class="inbox-panel__empty">暂无待处理的赠卡或求卡消息</p>
+        </div>
+      </section>
+
       <section class="panel">
         <header class="panel__head">
           <div class="panel__title">
@@ -628,7 +779,25 @@ function collectionRarityColor(rarity: number) {
               </button>
             </div>
             <div class="share__tip">
-              <p>自己持有 {{ pickedCard.count }} 张<template v-if="askRows.length"> · 服务器返回 {{ askRows.length }} 位好友持有这张卡</template></p>
+              <p>
+                自己持有 {{ pickedCard.count }} 张<template v-if="askRows.length"> · 服务器返回 {{ askRows.length }} 位好友持有这张卡</template>
+                <span class="holders-query">
+                  <small v-if="holdersLoading">正在查询好友持卡…</small>
+                  <template v-else-if="holdersError">
+                    <small class="holders-query__error">查询失败</small>
+                    <button type="button" class="holders__act" @click="retryHolders">重试</button>
+                  </template>
+                  <button
+                    v-else
+                    type="button"
+                    class="holders-query__refresh"
+                    :disabled="holdersLoading"
+                    title="重新查询好友持卡"
+                    @click="retryHolders"
+                  >重新查询持卡</button>
+                </span>
+              </p>
+              <p v-if="holdersError" class="share__why share__why--error">{{ holdersError }}</p>
               <p class="share__why">
                 赠送：{{ giftBlocked() || `自己留 1 张后可赠出（今日剩 ${quota?.giveLeft ?? 0} 次）` }}
               </p>
@@ -637,53 +806,6 @@ function collectionRarityColor(rarity: number) {
               </p>
             </div>
 
-            <!-- 收件箱：好友赠来的卡与好友发起的求卡。没有消息时整块隐藏 -->
-            <div v-if="inbox.length" class="inbox">
-              <div class="holders__head">
-                <span>明信片收件箱</span>
-                <b>{{ inbox.length }} 条</b>
-              </div>
-              <ul class="inbox__list">
-                <li v-for="row in inbox" :key="row.message" class="inbox__row">
-                  <span class="inbox__tag" :class="{ 'inbox__tag--ask': row.kind === 2 }">
-                    {{ row.kind === 1 ? '赠卡' : '求卡' }}
-                  </span>
-                  <span class="inbox__text">
-                    <b>{{ row.nickname || `好友 ${String(row.uid).slice(-4)}` }}</b>
-                    <small>{{ row.kind === 1 ? '送来' : '想要' }}「{{ inboxCardName(row.cardId) }}」</small>
-                  </span>
-                  <template v-if="row.kind === 1">
-                    <button
-                      type="button"
-                      class="holders__act"
-                      :disabled="inboxBusy"
-                      @click.stop="emit('claim-gift', row.message)"
-                    >
-                      收取
-                    </button>
-                  </template>
-                  <template v-else>
-                    <button
-                      type="button"
-                      class="holders__act"
-                      :disabled="inboxBusy || (activity?.cardQuota?.giveLeft ?? 0) <= 0"
-                      :title="(activity?.cardQuota?.giveLeft ?? 0) <= 0 ? '今日赠送次数已用完' : '把自己的重复卡送给对方'"
-                      @click.stop="emit('agree-request', row.message)"
-                    >
-                      同意
-                    </button>
-                    <button
-                      type="button"
-                      class="holders__act holders__act--ghost"
-                      :disabled="inboxBusy"
-                      @click.stop="emit('decline-request', row.message)"
-                    >
-                      谢绝
-                    </button>
-                  </template>
-                </li>
-              </ul>
-            </div>
           </div>
         </div>
 
@@ -754,10 +876,13 @@ function collectionRarityColor(rarity: number) {
                 type="button"
                 class="sview__action"
                 :disabled="!!collectionPending"
-                @click="emit('display-collection', pickedCollection, !pickedCollection.displayed)"
+                :title="pickedCollection.displayed ? '当前已在展示中，点击取消展示' : '将这件藏品放到场景展示位'"
+                @click="toggleCollectionDisplay"
               >{{ collectionPending === 'display' ? '处理中' : pickedCollection.displayed ? '取消展示' : '展示' }}</button>
             </div>
-            <p v-else class="sview__hint">还没有这件藏品，川蜀旅途中获得后可激活。</p>
+            <p v-if="collectionError" class="sview__error" role="alert">{{ collectionError }}</p>
+            <p v-else-if="!pickedCollection.owned" class="sview__hint">还没有这件藏品，川蜀旅途中获得后可激活。</p>
+            <p v-else-if="pickedCollection.displayed" class="sview__hint">已在展示中，可随时取消展示</p>
           </div>
         </div>
       </div>
@@ -817,6 +942,12 @@ function collectionRarityColor(rarity: number) {
           <p v-else-if="holdersLoading" class="picker__empty">
             正在查询好友持卡…
           </p>
+          <div v-else-if="holdersError" class="picker__empty">
+            <p>查询失败：{{ holdersError }}</p>
+            <button type="button" class="holders__act" :disabled="holdersLoading" @click="retryHolders">
+              重试
+            </button>
+          </div>
           <p v-else-if="pickerKeyword.trim()" class="picker__empty">
             没有匹配的好友
           </p>
@@ -886,6 +1017,16 @@ function collectionRarityColor(rarity: number) {
         </div>
       </div>
     </Teleport>
+
+    <ConfirmModal
+      :show="!!agreeTarget"
+      title="同意好友求卡"
+      :message="agreeConfirmMessage"
+      confirm-text="同意并赠送"
+      :loading="!!pending?.agreeCard"
+      @confirm="confirmAgree"
+      @cancel="agreeTarget = null"
+    />
   </div>
 </template>
 
@@ -1907,10 +2048,83 @@ function collectionRarityColor(rarity: number) {
   background: transparent;
 }
 /* 收件箱：赠卡 / 求卡消息条 */
-.inbox {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px dashed color-mix(in srgb, var(--ui-ink) 12%, transparent);
+.inbox-panel {
+  padding: 12px 14px;
+}
+.inbox-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  color: var(--ui-ink);
+  background: transparent;
+  cursor: pointer;
+}
+.inbox-panel__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.inbox-panel__badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: #b3542f;
+  background: #fbeee2;
+}
+.letterlog-arrow {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+.inbox-panel__body {
+  margin-top: 8px;
+}
+.inbox-panel__empty {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--ui-subtle);
+}
+.inbox__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.inbox__quota-hint {
+  white-space: normal !important;
+}
+.inbox__quota-hint--warn {
+  color: var(--ui-danger) !important;
+}
+.holders-query {
+  margin-left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.holders-query__error {
+  color: var(--ui-danger);
+}
+.holders-query__refresh {
+  padding: 0 4px;
+  border: none;
+  font-size: 10.5px;
+  color: var(--ui-primary);
+  background: transparent;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.share__why--error {
+  color: var(--ui-danger) !important;
+}
+.sview__error {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ui-danger);
 }
 .inbox__list {
   display: flex;

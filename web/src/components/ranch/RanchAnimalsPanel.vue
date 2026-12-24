@@ -9,7 +9,7 @@ import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
-const { state, loading } = storeToRefs(useRanchStore())
+const { state, loading, busy } = storeToRefs(useRanchStore())
 const { refresh } = useRanchLoader('animals')
 const { disabled, request, requestDirect } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
@@ -47,7 +47,9 @@ const buckets = computed(() => BUCKETS.map(bucket => ({
   seconds: state.value?.buckets?.find((b: any) => Number(b.id) === bucket.id)?.seconds ?? 0,
 })))
 const feedable = computed(() => animals.value.filter(({ animal }) => animal.canFeed))
+// 只有全部可喂养动物都用过普通罐头才禁用普通罐头选项；部分用过时仍可喂剩余可用动物。
 const normalCanUsed = computed(() => feedable.value.every(({ animal }) => animal.limitedCanUsed))
+const partiallyNormalCanUsed = computed(() => feedable.value.some(({ animal }) => animal.limitedCanUsed) && !normalCanUsed.value)
 
 // 只在快照仍有在途产物时补读，正常生产响应已经带回上架后的货架。
 const deliveryAt = computed(() => Math.max(0, ...animals.value.map(({ animal }) => Number(animal.deliveringUntilMs) || 0)))
@@ -73,10 +75,24 @@ const feedHint = computed(() => {
     return '当前没有可喂养的动物'
   if (!buckets.value.some(bucket => Number(bucket.seconds) > 0 && (bucket.id === 7004 || !normalCanUsed.value))) {
     return buckets.value.some(bucket => Number(bucket.seconds) > 0)
-      ? '所选动物均已使用过普通罐头，请改用有机罐头'
+      ? '可喂养动物均已使用过普通罐头，请改用有机罐头'
       : '罐头桶可用时长不足'
   }
   return undefined
+})
+const actionBlockText = computed(() => {
+  if (busyHint.value)
+    return busyHint.value
+  const items: string[] = []
+  if (!hazards.value)
+    items.push(`一键清理：${cleanHint.value}`)
+  if (!canProduce.value)
+    items.push(`一键生产：${produceHint.value}`)
+  if (!canHarvest.value)
+    items.push(`一键收获：${harvestHint.value}`)
+  if (feedHint.value)
+    items.push(`一键喂养：${feedHint.value}`)
+  return items.join('；')
 })
 
 const summary = computed(() => [
@@ -104,7 +120,7 @@ function target(animal: any) {
 
 <template>
   <div class="personal-panel">
-    <RanchGate @retry="refresh">
+    <RanchGate view="animals" @retry="refresh">
       <div class="personal-panel__card farm-card rounded-2xl !p-0">
         <div class="ranch-head panel-sticky">
           <h3 class="flex items-center gap-2 text-lg font-bold">
@@ -115,7 +131,7 @@ function target(animal: any) {
             <NButton :disabled="disabled || !hazards" :title="cleanHint" @click="requestDirect('clean')">
               <span class="i-carbon-clean" />一键清理
             </NButton>
-            <RanchFeedMenu :buckets="buckets" :limited-can-used="normalCanUsed" :disabled="!!feedHint" @feed="(bucketType, produceAfterFeed) => requestDirect('feed', { all: true, bucketType, produceAfterFeed })">
+            <RanchFeedMenu :buckets="buckets" :limited-can-used="normalCanUsed" :limited-can-partially-used="partiallyNormalCanUsed" :disabled="!!feedHint" @feed="(bucketType, produceAfterFeed) => requestDirect('feed', { all: true, bucketType, produceAfterFeed })">
               <NButton aria-haspopup="menu" :disabled="!!feedHint" :title="feedHint">
                 <span class="i-carbon-time" aria-hidden="true" />一键喂养
               </NButton>
@@ -126,7 +142,7 @@ function target(animal: any) {
             <NButton type="primary" :disabled="disabled || !canHarvest" :title="harvestHint" @click="requestDirect('harvest', { all: true })">
               <span class="i-carbon-flash" />一键收获
             </NButton>
-            <NButton circle quaternary title="刷新牧场" aria-label="刷新牧场" :loading="loading" :disabled="disabled" @click="refresh">
+            <NButton circle quaternary title="刷新牧场" aria-label="刷新牧场" :loading="loading" :disabled="disabled || busy" @click="refresh">
               <template #icon>
                 <span class="i-carbon-renew" />
               </template>
@@ -145,8 +161,8 @@ function target(animal: any) {
               <img :src="item.image" alt="" loading="lazy">{{ item.label }}<b>{{ item.value }}</b>
             </span>
           </div>
-          <p v-if="busyHint || (animals.length && feedHint)" class="w-full text-xs text-ink-3" role="status">
-            {{ busyHint || feedHint }}
+          <p v-if="actionBlockText" class="w-full text-xs text-ink-3" role="status">
+            {{ actionBlockText }}
           </p>
         </div>
 

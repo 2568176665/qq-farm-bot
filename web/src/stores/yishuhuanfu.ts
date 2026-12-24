@@ -304,6 +304,8 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
 
   let accountId = ''
   let generation = 0
+  let inflightLoad: Promise<boolean> | null = null
+  let loadSeq = 0
   const catalogAccountId = ref('')
   const recordsAccountId = ref('')
   const friendsAccountId = ref('')
@@ -341,10 +343,11 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
     catalogAccountId.value = ''
     recordsAccountId.value = ''
     friendsAccountId.value = ''
+    inflightLoad = null
     accountId = ''
   }
 
-  async function load(id: string, force = false) {
+  async function load(id: string, force = false): Promise<boolean> {
     const targetId = String(id || '').trim()
     if (!targetId)
       return false
@@ -353,36 +356,58 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
       accountId = targetId
     }
     const gen = generation
-    if (loading.value)
-      return false
+    // 普通轮询可复用非强制在途读取；force（手动刷新/写后回读）必须发起新请求，避免复用写前发出的旧 GET。
+    if (!force && inflightLoad)
+      return inflightLoad
+    const seq = ++loadSeq
+    const isLatestLoad = () => seq === loadSeq
     loading.value = true
-    try {
-      const { data } = await api.get(ACTIVITY_API, { headers: headers(targetId) })
-      if (!isCurrent(targetId, gen) || !data?.ok)
-        return false
-      const incoming = normalizeActivity(responsePayload(data.data))
-      // 快照不携带 cmd 97 目录：保留上一次已加载的真实档位，避免轮询把目录闪回骨架。
-      if (incoming && catalog.value.length && catalogAccountId.value === targetId) {
-        incoming.catalog = catalog.value
-        incoming.catalogLoaded = true
+    const run = (async () => {
+      try {
+        const { data } = await api.get(ACTIVITY_API, { headers: headers(targetId) })
+        if (!isCurrent(targetId, gen) || !isLatestLoad() || !data?.ok) {
+          if (isCurrent(targetId, gen) && isLatestLoad() && !data?.ok)
+            error.value = text(data?.error) || '以薯换福数据加载失败'
+          return false
+        }
+        const incoming = normalizeActivity(responsePayload(data.data))
+        if (!incoming) {
+          if (isCurrent(targetId, gen) && isLatestLoad())
+            error.value = '以薯换福数据格式异常'
+          return false
+        }
+        // 快照不携带 cmd 97 目录：保留上一次已加载的真实档位，避免轮询把目录闪回骨架。
+        if (catalog.value.length && catalogAccountId.value === targetId) {
+          incoming.catalog = catalog.value
+          incoming.catalogLoaded = true
+        }
+        state.value = incoming
+        needsRefresh.value = false
+        error.value = ''
+        // 快照里的目录只是骨架，进入页面后再单独拉一次真实档位与限购。
+        if (force || (!catalog.value.length && catalogAccountId.value !== targetId))
+          void loadCatalog(targetId)
+        void loadShop(targetId)
+        void loadRecords(targetId)
+        return true
       }
-      state.value = incoming
-      needsRefresh.value = false
-      // 快照里的目录只是骨架，进入页面后再单独拉一次真实档位与限购。
-      if (force || (!catalog.value.length && catalogAccountId.value !== targetId))
-        void loadCatalog(targetId)
-      void loadShop(targetId)
-      void loadRecords(targetId)
-      return true
-    }
-    catch (err: any) {
-      if (isCurrent(targetId, gen))
-        error.value = errorMessage(err, '以薯换福数据加载失败')
-      return false
+      catch (err: any) {
+        if (isCurrent(targetId, gen) && isLatestLoad())
+          error.value = errorMessage(err, '以薯换福数据加载失败')
+        return false
+      }
+      finally {
+        if (isCurrent(targetId, gen) && isLatestLoad())
+          loading.value = false
+      }
+    })()
+    inflightLoad = run
+    try {
+      return await run
     }
     finally {
-      if (isCurrent(targetId, gen))
-        loading.value = false
+      if (inflightLoad === run)
+        inflightLoad = null
     }
   }
 
@@ -689,6 +714,10 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
     const targetId = String(id || '').trim()
     if (!targetId || pending.value)
       return false
+    if (needsRefresh.value && (action === 'sell' || action === 'exchange')) {
+      error.value = '请先刷新核对最新余额与额度，再执行出售或兑换'
+      return false
+    }
     const gen = generation
     pending.value = action
     error.value = ''
@@ -696,16 +725,27 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
       const { data } = await api.post(`${ACTIVITY_API}/${action}`, body, { headers: headers(targetId) })
       if (!isCurrent(targetId, gen))
         return false
-      if (!data?.ok)
-        throw new Error(text(data?.error, '操作失败'))
-      // 写操作只发一次，绝不因超时重试猜结果；直接重读权威快照。
-      await load(targetId, true)
+      if (!data?.ok) {
+        const businessError: any = new Error(text(data?.error, '操作失败'))
+        businessError.businessRejected = true
+        throw businessError
+      }
+      // 写操作只发一次，绝不因超时重试猜结果；必须成功重读到权威快照才算确认成功。
+      const loaded = await load(targetId, true)
+      if (loaded === false || !isCurrent(targetId, gen)) {
+        if (isCurrent(targetId, gen)) {
+          error.value = '请求已提交，但余额/额度刷新失败，请先刷新核对'
+          needsRefresh.value = true
+        }
+        return false
+      }
       return true
     }
     catch (err: any) {
       if (isCurrent(targetId, gen)) {
         error.value = errorMessage(err, '操作失败')
-        needsRefresh.value = true
+        // 业务明确拒绝代表写请求未执行，不锁 needsRefresh；网络超时等不确定结果才需要刷新核对。
+        needsRefresh.value = !err?.businessRejected
       }
       return false
     }

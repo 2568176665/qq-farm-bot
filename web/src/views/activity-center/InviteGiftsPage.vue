@@ -38,6 +38,8 @@ const state = ref<GiftEvent | null>(null)
 const pending = ref(false)
 const error = ref('')
 const selected = ref('')
+const exchangeFailed = ref(false)
+const exchangeSubmitted = ref(false)
 const tab = ref<'items' | 'physical'>('items')
 const path = '/api/activity-center/invite-gifts'
 const formatter = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Shanghai' })
@@ -49,6 +51,8 @@ function clear() {
   version++
   selected.value = ''
   error.value = ''
+  exchangeFailed.value = false
+  exchangeSubmitted.value = false
   pending.value = false
   state.value = null
   tab.value = 'items'
@@ -62,20 +66,24 @@ async function refresh(gift?: Gift) {
   const kind = tab.value
   if (gift && (gift.reason || gift.goodsId !== selected.value || !state.value?.[kind].includes(gift)))
     return
-  selected.value = ''
+  // 提交期间保留原 state 与 selected：失败时商品、余额与选中项原样留在屏幕上供原地重试。
   error.value = ''
+  exchangeFailed.value = false
+  exchangeSubmitted.value = false
   pending.value = true
   const options = { headers: { 'x-account-id': id }, timeout: 25000, skipErrorToast: true }
+  let submitted = false
   try {
     if (gift) {
-      // 一次确认只兑一份。即使请求超时也要重新加载后才可再次操作。
+      // 一次确认只兑一份。提交前先冻结 expected 快照。
       const expected = { balance: state.value?.balance, cost: gift.cost, itemId: gift.reward.id, count: gift.reward.count, name: gift.name }
-      state.value = null
       const { data } = await api.post(path + '/exchange', { kind, goodsId: gift.goodsId, expected }, options)
       if (ticket !== version)
         return
       if (!data.ok)
         throw new Error(data.error || '请在游戏中核对兑换结果')
+      submitted = true
+      exchangeSubmitted.value = true
       toast.success(data.data?.message || '已兑换')
     }
     const { data } = await api.get(path, options)
@@ -84,12 +92,19 @@ async function refresh(gift?: Gift) {
     if (!data.ok || !data.data)
       throw new Error(data.error || '暂时无法读取活动')
     state.value = data.data
+    if (gift || exchangeSubmitted.value)
+      selected.value = ''
+    exchangeFailed.value = false
+    exchangeSubmitted.value = false
     if (!data.data[tab.value].length && data.data.physical.length)
       tab.value = 'physical'
   }
   catch (reason) {
-    if (ticket === version)
+    if (ticket === version) {
       error.value = getApiErrorMessage(reason, gift ? '请核对游戏中的兑换结果后再刷新' : '暂时无法读取活动，请刷新')
+      exchangeFailed.value = !!gift && !submitted
+      exchangeSubmitted.value = !!gift && submitted
+    }
   }
   finally {
     if (ticket === version)
@@ -98,7 +113,13 @@ async function refresh(gift?: Gift) {
 }
 
 watch([account, () => user.token], clear, { flush: 'sync' })
-watch(tab, () => { selected.value = '' }, { flush: 'sync' })
+function selectGift(goodsId: string) {
+  selected.value = goodsId
+  error.value = ''
+  exchangeFailed.value = false
+  exchangeSubmitted.value = false
+}
+watch(tab, () => { selected.value = ''; exchangeFailed.value = false; exchangeSubmitted.value = false }, { flush: 'sync' })
 onBeforeUnmount(clear)
 void refresh()
 </script>
@@ -112,7 +133,7 @@ void refresh()
     </header>
     <main>
       <p v-if="!account">请先选择账号</p>
-      <p v-else-if="error" role="alert">{{ error }}</p>
+      <p v-else-if="error && !selected" role="alert">{{ error }}</p>
       <p v-else-if="pending && !state" role="status">正在同步兑换券与商品…</p>
       <template v-if="state">
         <div class="overview">
@@ -150,14 +171,31 @@ void refresh()
                 <small v-if="gift.unlock > state.now">{{ dateLabel(gift.unlock) }} 开放</small>
                 <small v-else-if="!gift.stock && gift.nextTime">下次补货 {{ dateLabel(gift.nextTime) }}</small>
               </div>
-              <button class="exchange" type="button" :disabled="!!gift.reason || pending || selected === gift.goodsId" @click="selected = gift.goodsId">
+              <button class="exchange" type="button" :disabled="!!gift.reason || pending || selected === gift.goodsId" @click="selectGift(gift.goodsId)">
                 {{ gift.reason || '兑换' }}
               </button>
             </div>
             <div v-if="selected === gift.goodsId" class="confirm">
               <p>确认使用 {{ gift.cost }} 张券兑换一份「{{ gift.name }}」？</p>
-              <button type="button" @click="selected = ''">取消</button>
-              <button type="button" class="exchange" :disabled="pending" @click="refresh(gift)">确认兑换</button>
+              <p v-if="error" role="alert" class="confirm-error">
+                {{ exchangeSubmitted ? `${error}（请求已提交，请刷新核对）` : error }}
+              </p>
+              <button type="button" :disabled="pending" @click="selected = ''; error = ''; exchangeFailed = false">取消</button>
+              <button
+                v-if="exchangeFailed"
+                type="button"
+                class="exchange"
+                :disabled="pending"
+                @click="refresh(gift)"
+              >
+                {{ pending ? '兑换中…' : '重试兑换' }}
+              </button>
+              <button v-else-if="exchangeSubmitted" type="button" class="exchange" :disabled="pending" @click="refresh()">
+                刷新核对
+              </button>
+              <button v-else type="button" class="exchange" :disabled="pending" @click="refresh(gift)">
+                {{ pending ? '兑换中…' : '确认兑换' }}
+              </button>
             </div>
           </article>
         </div>
@@ -194,6 +232,8 @@ nav button[aria-pressed=true] { background: var(--ui-surface-solid); color: var(
 .exchange:disabled { color: var(--ui-muted); background: transparent; font-weight: 400; padding: 0; max-width: 7em; }
 .confirm { text-align: right; padding-bottom: 12px; }
 .confirm p { color: var(--ui-ink); text-align: left; margin-bottom: 10px; }
+.confirm .confirm-error { color: var(--ui-danger); }
+.exchange:disabled { opacity: 0.6; }
 .confirm button + button { margin-left: 24px; }
 .hint { margin-bottom: 12px; }
 summary { cursor: pointer; color: var(--ui-primary); padding: 12px 0; }

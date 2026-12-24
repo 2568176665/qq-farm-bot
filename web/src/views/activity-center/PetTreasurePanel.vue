@@ -11,6 +11,7 @@ const { activity: pet, pending, error, notice, stale, plunderRecords } = storeTo
 const dialog = ref<HTMLDialogElement | null>(null)
 const opened = ref(false)
 const view = ref<'home' | 'queue' | 'logs' | 'charms' | 'choose' | 'rules'>('home')
+const ticketRefreshConfirm = ref(false)
 const busy = computed(() => !!pending.value || stale.value || !pet.value?.active)
 const titles = { home: '宝藏护送', queue: '宝藏详情', logs: '护送日志', charms: '锦囊总览', choose: '选择锦囊', rules: '宝藏护送玩法说明' }
 const ready = (t: PetTreasure) => t.status === 3 || (t.status === 2 && t.endTime > 0 && t.endTime <= props.now)
@@ -91,11 +92,28 @@ function open(section: 'home' | 'charms' = 'home') {
 }
 function closed() {
   opened.value = false
+  ticketRefreshConfirm.value = false
   diary.clearNotice()
 }
 function showLogs() {
   view.value = 'logs'
   void diary.readExtra('plunder')
+}
+function refreshStatus() {
+  if (pending.value)
+    return
+  return diary.load(diary.accountId)
+}
+async function performCharmRefresh(payment: 'free' | 'tickets') {
+  const owner = diary.accountId
+  const charms = pet.value?.charms
+  if (!charms)
+    return
+  await diary.operate('refreshCharm', { payment, expectedPaidRefreshCount: charms.paidRefreshCount })
+  if (owner === diary.accountId && !error.value) {
+    ticketRefreshConfirm.value = false
+    view.value = 'choose'
+  }
 }
 async function refreshCharms() {
   if (refreshDisabled.value || !pet.value)
@@ -104,11 +122,19 @@ async function refreshCharms() {
     view.value = 'choose'
     return
   }
-  const owner = diary.accountId
   const charms = pet.value.charms
-  await diary.operate('refreshCharm', { payment: charms.freeRefreshRemaining > 0 ? 'free' : 'tickets', expectedPaidRefreshCount: charms.paidRefreshCount })
-  if (owner === diary.accountId && !error.value)
-    view.value = 'choose'
+  if (charms.freeRefreshRemaining <= 0) {
+    // 付费点券刷新必须先确认，避免误扣点券。
+    diary.clearNotice()
+    ticketRefreshConfirm.value = true
+    return
+  }
+  await performCharmRefresh('free')
+}
+async function confirmTicketRefresh() {
+  if (busy.value)
+    return
+  await performCharmRefresh('tickets')
 }
 async function chooseCharm(charmId: number) {
   const owner = diary.accountId
@@ -116,7 +142,15 @@ async function chooseCharm(charmId: number) {
   if (owner === diary.accountId && !error.value)
     view.value = 'home'
 }
-watch(() => diary.accountId, () => dialog.value?.close())
+watch(() => diary.accountId, () => {
+  ticketRefreshConfirm.value = false
+  dialog.value?.close()
+})
+// 当前护送倒计时归零时 current 由进行中变为空，自动拉取一次服务器最新护送状态。
+watch(current, (next, prev) => {
+  if (prev && next?.id !== prev.id && prev.endTime > 0 && prev.endTime <= props.now)
+    void refreshStatus()
+})
 watch(view, () => dialog.value?.querySelector('.escort-body')?.scrollTo(0, 0), { flush: 'post' })
 defineExpose({ open })
 </script>
@@ -141,7 +175,26 @@ defineExpose({ open })
       </header>
 
       <div class="escort-body">
-        <p v-if="error" class="escort-feedback escort-error" role="alert">
+        <div v-if="ticketRefreshConfirm" class="escort-confirm" role="alertdialog" aria-label="确认点券刷新">
+          <p class="escort-confirm__title">
+            确认使用点券刷新锦囊？
+          </p>
+          <p class="escort-confirm__text">
+            本次将消耗 {{ pet.charms.refreshCost.count }} 点券刷新锦囊（当前点券余额 {{ pet.charms.refreshBalance ?? '暂未读取' }}），确定继续？
+          </p>
+          <p v-if="error" class="escort-confirm__error" role="alert">
+            {{ error }}
+          </p>
+          <div class="escort-confirm__actions">
+            <button type="button" class="escort-button" :disabled="busy" @click="ticketRefreshConfirm = false">
+              取消
+            </button>
+            <button type="button" class="escort-button escort-primary" :disabled="busy" @click="confirmTicketRefresh">
+              {{ pending === 'refreshCharm' ? '刷新中…' : '确认刷新' }}
+            </button>
+          </div>
+        </div>
+        <p v-if="error && !ticketRefreshConfirm" class="escort-feedback escort-error" role="alert">
           {{ error }}
         </p>
         <p v-if="notice" class="escort-feedback" role="status">
@@ -244,10 +297,15 @@ defineExpose({ open })
         </template>
 
         <section v-else-if="view === 'queue'" class="escort-list">
+          <div class="escort-list-heading">
+            <p>待护送宝藏按顺序排队；护送状态需从服务器获取最新进度。</p>
+            <button type="button" class="escort-button escort-primary" :disabled="!!pending" @click="refreshStatus">
+              {{ pending === 'load' ? '刷新中…' : '刷新护送状态' }}
+            </button>
+          </div>
           <div class="escort-counts">
             <span>待护送 <b>{{ waiting.length }}</b></span><span>护送中 <b>{{ underway.length }}</b></span><span>待领取 <b>{{ completed.length }}</b></span>
           </div>
-          <p>待护送宝藏将自动开始护送，无需手动激活。</p>
           <p v-if="!treasures.length" class="escort-empty">
             暂无宝藏，与成年比熊互动后再来看看吧
           </p>
@@ -375,7 +433,7 @@ defineExpose({ open })
           <button type="button" class="escort-text" @click="view = view === 'rules' ? 'home' : 'rules'">
             {{ view === 'rules' ? '返回护送' : '玩法说明' }}
           </button>
-          <button type="button" class="escort-text" :disabled="!!pending" @click="diary.load(diary.accountId)">
+          <button type="button" class="escort-text" :disabled="!!pending" @click="refreshStatus">
             {{ pending === 'load' ? '刷新中…' : '刷新护送状态' }}
           </button>
         </footer>
@@ -496,6 +554,39 @@ defineExpose({ open })
   border-color: #ecc9cb;
   background: var(--ui-danger-soft, #fae9ea);
   color: #a8474e;
+}
+
+.escort-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #c1873a;
+  border-radius: 12px;
+  background: var(--pet-paper);
+}
+
+.escort-confirm__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.escort-confirm__text,
+.escort-confirm__error {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--pet-ink-2);
+}
+
+.escort-confirm__error {
+  color: var(--ui-danger, #a8474e);
+}
+
+.escort-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* ---------- 功能入口 ---------- */

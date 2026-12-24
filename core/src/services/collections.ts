@@ -63,7 +63,7 @@ function conditionsMet(value: string | null, owned: Map<string, any>): boolean {
     });
 }
 
-function normalizeCollections(reply: any): any {
+function normalizeCollections(reply: any, materialBalances?: Map<number, { total: string; locked: string }>): any {
     const detail = (reply.details || []).find((row: any) => row.category === CATEGORY);
     if (!detail) throw new Error('当前账号未返回蓝晶藏品信息');
     const owned = new Map<string, any>((detail.collections || []).map((row: any) => [quantity(row.collection_id), row]));
@@ -84,8 +84,17 @@ function normalizeCollections(reply: any): any {
                         && (starLevel > 0 || BigInt(ownCount) > 0n);
                     const requirements = [...conditionText(row.unlock_condition_ids), ...conditionText(item.unlock_condition_ids)];
                     if (!unlocked && !requirements.length) requirements.push('尚未获得该藏品');
-                    const nextStarCosts = rewards(nextStar?.items_need || null, item.item_id);
-                    const copiesNeeded = nextStarCosts.find(cost => cost.itemId === item.item_id)?.count;
+                    const nextStarCosts = rewards(nextStar?.items_need || null, item.item_id).map(cost => {
+                        // 藏品副本沿用执行校验的口径：取详情里的 own_count（不含 locked 扣减）。
+                        if (cost.itemId === item.item_id) return { ...cost, owned: ownCount, available: ownCount };
+                        const balance = materialBalances?.get(cost.itemId);
+                        // 同步 normalizeCollections 未传入背包余额时保守按 0 可用处理，API 快照会走异步余额补全。
+                        return {
+                            ...cost,
+                            owned: balance ? balance.total : '0',
+                            available: balance ? String(BigInt(balance.total) - BigInt(balance.locked)) : '0',
+                        };
+                    });
                     return {
                         id: item.item_id, name: definition?.name || `藏品${item.item_id}`, description: definition?.desc || '',
                         image: getItemImageById(item.item_id), starLevel, maxStarLevel: 5,
@@ -95,7 +104,8 @@ function normalizeCollections(reply: any): any {
                         wished: (detail.wished || []).some((wish: any) => quantity(wish.collection_id) === String(item.item_id)),
                         requirements,
                         nextStarCosts, unlocked,
-                        canUpgrade: unlocked && starLevel < 5 && !!copiesNeeded && BigInt(quantity(state?.own_count)) >= BigInt(copiesNeeded),
+                        canUpgrade: unlocked && starLevel < 5 && nextStarCosts.length > 0
+                            && nextStarCosts.every(cost => BigInt(cost.available) >= BigInt(cost.count)),
                     };
                 });
             return { id: row.series_id, name: row.series_name, rarity: row.series_rarity, rarityName: rarityNames[row.series_rarity],
@@ -135,10 +145,26 @@ async function readCollectionsReply(): Promise<any> {
     return types.GetCollectionsReply.decode(reply.body);
 }
 
+async function buildCollectionsSnapshot(reply: any): Promise<any> {
+    const initial = normalizeCollections(reply);
+    const bagItemIds = new Set<number>();
+    for (const series of initial.series) {
+        for (const item of series.items) {
+            for (const cost of item.nextStarCosts) {
+                if (cost.itemId !== item.id) bagItemIds.add(cost.itemId);
+            }
+        }
+    }
+    if (!bagItemIds.size) return initial;
+    const warehouse = require('./warehouse');
+    const bag = await warehouse.getBag({ fresh: true });
+    return normalizeCollections(reply, bagBalancesFromReply(bag, [...bagItemIds]));
+}
+
 function getCollectionsSnapshot(options: { fresh?: boolean } = {}): Promise<any> {
-    if (options.fresh) return readCollectionsReply().then(normalizeCollections);
+    if (options.fresh) return readCollectionsReply().then(buildCollectionsSnapshot);
     if (pendingSnapshot) return pendingSnapshot;
-    const request = readCollectionsReply().then(normalizeCollections);
+    const request = readCollectionsReply().then(buildCollectionsSnapshot);
     pendingSnapshot = request;
     request.finally(() => { if (pendingSnapshot === request) pendingSnapshot = null; }).catch(() => {});
     return request;
@@ -158,18 +184,30 @@ function costSignature(costs: any[]): string {
     return costs.map(cost => `${cost?.itemId}:${cost?.count}`).sort().join('|');
 }
 
+function bagBalancesFromReply(bag: any, itemIds: number[]): Map<number, { total: string; locked: string }> {
+    const warehouse = require('./warehouse');
+    const rows = warehouse.getBagItems(bag);
+    const balances = new Map<number, { total: string; locked: string }>();
+    for (const itemId of new Set(itemIds)) {
+        let total = 0n;
+        let locked = 0n;
+        for (const item of rows) {
+            if (Number(item.id) !== itemId) continue;
+            const count = BigInt(quantity(item.count));
+            if (count < 0n) throw collectionError('BALANCE_UNKNOWN', '物品余额无法确认');
+            total += count;
+            if (warehouse.isItemLocked(item)) locked += count;
+        }
+        balances.set(itemId, { total: String(total), locked: String(locked) });
+    }
+    return balances;
+}
+
 async function bagBalance(itemId: number): Promise<any> {
     const warehouse = require('./warehouse');
     const bag = await warehouse.getBag({ fresh: true });
-    let total = 0n;
-    let locked = 0n;
-    for (const item of warehouse.getBagItems(bag).filter((item: any) => Number(item.id) === itemId)) {
-        const count = BigInt(quantity(item.count));
-        if (count < 0n) throw collectionError('BALANCE_UNKNOWN', '物品余额无法确认');
-        total += count;
-        if (warehouse.isItemLocked(item)) locked += count;
-    }
-    return { resourceKey: `item:${itemId}`, state: 'known', total: String(total), locked: String(locked) };
+    const balance = bagBalancesFromReply(bag, [itemId]).get(itemId) || { total: '0', locked: '0' };
+    return { resourceKey: `item:${itemId}`, state: 'known', total: balance.total, locked: balance.locked };
 }
 
 async function prepareCollectionUpgrade(input: any): Promise<any> {
@@ -235,21 +273,21 @@ async function upgradeCollection(input: any): Promise<any> {
         const owned = detail.collections.find((item: any) => Number(item.collection_id) === plan.item.id);
         Object.assign(owned, { star_level: reply.star_level, own_count: reply.own_count });
         detail.current_score = reply.current_score;
-        return { snapshot: normalizeCollections(plan.raw), costs: plan.costs };
+        return { snapshot: await buildCollectionsSnapshot(plan.raw), costs: plan.costs };
     });
 }
 
 async function claimCollectionRewards(): Promise<any> {
     return serializeMutation(async () => {
         const raw = await readCollectionsReply();
-        const snapshot = normalizeCollections(raw);
+        const snapshot = await buildCollectionsSnapshot(raw);
         const eligible = snapshot.milestones.filter((row: any) => row.reached && !row.claimed);
         if (!eligible.length) return { snapshot, skipped: true };
         const reply = await sendCollectionMutation('ClaimCollectionReward', { category: CATEGORY });
         if (reply.current_score < snapshot.score || reply.claimed_reward_score < eligible.at(-1).score || reply.claimed_reward_score > reply.current_score) unconfirmed();
         const detail = raw.details.find((detail: any) => detail.category === CATEGORY);
         Object.assign(detail, { current_score: reply.current_score, claimed_reward_score: reply.claimed_reward_score });
-        return { snapshot: normalizeCollections(raw), claimedScores: reply.claimed_scores, rewards: (reply.total_rewards || []).map((item: any) => ({ id: Number(item.id), name: getItemById(Number(item.id))?.name || `物品${item.id}`, count: quantity(item.count) })) };
+        return { snapshot: await buildCollectionsSnapshot(raw), claimedScores: reply.claimed_scores, rewards: (reply.total_rewards || []).map((item: any) => ({ id: Number(item.id), name: getItemById(Number(item.id))?.name || `物品${item.id}`, count: quantity(item.count) })) };
     });
 }
 
@@ -269,7 +307,7 @@ async function setCollectionDisplay(input: any): Promise<any> {
         const slot = reply.display_slot;
         if (slot?.slot_type !== DISPLAY_SLOT || slot.display?.category !== CATEGORY || Number(slot.display.item_id) !== target) unconfirmed();
         raw.display_slots = [...(raw.display_slots || []).filter((row: any) => row.slot_type !== DISPLAY_SLOT), slot];
-        return { snapshot: normalizeCollections(raw) };
+        return { snapshot: await buildCollectionsSnapshot(raw) };
     });
 }
 

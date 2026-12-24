@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { saveBulkAccountSettings } from '../src/utils/bulk-account-settings.mjs'
+import { saveBulkAccountSettings, saveBulkAccountSettingsBatch } from '../src/utils/bulk-account-settings.mjs'
 
 function copy(value) {
   return structuredClone(value)
@@ -96,4 +96,70 @@ test('服务端未确认 saved=true 时抛错', async () => {
     () => saveBulkAccountSettings(api, 'acc-1', { automation: { farm: true } }),
     /写入失败/,
   )
+})
+
+test('批量复制同时带上好友间隔 friendMin/friendMax 且未传字段保持兼容', async () => {
+  const initial = {
+    intervals: { farmMin: 5, farmMax: 10, friendMin: 10, friendMax: 15 },
+    automation: {},
+  }
+  const source = {
+    intervals: { farmMin: 2, farmMax: 4, friendMin: 30, friendMax: 45 },
+    automation: { friend: true },
+  }
+  const api = createMockApi(initial)
+  await saveBulkAccountSettings(api, 'acc-3', source, {})
+  const postCall = api.calls.find(call => call.method === 'POST')
+  assert.deepEqual(postCall.payload.intervals, { farmMin: 2, farmMax: 4, friendMin: 30, friendMax: 45 })
+})
+
+test('校验不一致错误映射为中文字段名且不暴露 automation.xxx 原始键', async () => {
+  const stored = { plantingStrategy: 'level', automation: { farm: false, friend_steal: false }, intervals: {} }
+  const api = {
+    async get() { return { data: { ok: true, data: copy(stored) } } },
+    async post() {
+      return { data: { ok: true, saved: true, data: copy(stored) } }
+    },
+  }
+  await assert.rejects(
+    () => saveBulkAccountSettings(api, 'acc-1', {
+      plantingStrategy: 'max_exp',
+      automation: { farm: true, friend_steal: true },
+      intervals: { friendMin: 30, friendMax: 50 },
+    }),
+    (error) => {
+      assert.doesNotMatch(error.message, /automation\.[a-z_]+/)
+      assert.doesNotMatch(error.message, /intervals\.friendMin/)
+      assert.match(error.message, /种植策略/)
+      assert.match(error.message, /自动种植收获|自动偷菜/)
+      assert.equal(error.savedToServer, true)
+      return true
+    },
+  )
+})
+
+test('批量保存支持 onProgress 进度回调与 shouldCancel 取消后续账号', async () => {
+  const api = createMockApi({ plantingStrategy: 'level', automation: {} })
+  const progress = []
+  const result = await saveBulkAccountSettingsBatch(
+    api,
+    [
+      { id: 'a1', name: '账号一' },
+      { id: 'a2', name: '账号二' },
+      { id: 'a3', name: '账号三' },
+    ],
+    { plantingStrategy: 'max_profit', automation: { farm: true } },
+    {
+      onProgress(current, total, accountName) {
+        progress.push([current, total, accountName])
+      },
+      shouldCancel: () => api.calls.some(call => call.method === 'POST'),
+    },
+  )
+
+  assert.deepEqual(progress, [[1, 3, '账号一']])
+  assert.equal(result.cancelled, true)
+  assert.equal(result.succeededCount, 1)
+  assert.equal(result.cancelledCount, 2)
+  assert.deepEqual(result.successes, ['账号一'])
 })

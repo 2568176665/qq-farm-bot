@@ -40,6 +40,7 @@ defineEmits<{ refresh: [] }>()
         :title="`${currency.name}：${currency.amount === null ? '余额未确认' : currency.amount.toLocaleString()}`"
       >
         <CommerceItemImage :src="currency.image" :alt="currency.name" size="sm" />
+        <span class="shop-currency__name">{{ currency.name || '货币' }}</span>
         <b>{{ currency.amount === null ? '--' : currency.amount.toLocaleString() }}</b>
       </span>
       <NButton secondary circle :loading="loading" :disabled="disabled" :title="refreshLabel" :aria-label="refreshLabel" @click="$emit('refresh')">
@@ -115,6 +116,11 @@ defineEmits<{ refresh: [] }>()
   height: 24px;
   border: 0;
   background: transparent;
+}
+
+.shop-currency__name {
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 
 .shop-currency b {

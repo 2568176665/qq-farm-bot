@@ -42,7 +42,7 @@ function handleShowChange(value: boolean) {
     :show="props.show"
     :mask-closable="props.maskClosable"
     :close-on-esc="props.closeOnEsc"
-    :auto-focus="false"
+    :auto-focus="true"
     @update:show="handleShowChange"
   >
     <NCard

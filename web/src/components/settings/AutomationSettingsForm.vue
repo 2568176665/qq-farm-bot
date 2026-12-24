@@ -314,11 +314,17 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_push" class="automation-setting-item" label="推送触发巡田" />
             </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.skip_own_weed_bug" class="automation-setting-item" label="巡田时跳过一键务农" />
+            <div class="automation-setting-item automation-switch-item">
+              <BaseSwitch v-model="settings.automation.skip_own_weed_bug" label="巡田时跳过一键务农（开启 = 跳过）" />
+              <p class="automation-switch-hint">
+                开启后自动巡田跳过除草、除虫、浇水等一键务农动作（手动点「一键务农」不受影响）；关闭则巡田时正常执行。
+              </p>
             </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.skip_auto_social_cleanup" class="automation-setting-item" label="巡田时保留农场放置道具" />
+            <div class="automation-setting-item automation-switch-item">
+              <BaseSwitch v-model="settings.automation.skip_auto_social_cleanup" label="巡田时保留农场放置道具（开启 = 保留不清理）" />
+              <p class="automation-switch-hint">
+                开启后自动巡田只保留烟花/小兔子/大葱等已放置道具留给你手动处理，不再顺手清掉；不影响除草浇水等务农。关闭则自动清理。
+              </p>
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.land_upgrade" class="automation-setting-item" label="自动升级土地" />
@@ -529,17 +535,14 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.friend_bad" class="automation-setting-item" label="自动捣乱" />
               </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_help_exp_limit" class="automation-setting-item" label="经验满不帮忙" />
+              <div class="automation-setting-item automation-switch-item">
+                <BaseSwitch v-model="settings.automation.friend_help_exp_limit" label="经验满不帮忙（开启 = 经验满后停止帮忙）" />
+                <p class="automation-switch-hint">
+                  开启后达到好友互动经验上限就不再帮忙；关闭则经验满仍继续帮忙。
+                </p>
               </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" class="automation-setting-item" label="护主犬经验满仍帮忙" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_item_auto_place" class="automation-setting-item" label="自动投放道具" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.close_friend_auto_reward" class="automation-setting-item" label="自动领取密友升级奖励" />
               </div>
             </div>
 
@@ -547,52 +550,95 @@ const ranchFeedStages = [
               好友的作物成熟后先等这么久再偷；填 0 表示成熟即偷。「不偷的好友」在好友页「不偷的好友」页签里维护。
             </p>
 
-            <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-ink-3">
-              每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。
-            </p>
-
-            <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-info-border pt-3">
-              <NSelect
-                v-model:value="settings.friendItemAutoPlaceGids"
-                multiple
-                filterable
-                clearable
-                :options="friendItemOptions"
-                :loading="friendStore.loading"
-                placeholder="选择要投放的好友（可多选）"
-              />
-              <p v-if="friendStore.friendsError" class="text-xs text-danger">
-                {{ friendStore.friendsError }} <button type="button" @click="loadPlacementOptions">
-                  重试
-                </button>
-              </p>
-              <NSelect
-                v-model:value="settings.friendItemAutoPlaceItemIds"
-                multiple
-                :options="friendItemItemOptions"
-                :loading="friendStore.interactionItemsLoading"
-                placeholder="留空自动选择可用道具，或指定投放道具"
-              />
-              <p v-if="friendStore.interactionItemsError" class="text-xs text-danger">
-                {{ friendStore.interactionItemsError }} <button type="button" @click="loadPlacementOptions">
-                  重试
-                </button>
-              </p>
-              <div class="flex items-center gap-2">
-                <span class="text-xs text-ink-2">扫描间隔（分钟）</span>
-                <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
+            <!-- 道具投放组：与下方奖励领取组分开，避免混淆作用场景 -->
+            <div class="mt-3 border-t border-info-border pt-3">
+              <h5 class="text-xs text-info font-semibold">
+                道具投放组（把道具放到好友农场）
+              </h5>
+              <div class="automation-setting-item automation-switch-item mt-2">
+                <BaseSwitch v-model="settings.automation.friend_item_auto_place" label="自动投放道具" />
+                <p class="automation-switch-hint">
+                  随好友巡查执行：只投给本组选定的好友、可指定或自动选背包道具，每轮每位好友放一种（场景：给指定好友农场投放道具）。
+                </p>
               </div>
-              <p class="text-xs text-ink-3">
-                只投给选中的好友（黑名单优先）。不指定道具时自动选择背包中的可用农场道具；每轮每位好友投放一种。道具从自己背包扣除，达到上限时跳过。
+
+              <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-info-border pt-3">
+                <NSelect
+                  v-model:value="settings.friendItemAutoPlaceGids"
+                  multiple
+                  filterable
+                  clearable
+                  :options="friendItemOptions"
+                  :loading="friendStore.loading"
+                  placeholder="选择要投放的好友（可多选）"
+                />
+                <p v-if="friendStore.friendsError" class="text-xs text-danger">
+                  {{ friendStore.friendsError }} <button type="button" @click="loadPlacementOptions">
+                    重试
+                  </button>
+                </p>
+                <NSelect
+                  v-model:value="settings.friendItemAutoPlaceItemIds"
+                  multiple
+                  :options="friendItemItemOptions"
+                  :loading="friendStore.interactionItemsLoading"
+                  placeholder="留空自动选择可用道具，或指定投放道具"
+                />
+                <p v-if="friendStore.interactionItemsError" class="text-xs text-danger">
+                  {{ friendStore.interactionItemsError }} <button type="button" @click="loadPlacementOptions">
+                    重试
+                  </button>
+                </p>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs text-ink-2">扫描间隔（分钟）</span>
+                  <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
+                </div>
+                <p class="text-xs text-ink-3">
+                  只投给选中的好友（黑名单优先）。不指定道具时自动选择背包中的可用农场道具；每轮每位好友投放一种。道具从自己背包扣除，达到上限时跳过。
+                </p>
+              </div>
+            </div>
+
+            <!-- 奖励领取组：与上方投放组及下方密友玩法定时模块区分 -->
+            <div class="mt-3 border-t border-info-border pt-3">
+              <h5 class="text-xs text-info font-semibold">
+                密友奖励领取组（只领奖，不放道具）
+              </h5>
+              <div class="automation-setting-item automation-switch-item mt-2">
+                <BaseSwitch v-model="settings.automation.close_friend_auto_reward" label="自动领取密友升级奖励" />
+                <p class="automation-switch-hint">
+                  随好友巡查每 30 分钟跑一次，只领密友升级类奖励（场景：日常巡查顺带补领升级奖励）。
+                </p>
+              </div>
+              <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-ink-3">
+                每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。
               </p>
             </div>
 
             <div class="mt-3 space-y-3 border-t border-info-border pt-3">
+              <div>
+                <h5 class="text-xs text-info font-semibold">
+                  密友玩法定时模块（独立间隔同时管投放与领取）
+                </h5>
+                <p class="mt-1 text-xs text-ink-3">
+                  上面「自动投放道具 / 自动领取密友升级奖励」跟好友巡查走；这里开启后按下方「执行间隔」独立运行，同时处理「对选定好友放互动道具」和「领取互动 / 等级提升奖励」。
+                </p>
+              </div>
               <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" class="automation-setting-item" label="好友互动自动化（密友玩法）" />
               <template v-if="settings.automation.close_friend_auto_enabled">
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" class="automation-setting-item" label="对选定好友放互动道具" />
-                  <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" class="automation-setting-item" label="领取互动 / 等级提升奖励" />
+                  <div class="automation-setting-item automation-switch-item">
+                    <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="对选定好友放互动道具" />
+                    <p class="automation-switch-hint">
+                      投放作用：按本模块间隔给下方选定好友逐个放互动道具（会核对每周亲密度额度）。
+                    </p>
+                  </div>
+                  <div class="automation-setting-item automation-switch-item">
+                    <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" label="领取互动 / 等级提升奖励" />
+                    <p class="automation-switch-hint">
+                      领取作用：领取互动记录中的密友奖励条目（不限升级类，含各类互动奖励）。
+                    </p>
+                  </div>
                 </div>
                 <BaseInput
                   v-model.number="settings.automation.close_friend_auto_interval_minutes"
@@ -882,10 +928,18 @@ const ranchFeedStages = [
       </div>
     </div>
 
-    <div v-if="!hideSave" class="flex justify-end gap-2 border-t pt-3">
-      <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
-        保存自动控制
-      </BaseButton>
+    <div v-if="!hideSave" class="border-t pt-3 space-y-2">
+      <p
+        v-if="!inRanch && (settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal)"
+        class="text-right text-xs text-warning"
+      >
+        提示：保存后将立即检查并按配置自动购买化肥（会消耗游戏货币），购买结果会在保存结果之外单独展示。
+      </p>
+      <div class="flex justify-end gap-2">
+        <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
+          保存自动控制
+        </BaseButton>
+      </div>
     </div>
   </div>
 </template>
@@ -929,6 +983,19 @@ const ranchFeedStages = [
   flex-direction: column;
   align-items: stretch;
   gap: 0.5rem;
+}
+
+.automation-switch-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.automation-switch-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-muted);
 }
 
 @media (max-width: 1279px) {

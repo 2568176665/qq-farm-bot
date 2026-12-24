@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import BaseBadge from '@/components/ui/BaseBadge.vue'
 import MutantAnimationOverlay from '@/components/MutantAnimationOverlay.vue'
+import { getLandGrowthProgressPercent } from '@/utils/farm-batch'
 
 const props = withDefaults(defineProps<{
   land: any
@@ -77,17 +78,13 @@ const purpleCrystalResonancePercent = computed(() => (
   Math.max(0, Number(land.value?.purpleCrystalResonanceExpBonus) || 0) / 100
 ))
 
-const growProgress = computed(() => {
-  const matureInSec = land.value.matureInSec || 0
-  const totalGrowTime = land.value.totalGrowTime || 0
-
-  if (totalGrowTime <= 0 || matureInSec <= 0) {
-    return 0
-  }
-
-  const progress = Math.min(100, Math.max(0, (matureInSec / totalGrowTime) * 100))
-  return progress
-})
+/** 已生长进度百分比：越接近成熟越满（与 FarmLandCard 共用同一算法）。 */
+const growProgress = computed(() => getLandGrowthProgressPercent(land.value))
+const showGrowthBar = computed(() => (
+  Number(land.value?.totalGrowTime) > 0
+  && !['locked', 'empty'].includes(String(land.value?.status || ''))
+  && land.value?.unlocked !== false
+))
 
 function getLandStatusClass(land: any) {
   const status = land.status
@@ -360,13 +357,24 @@ function markMutantIconFailed(effect: any) {
       </span>
     </div>
 
-    <!-- Cartoon progress bar -->
-    <div v-if="land.matureInSec > 0 && land.totalGrowTime > 0" class="w-full px-2">
-      <div class="farm-progress">
+    <!-- Cartoon progress bar（已生长比例，越接近成熟越满） -->
+    <div v-if="showGrowthBar" class="w-full px-2">
+      <div
+        class="farm-progress"
+        role="progressbar"
+        :aria-label="`生长进度 ${growProgress}%`"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        :aria-valuenow="growProgress"
+        :title="`生长进度 ${growProgress}% · 剩余 ${formatTime(Number(land.matureInSec) || 0) || '即将成熟'}`"
+      >
         <div
           class="farm-progress-fill"
           :style="{ width: `${growProgress}%` }"
         />
+      </div>
+      <div class="mt-0.5 text-center text-[9px] text-ink-3 leading-tight">
+        生长进度 {{ growProgress }}%
       </div>
     </div>
 

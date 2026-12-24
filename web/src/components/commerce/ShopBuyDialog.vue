@@ -6,6 +6,7 @@ import { NModal } from 'naive-ui/es/modal'
 import { NInputNumber } from 'naive-ui/es/input-number'
 import CommerceItemImage from './CommerceItemImage.vue'
 import RarityStars from './RarityStars.vue'
+import { purchaseMaxCount } from '@/utils/purchase-count'
 
 export interface BuyDialogItem {
   key: string
@@ -17,6 +18,8 @@ export interface BuyDialogItem {
   currencyName: string
   currencyImage: string
   limitRemaining: number | null
+  /** 已知当前货币余额时用于计算可负担上限；未知/缺省时不按余额截断。 */
+  balance?: number | null
   owned: boolean
   /** 只能买一件（如宠物/装扮每账号限一个）：隐藏数量选择，固定 1 件 */
   singleOnly?: boolean
@@ -26,6 +29,7 @@ const props = defineProps<{
   show: boolean
   item: BuyDialogItem | null
   pending?: boolean
+  error?: string
 }>()
 const emit = defineEmits<{
   'update:show': [value: boolean]
@@ -34,12 +38,37 @@ const emit = defineEmits<{
 
 const count = ref(1)
 const maxCount = computed(() => {
-  const limit = props.item?.limitRemaining
-  return Math.max(1, Math.min(limit && limit > 0 ? limit : 999, 999))
+  const item = props.item
+  if (!item)
+    return 0
+  let limit = item.limitRemaining ?? null // 保留 0：已达限购，不是不限购
+  if (item.singleOnly)
+    limit = limit == null ? 1 : Math.min(1, limit)
+  return purchaseMaxCount({
+    limitRemaining: limit,
+    cap: 999,
+    costs: item.price > 0 && item.balance != null ? [{ count: item.price, balance: item.balance }] : [],
+  })
 })
 watch(() => [props.show, props.item?.key], () => { count.value = 1 })
 watch(() => props.item?.singleOnly, (single) => { if (single) count.value = 1 }, { immediate: true })
-const total = computed(() => (props.item?.price || 0) * count.value)
+watch(maxCount, (max) => { if (max >= 1 && count.value > max) count.value = max })
+const effectiveCount = computed(() => maxCount.value < 1 ? 0 : props.item?.singleOnly ? 1 : Math.max(1, Math.min(maxCount.value, count.value || 1)))
+const total = computed(() => (props.item?.price || 0) * effectiveCount.value)
+const limitNotice = computed(() => {
+  const item = props.item
+  if (!item)
+    return ''
+  if (item.limitRemaining === 0)
+    return '已达限购，暂不可购买'
+  if (maxCount.value < 1)
+    return item.balance != null && item.price > item.balance ? `${item.currencyName}余额不足` : '当前商品不可购买'
+  if (item.singleOnly)
+    return '每件商品限购 1 件'
+  return item.limitRemaining != null
+    ? `限购剩余 ${item.limitRemaining} 件 · 当前最多可买 ${maxCount.value} 件`
+    : `当前最多可买 ${maxCount.value} 件`
+})
 
 /** 品质文字标签，与宠物卡片/图鉴一致：普通 / 稀有 / 珍品 / 天工 */
 const RARITY_NAMES = ['', '普通', '稀有', '珍品', '天工']
@@ -53,12 +82,18 @@ function rarityColor(rarity: number): string {
 }
 
 function close() { if (!props.pending) emit('update:show', false) }
-function confirm() { emit('confirm', Math.max(1, Math.min(maxCount.value, count.value))) }
+function confirm() {
+  if (props.pending || maxCount.value < 1 || !props.item)
+    return
+  const next = Math.floor(Number(count.value) || 1)
+  count.value = Math.max(1, Math.min(maxCount.value, next))
+  emit('confirm', props.item.singleOnly ? 1 : count.value)
+}
 </script>
 
 <template>
   <NModal :show="show" preset="card" :title="`购买${item?.name || '商品'}`" class="buy-dialog" :bordered="false"
-    :mask-closable="!pending" @update:show="(v: boolean) => { if (!v) close() }">
+    :closable="!pending" :mask-closable="!pending" :close-on-esc="!pending" @update:show="(v: boolean) => { if (!v) close() }">
     <div v-if="item" class="buy-body">
       <div class="buy-item">
         <CommerceItemImage :src="item.image" :alt="item.name" size="lg" />
@@ -85,8 +120,9 @@ function confirm() { emit('confirm', Math.max(1, Math.min(maxCount.value, count.
       </div>
       <div v-if="!item.singleOnly" class="buy-line">
         <span>数量</span>
-        <NInputNumber v-model:value="count" :min="1" :max="maxCount" size="small" :disabled="pending" />
+        <NInputNumber v-model:value="count" :min="1" :max="Math.max(1, maxCount)" size="small" :disabled="pending || maxCount < 1" />
       </div>
+      <p class="buy-limit" :class="{ 'is-blocked': maxCount < 1 }">{{ limitNotice }}</p>
       <div class="buy-line buy-line--total">
         <span>{{ item.singleOnly ? '价格' : '合计' }}</span>
         <span class="buy-price">
@@ -96,11 +132,12 @@ function confirm() { emit('confirm', Math.max(1, Math.min(maxCount.value, count.
         </span>
       </div>
       <p class="buy-hint">价格与限购由游戏服务器最终复核，请勿重复点击。</p>
+      <p v-if="error" class="buy-error" role="alert">{{ error }}</p>
     </div>
     <template #footer>
       <div class="buy-foot">
         <NButton :disabled="pending" @click="close">取消</NButton>
-        <NButton type="primary" :loading="pending" :disabled="pending" @click="confirm">确认购买</NButton>
+        <NButton type="primary" :loading="pending" :disabled="pending || maxCount < 1" @click="confirm">确认购买</NButton>
       </div>
     </template>
   </NModal>
@@ -129,6 +166,9 @@ function confirm() { emit('confirm', Math.max(1, Math.min(maxCount.value, count.
 .buy-price { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-warning, #e0a33e); }
 .buy-price b { font-size: 16px; font-variant-numeric: tabular-nums; }
 .buy-price small { opacity: 0.65; }
+.buy-limit { margin: 0; font-size: 12px; color: var(--ui-muted); }
+.buy-limit.is-blocked { color: var(--ui-danger); font-weight: 600; }
+.buy-error { margin: 0; padding: 8px 10px; border-radius: 8px; color: var(--ui-danger); background: var(--ui-danger-soft); font-size: 12px; }
 .buy-hint { margin: 0; font-size: 11px; opacity: 0.6; }
 .buy-foot { display: flex; justify-content: flex-end; gap: 10px; }
 </style>

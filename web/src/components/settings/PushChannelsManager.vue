@@ -3,7 +3,7 @@ import type { OfflineChannelConfig, OfflineConfig, PushChannelChange } from '@/s
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import { NSwitch } from 'naive-ui/es/switch'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -308,8 +308,17 @@ function handleSaveChannel() {
   })
 }
 
+async function openQqBotConfig() {
+  listOpen.value = false
+  await nextTick()
+  document.getElementById('settings-qqbot')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  toast.info('已定位到下方「QQ 机器人推送」配置区（启停请在配置区内单独设置）')
+}
+
 function handleClearChannel() {
   if (!editingChannel.value || modalBusy.value)
+    return
+  if (!window.confirm('清空将删除已保存的凭证并停用该渠道，确定清空吗？'))
     return
   const target = editingChannel.value
   const label = editingLabel.value
@@ -418,19 +427,27 @@ function handleClearChannel() {
             <button
               type="button"
               class="push-channel-row__main"
-              @click="handleToggleQqBot(!qqBotEnabled)"
+              @click="openQqBotConfig"
             >
               <span class="push-channel-row__name">QQ 机器人推送</span>
               <span
                 class="push-channel-row__state"
                 :class="qqBotEnabled
                   ? 'push-channel-row__state--on'
-                  : 'push-channel-row__state--empty'"
+                  : 'push-channel-row__state--off'"
               >
                 {{ qqBotEnabled ? '已启用' : '未启用' }}
               </span>
             </button>
-            <div class="inline-flex items-center">
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                class="push-channel-edit-btn"
+                :disabled="qqBotToggling"
+                @click="openQqBotConfig"
+              >
+                配置
+              </button>
               <NSwitch
                 :value="qqBotEnabled"
                 :disabled="saving || qqBotToggling"
@@ -461,6 +478,13 @@ function handleClearChannel() {
             </button>
 
             <div class="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                class="push-channel-edit-btn"
+                @click="openChannelEditor(item.value)"
+              >
+                配置
+              </button>
               <div
                 v-if="supportsChannels"
                 class="inline-flex items-center"

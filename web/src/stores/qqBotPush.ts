@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 
 export interface QqBotPushUser {
   openid: string
@@ -116,6 +116,8 @@ export const useQqBotPushStore = defineStore('qqBotPush', () => {
   })
   const loading = ref(false)
   const loaded = ref(false)
+  const detailsError = ref('')
+  let lastDetails: QqBotPushDetails = { records: [], queue: [], media: [] }
   let pollTimer: ReturnType<typeof setInterval> | null = null
 
   function applyData(data: any) {
@@ -147,13 +149,20 @@ export const useQqBotPushStore = defineStore('qqBotPush', () => {
   }
 
   async function fetchDetails(): Promise<QqBotPushDetails> {
-    const empty: QqBotPushDetails = { records: [], queue: [], media: [] }
+    detailsError.value = ''
     try {
-      const { data } = await api.get('/api/settings/qq-bot-push/details')
-      return data?.ok && data?.data ? data.data : empty
-    } catch {
-      return empty
+      const { data } = await api.get('/api/settings/qq-bot-push/details', { skipErrorToast: true } as any)
+      if (data?.ok && data?.data) {
+        lastDetails = data.data
+        return data.data
+      }
+      detailsError.value = getApiErrorMessage(data, '读取推送明细失败')
     }
+    catch (e: any) {
+      detailsError.value = getApiErrorMessage(e, '读取推送明细失败，请检查网络后重试')
+    }
+    // 失败时保留上次已加载的记录，由 UI 展示错误与重试入口而非假空态。
+    return lastDetails
   }
 
   async function deleteRecords(dateKey: string): Promise<QqBotPushDetails | null> {
@@ -162,7 +171,7 @@ export const useQqBotPushStore = defineStore('qqBotPush', () => {
   }
 
   async function testSend() {
-    const { data } = await api.post('/api/settings/qq-bot-push/test')
+    const { data } = await api.post('/api/settings/qq-bot-push/test', {}, { skipErrorToast: true } as any)
     return data
   }
 
@@ -212,6 +221,7 @@ export const useQqBotPushStore = defineStore('qqBotPush', () => {
     status,
     loading,
     loaded,
+    detailsError,
     ensureLoaded,
     setChannelEnabled,
     fetch,
