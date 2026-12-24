@@ -45,6 +45,7 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'collectionpb.proto'),
         getResourcePath('proto', 'interactpb.proto'),
         getResourcePath('proto', 'activitypb.proto'),
+        getResourcePath('proto', 'snow-wish.proto'),
         getResourcePath('proto', 'muge.proto'),
         getResourcePath('proto', 'seasonpb.proto'),
         getResourcePath('proto', 'solartermspb.proto'),
@@ -138,6 +139,16 @@ async function loadProto(): Promise<void> {
     ]) {
         types[`CardBook${name}`] = root.lookupType(`gamepb.cardbookpb.${name}`);
     }
+
+    types.AutumnOperateRequest = root.lookupType('gamepb.activitypb.AutumnOperateRequest');
+    types.WishOperateRequest = root.lookupType('gamepb.activitypb.WishOperateRequest');
+    for (const name of ['MugeListReply', 'MugeOperateRequest', 'MugeOperateReply']) {
+        types[name] = root.lookupType(`gamepb.activitypb.${name}`);
+    }
+
+    types.MilkTeaOperateReply = root.lookupType('gamepb.activitypb.MilkTeaOperateReply');
+    types.MilkTeaGetGroupReply = root.lookupType('gamepb.activitypb.MilkTeaGetGroupReply');
+    types.MilkTeaOperateRequest = root.lookupType('gamepb.activitypb.MilkTeaOperateRequest');
     types.PlayerLoginRequest = root.lookupType('gamepb.userpb.PlayerLoginRequest');
     types.PlayerLoginReply = root.lookupType('gamepb.userpb.PlayerLoginReply');
     types.PlayerSceneLoginRequest = root.lookupType('gamepb.globalscenepb.PlayerSceneLoginRequest');

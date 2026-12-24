@@ -8,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
 import ShareRewardActivity from '@/components/activity/ShareRewardActivity.vue'
 import { isYishuWindowOpen } from '@/constants/yishuhuanfu-window'
+import SnowWishActivityPanel from '@/components/activity/SnowWishActivityPanel.vue'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
@@ -49,9 +50,9 @@ const stellarDetailsAvailable = computed(() => !!(season.value || shop.value || 
 
 const GAMEPLAY_KEYS: ActivityGameplayKey[] = [
   'stellar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge',
-  'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village',
+  'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village', 'snowwish',
 ]
-const DETAIL_SKIP_GAMEPLAYS = ['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village']
+const DETAIL_SKIP_GAMEPLAYS = ['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village', 'snowwish']
 
 function accountId() {
   return String(currentAccountId.value || '')
@@ -351,6 +352,7 @@ onUnmounted(() => {
   <ChuanShuActivityPage v-else-if="selectedActivity === 'chuanshu'" @back="goBack" />
   <FriendRecallPage v-else-if="selectedActivity === 'friend-recall'" :activity-id="selectedInstanceId" @back="goBack" />
   <SnowVillagePage v-else-if="selectedActivity === 'snow-village'" :activity-id="selectedInstanceId || undefined" @back="goBack" />
+  <SnowWishActivityPanel v-else-if="selectedActivity === 'snowwish'" @back="goBack" />
 </template>
 
 <style>

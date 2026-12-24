@@ -17,6 +17,10 @@ const {
     normalizeMysteryShopSeedTiers,
     normalizeMysteryShopSeedIds,
 } = require('../../config/mystery-shop-policy');
+const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
+const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
+const { normalizeQingMeiSwitches } = require('../../config/qingmei-activity-window');
+const { normalizeSnowWishSwitches } = require('../../config/snow-wish-activity-window');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -151,6 +155,26 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
         skip_auto_social_cleanup: false,
         show_manual_fertilizer: true,
+        /** 藏品评分达标后自动领取档位奖励（一次打包领所有达标档） */
+        travel_auto_claim_collection_score: true,
+        // 宠物看护：看护剩余时长不足目标天数时自动买狗粮并喂食；默认只花金币，点券需另开开关，钻石永不自动花。
+        pet_auto_feed: true,
+        pet_auto_feed_target_days: 3,
+        pet_auto_feed_use_coupon: false,
+        /** 琼酿换万金：每日自动领取黑布林种子 */
+        qingmei_auto_claim_seed: true,
+        /** 琼酿换万金：自动酿造并分享出售 */
+        qingmei_auto_brew_sell: true,
+        /** 琼酿换万金：自动用点券买特惠商城每日限购黑布林礼包（涉及付费货币，默认关） */
+        qingmei_auto_buy_coupon: false,
+        /** 琼酿换万金：自动用钻石买特惠商城永久限购黑布林礼包（涉及付费货币，默认关） */
+        qingmei_auto_buy_diamond: false,
+        /** 雪乡围炉：每日领免费祈愿券（商城 1065，0 元，不消耗货币） */
+        snow_wish_auto_claim_ticket: true,
+        /** 雪乡围炉：有福同享分享/每日快乐值/档位奖励（免费动作） */
+        snow_wish_auto_share_reward: true,
+        /** 雪乡围炉：攒够 10 张券自动单抽（真实消耗券，默认关） */
+        snow_wish_auto_wish: false,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -465,6 +489,10 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         }
         else if (srcAutomation[key] !== undefined) (automation as any)[key] = srcAutomation[key];
     }
+    // 限时活动结束后把历史开关归一化为关闭，配置保存时写回，定时任务也不会再被拉起。
+    normalizeTravelSwitches(automation as Record<string, any>);
+    normalizeQingMeiSwitches(automation as Record<string, any>);
+    normalizeSnowWishSwitches(automation as Record<string, any>);
 
     const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
     const rawRanchFriendBlacklist: number[] = Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : [];

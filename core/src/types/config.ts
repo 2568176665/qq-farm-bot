@@ -119,6 +119,28 @@ export interface AutomationConfig extends RanchAutomationConfig {
    */
   skip_auto_social_cleanup: boolean;
   show_manual_fertilizer: boolean;
+  /** 藏品总评分达标后自动领取对应档位的评分奖励（一次打包领取所有达标档） */
+  travel_auto_claim_collection_score: boolean;
+  /** 宠物看护：看护时长不足目标天数时自动买狗粮并喂食 */
+  pet_auto_feed: boolean;
+  /** 目标看护天数（1~30，默认 3） */
+  pet_auto_feed_target_days: number;
+  /** 允许自动用点券买狗粮（默认关闭，钻石永不自动花） */
+  pet_auto_feed_use_coupon: boolean;
+  /** 琼酿换万金：每日自动领取黑布林种子 */
+  qingmei_auto_claim_seed: boolean;
+  /** 琼酿换万金：自动酿造并分享出售 */
+  qingmei_auto_brew_sell: boolean;
+  /** 琼酿换万金：自动用点券购买特惠商城的每日限购黑布林礼包（默认关闭） */
+  qingmei_auto_buy_coupon: boolean;
+  /** 琼酿换万金：自动用钻石购买特惠商城的永久限购黑布林礼包（默认关闭） */
+  qingmei_auto_buy_diamond: boolean;
+  /** 雪乡围炉：每日自动领取商城 1065「雪乡分享有礼」的免费祈愿券（不消耗货币） */
+  snow_wish_auto_claim_ticket: boolean;
+  /** 雪乡围炉：有福同享自动上报分享、领每日快乐值与达标档位奖励（不消耗货币） */
+  snow_wish_auto_share_reward: boolean;
+  /** 雪乡围炉：攒够 10 张祈愿券时自动单抽（真实消耗祈愿券，默认关闭） */
+  snow_wish_auto_wish: boolean;
 }
 
 export interface IntervalConfig {

@@ -24,9 +24,13 @@ const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
   'invite-gifts': { key: 'invite-gifts', defaultTab: 'invite-gifts', tabs: ['invite-gifts'] },
   'friend-recall': { key: 'friend-recall', defaultTab: 'friend-recall', tabs: ['friend-recall'] },
   'snow-village': { key: 'snow-village', defaultTab: 'snow-village', tabs: ['snow-village'] },
+  'snowwish': { key: 'snowwish', defaultTab: 'snowwish', tabs: ['snowwish'] },
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
+  if (activity.detailTarget === 'snowwish' || activity.gameplayKey === 'snowwish'
+    || activity.activityIds.some(id => ['2026122200', '2026122201', '2026122202', '2026122205'].includes(id)))
+    return 'snowwish'
   if (activity.detailTarget === 'wish' || activity.detailTarget === 'happy')
     return activity.detailTarget
   if (activity.gameplayKey)

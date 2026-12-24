@@ -394,6 +394,17 @@ function createDataProvider(options: DataProviderOptions) {
         claimYishuHuanfuSeeds: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimYishuHuanfuSeeds'),
         queryYishuHuanfuShop: (accountRef: string, friendGid: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'queryYishuHuanfuShop', friendGid)
+        // 雪乡围炉 · 祈愿（只读状态 + 零成本探测）
+        getSnowWishState: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getSnowWishState'),
+        probeSnowWishDo: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'probeSnowWishDo'),
+        operateSnowWishActivity: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateSnowWishActivity', action, input),
+        // 川蜀纪行 · 宠物旅行
+        /** 分区刷新：只发当前 tab 需要的只读请求 */
+        getTravelMap: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelMap'),
+        getTravelDiaries: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelDiaries'),
+        getTravelPass: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelPass'),
+        getTravelCardHolders: (accountRef: string, cardId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getTravelCardHolders', cardId)
         ),
         scanYishuHuanfuFriendShops: (accountRef: string, options: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'scanYishuHuanfuFriendShops', options)

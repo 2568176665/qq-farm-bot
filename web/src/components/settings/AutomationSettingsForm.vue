@@ -384,6 +384,12 @@ const ranchFeedStages = [
             <BaseSwitch v-model="settings.automation.qingmei_seed_priority" label="活动期间优先补种黑布林（背包种子优先策略）" />
             <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动三轮酿造并在分享后出售" />
           </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="用钻石买永久限购黑布林礼包" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="用点券买每日限购黑布林礼包" />
+            </div>
           <p class="mt-3 text-xs text-[var(--ui-muted)]">
             默认关闭，需手动开启。开启后每 10 分钟检查一次：领种子按天去重；有黑布林时自动全选投入、逐轮酿造至第 3 轮并分享按 1.5 倍出售。
           </p>
@@ -739,6 +745,9 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" class="automation-setting-item" label="自动领取初始道具（见面礼）" />
             </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
+              </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_claim_card" class="automation-setting-item" label="自动收取好友赠送的明信片" />
             </div>
@@ -824,6 +833,37 @@ const ranchFeedStages = [
               </p>
             </template>
           </div>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-900/25 dark:text-sky-400">
+              <span class="i-carbon-snow text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+                雪乡围炉
+              </h4>
+              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                每日免费祈愿券、有福同享领奖与自动单抽（2026-12-24 ~ 2027-01-10）
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.snow_wish_auto_claim_ticket" label="每日领免费祈愿券" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.snow_wish_auto_share_reward" label="有福同享自动分享/领奖" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.snow_wish_auto_wish" label="攒够 10 券自动单抽" />
+            </div>
+          </div>
+          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+            每日祈愿券来自商城「雪乡分享有礼」（0 元，每日限购 1 次）；有福同享是独立活动（独立卡片），含分享礼包、每日快乐值与达标档位奖励。三项里只有自动单抽真实消耗祈愿券（10 张/次），默认关闭；活动结束后三项自动关闭。
+          </p>
         </section>
 
         <section class="farm-card rounded-2xl p-4">
