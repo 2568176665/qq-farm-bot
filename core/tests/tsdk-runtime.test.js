@@ -25,9 +25,10 @@ const {
 
 // 漂移基准，不是官方对拍结果：同一合成输入下确定性输出，换 TSDK 版本时尾部整段会变（前 40 字节稳定）。
 // 官方凭据一致性见 docs/tsdk-runtime.md 与 docs/wechat-connection.md 的当日复核记录，本地只负责抓住「非预期的输入变化」。
-// 2026-12-18 重算：QQ 端 TSDK 换到 v3.9.0.1797539261（160821 B，对应客户端 1.18.2.24_20261218）后，
-// version 字符串会进入 wasm 输出，凭据向量尾部随之变化。连续两次运行结果一致，与时间无关，可稳定固化。
-const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from('001292e53ecbc23771eaf71cbff7d33b4a593f8a80a7d22616fa6be3aee3c02ddff16b7efef1609ba18d035ad7cc5b07a9b64d3ce7a85af554d5892eeb926a4f74a8e00983982c10faf0d4d21633f2abde84ccf527cac3a87ff5f05750f5651786abcd', 'hex');
+// 2026-12-20 重算：TSDK 换到 QQ v3.9.0.1797585980（客户端 1.18.2.25_20261218）后，
+// version 字符串会进入 wasm 输出，凭据向量随之变化。连续两次运行结果一致，
+// 与时间无关，可稳定固化。
+const EXPECTED_QQ_CREDENTIAL_BYTES = Buffer.from('001292e53ecbc23771eaf71cbff7d33b4a593f8a80a7d22616fa6be3aee3c02ddff16b7ebe205e9b6344ce892f14c39c21bec781c0af3749717ae9cc44ebedcf4afb518556d982c7664b007e57dec36bda3782c5f912f205c71ba8ab7a6c027e86abcd', 'hex');
 
 test('TSDK selects the mini-program host profile by account platform', () => {
     assert.deepEqual(resolveTsdkHostProfile('qq'), {
@@ -55,11 +56,11 @@ test('QQ virtual user paths stay inside the account TSDK directory', () => {
     );
 });
 
-test('bundled TSDK matches the audited official QQ build', () => {
+test('bundled TSDK matches the pinned build constants', () => {
     const wasmPath = path.join(__dirname, '..', 'src', 'utils', 'tsdk.wasm');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(wasmPath)).digest('hex');
 
-    assert.equal(TSDK_VERSION, 'v3.9.0.1797539261');
+    assert.equal(TSDK_VERSION, 'v3.9.0.1797585980');
     assert.equal(hash, TSDK_SHA256);
 });
 
