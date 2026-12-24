@@ -317,6 +317,9 @@ function createDataProvider(options: DataProviderOptions) {
         operateFriendRecallActivity: (accountRef: string, action: unknown, activityId: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'operateFriendRecallActivity', action, activityId)
         ),
+        getSnowVillageActivity: (accountRef: string, activityId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getSnowVillageActivity', activityId)
+        ),
         claimCharityRedFlowerSeeds: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimCharityRedFlowerSeeds'),
         donateCharityRedFlowerLove: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'donateCharityRedFlowerLove'),
         claimCharityRedFlowerDailyGift: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimCharityRedFlowerDailyGift'),

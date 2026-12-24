@@ -2,8 +2,8 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import api from '@/api'
 
-export type ActivityTabKey = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'invite-gifts' | 'friend-recall' | 'trip' | 'pass' | 'map' | 'memory'
-export type ActivityGameplayKey = 'stellar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'chuanshu' | 'invite-gifts' | 'friend-recall'
+export type ActivityTabKey = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'invite-gifts' | 'friend-recall' | 'snow-village' | 'trip' | 'pass' | 'map' | 'memory'
+export type ActivityGameplayKey = 'stellar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'chuanshu' | 'invite-gifts' | 'friend-recall' | 'snow-village'
 export type ActivityVariant = 'blue' | 'violet' | 'gold' | 'green'
 export type ActivityRecord = Record<string, unknown>
 
@@ -912,13 +912,13 @@ function normalizeSolarTerms(value: unknown): SolarTermsDto | null {
 export function normalizeActivityDirectory(value: unknown): ActivityDirectoryItemDto[] {
   return records(value).map((entry) => {
     const detailTarget = text(entry.detailTarget, entry.detail_target)
-    const normalizedDetailTarget = ['travel', 'constellation', 'shop', 'solar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'invite-gifts', 'friend-recall'].includes(detailTarget)
+    const normalizedDetailTarget = ['travel', 'constellation', 'shop', 'solar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'invite-gifts', 'friend-recall', 'snow-village'].includes(detailTarget)
       ? detailTarget as ActivityTabKey
       : null
     const gameplayKey = text(entry.gameplayKey, entry.gameplay_key)
     const rawGameplayTargets = first(entry.gameplayTargets, entry.gameplay_targets)
     const gameplayTargets = Array.isArray(rawGameplayTargets)
-      ? rawGameplayTargets.map(value => text(value)).filter((value): value is ActivityTabKey => ['travel', 'constellation', 'shop', 'solar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'invite-gifts', 'friend-recall', 'trip', 'pass', 'map', 'memory'].includes(value))
+      ? rawGameplayTargets.map(value => text(value)).filter((value): value is ActivityTabKey => ['travel', 'constellation', 'shop', 'solar', 'qixi', 'qingmei', 'charity', 'weather', 'pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'invite-gifts', 'friend-recall', 'snow-village', 'trip', 'pass', 'map', 'memory'].includes(value))
       : []
     const id = text(entry.id, entry.activityId, entry.activity_id)
     const rawActivityIds = first(entry.activityIds, entry.activity_ids)
@@ -945,31 +945,33 @@ export function normalizeActivityDirectory(value: unknown): ActivityDirectoryIte
       ...(rules && rules.paragraphs.length > 0 && { rules, ...(rulesSource && { rulesSource }) }),
       gameplayKey: gameplayKey === 'invite-gifts' || normalizedDetailTarget === 'invite-gifts'
         ? 'invite-gifts' as const
-        : gameplayKey === 'friend-recall' || normalizedDetailTarget === 'friend-recall'
-        ? 'friend-recall' as const
-        : gameplayKey === 'yishuhuanfu' || normalizedDetailTarget === 'yishuhuanfu'
-          ? 'yishuhuanfu' as const
-        : gameplayKey === 'muge' || normalizedDetailTarget === 'muge'
-          ? 'muge' as const
-          : gameplayKey === 'milk' || normalizedDetailTarget === 'milk'
-            ? 'milk' as const
-            : gameplayKey === 'wish' || normalizedDetailTarget === 'wish'
-              ? 'wish' as const
-              : gameplayKey === 'happy' || normalizedDetailTarget === 'happy'
-                ? 'happy' as const
-                : gameplayKey === 'pet' || normalizedDetailTarget === 'pet'
-                  ? 'pet' as const
-                  : gameplayKey === 'weather' || normalizedDetailTarget === 'weather'
-                    ? 'weather' as const
-                    : gameplayKey === 'charity' || normalizedDetailTarget === 'charity'
-                      ? 'charity' as const
-                      : gameplayKey === 'qingmei' || normalizedDetailTarget === 'qingmei'
-                        ? 'qingmei' as const
-                        : gameplayKey === 'qixi' || normalizedDetailTarget === 'qixi'
-                          ? 'qixi' as const
-                          : gameplayKey === 'stellar' || normalizedDetailTarget
-                            ? 'stellar' as const
-                            : null,
+        : gameplayKey === 'snow-village' || normalizedDetailTarget === 'snow-village'
+          ? 'snow-village' as const
+          : gameplayKey === 'friend-recall' || normalizedDetailTarget === 'friend-recall'
+            ? 'friend-recall' as const
+            : gameplayKey === 'yishuhuanfu' || normalizedDetailTarget === 'yishuhuanfu'
+              ? 'yishuhuanfu' as const
+              : gameplayKey === 'muge' || normalizedDetailTarget === 'muge'
+                ? 'muge' as const
+                : gameplayKey === 'milk' || normalizedDetailTarget === 'milk'
+                  ? 'milk' as const
+                  : gameplayKey === 'wish' || normalizedDetailTarget === 'wish'
+                    ? 'wish' as const
+                    : gameplayKey === 'happy' || normalizedDetailTarget === 'happy'
+                      ? 'happy' as const
+                      : gameplayKey === 'pet' || normalizedDetailTarget === 'pet'
+                        ? 'pet' as const
+                        : gameplayKey === 'weather' || normalizedDetailTarget === 'weather'
+                          ? 'weather' as const
+                          : gameplayKey === 'charity' || normalizedDetailTarget === 'charity'
+                            ? 'charity' as const
+                            : gameplayKey === 'qingmei' || normalizedDetailTarget === 'qingmei'
+                              ? 'qingmei' as const
+                              : gameplayKey === 'qixi' || normalizedDetailTarget === 'qixi'
+                                ? 'qixi' as const
+                                : gameplayKey === 'stellar' || normalizedDetailTarget
+                                  ? 'stellar' as const
+                                  : null,
       gameplayTargets: gameplayTargets.length > 0 ? gameplayTargets : normalizedDetailTarget ? [normalizedDetailTarget] : [],
       detailTarget: normalizedDetailTarget,
     }

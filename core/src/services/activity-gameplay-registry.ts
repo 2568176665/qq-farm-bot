@@ -1,7 +1,7 @@
 import type { ActivityWindow } from '../config/sell-conditions';
 export {};
 
-type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'invite-gifts' | 'friend-recall';
+type ActivityDetailTarget = 'travel' | 'constellation' | 'shop' | 'solar' | 'qixi' | 'qingmei' | 'charity' | 'weather' | 'pet' | 'wish' | 'happy' | 'milk' | 'muge' | 'yishuhuanfu' | 'invite-gifts' | 'friend-recall' | 'snow-village';
 
 interface ActivityGameplayContext {
     season?: any;
@@ -40,6 +40,15 @@ const GAMEPLAY_ADAPTERS: readonly ActivityGameplayAdapter[] = [
             '2026111801',
             ...(context.windows || []).filter(row => row.gameplayKey === 'friend-recall').map(row => row.id),
         ],
+    },
+    {
+        // 雪乡围炉暂未取得活动 ID，按活动窗口名称识别；目录与只读接口共用同一套字段。
+        gameplayKey: 'snow-village',
+        detailTarget: 'snow-village',
+        priority: 1,
+        activityIds: context => (context.windows || [])
+            .filter(row => row.gameplayKey === 'snow-village' || /雪乡|围炉/.test(String((row as any)?.name || '')))
+            .map(row => row.id),
     },
     {
         gameplayKey: 'yishuhuanfu', detailTarget: 'yishuhuanfu', priority: 90,

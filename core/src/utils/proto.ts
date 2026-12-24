@@ -348,6 +348,7 @@ async function loadProto(): Promise<void> {
     // 活动中心
     types.ActivityListRequest = root.lookupType('gamepb.activitypb.ActivityListRequest');
     types.ActivityListReply = root.lookupType('gamepb.activitypb.ActivityListReply');
+    types.ActivityContent = root.lookupType('gamepb.activitypb.ActivityContent');
     types.SetSplashedRequest = root.lookupType('gamepb.activitypb.SetSplashedRequest');
     types.SetSplashedReply = root.lookupType('gamepb.activitypb.SetSplashedReply');
     types.GetGroupRequest = root.lookupType('gamepb.activitypb.GetGroupRequest');

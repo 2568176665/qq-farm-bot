@@ -23,6 +23,7 @@ const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     getPetDiaryFriend: 30000,
     getFriendRecallActivity: 30000,
     operateFriendRecallActivity: 30000,
+    getSnowVillageActivity: 30000,
     scanWeatherFriends: 60000,
     getWeatherFriends: 30000,
     clearRanchIllustratedNew: 40000,

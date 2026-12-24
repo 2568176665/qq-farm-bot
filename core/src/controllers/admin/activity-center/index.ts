@@ -11,6 +11,7 @@ import { mountPetDiaryRoutes } from './pet-diary-routes';
 import { mountTravelActivityRoutes } from './travel-routes';
 import { mountYishuHuanfuActivityRoutes } from './yishuhuanfu-routes';
 import { mountFriendRecallRoutes } from './friend-recall-routes';
+import { mountSnowVillageRoutes } from './snow-village-routes';
 
 function mountActivityCenterRoutes(app: Application, ctx: AdminContext): void {
     const routes = createActivityRouteContext(app, ctx);
@@ -27,6 +28,7 @@ function mountActivityCenterRoutes(app: Application, ctx: AdminContext): void {
     mountTravelActivityRoutes(routes);
     mountYishuHuanfuActivityRoutes(routes);
     mountFriendRecallRoutes(routes);
+    mountSnowVillageRoutes(routes);
 }
 
 module.exports = { mountActivityCenterRoutes };

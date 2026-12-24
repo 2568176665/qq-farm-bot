@@ -9,20 +9,21 @@ import { stellarGameplay } from './stellar'
 import { weatherGameplay } from './weather'
 
 const gameplayModules: Record<ActivityGameplayKey, ActivityGameplayModule> = {
-  yishuhuanfu: { key: 'yishuhuanfu', defaultTab: 'yishuhuanfu', tabs: ['yishuhuanfu'] },
-  muge: { key: 'muge', defaultTab: 'muge', tabs: ['muge'] },
-  pet: petGameplay,
-  wish: { key: 'wish', defaultTab: 'wish', tabs: ['wish'] },
-  milk: { key: 'milk', defaultTab: 'milk', tabs: ['milk'] },
-  happy: { key: 'happy', defaultTab: 'happy', tabs: ['happy'] },
-  stellar: stellarGameplay,
-  qixi: qixiGameplay,
-  qingmei: qingMeiGameplay,
-  charity: charityGameplay,
-  weather: weatherGameplay,
-  chuanshu: chuanshuGameplay,
+  'yishuhuanfu': { key: 'yishuhuanfu', defaultTab: 'yishuhuanfu', tabs: ['yishuhuanfu'] },
+  'muge': { key: 'muge', defaultTab: 'muge', tabs: ['muge'] },
+  'pet': petGameplay,
+  'wish': { key: 'wish', defaultTab: 'wish', tabs: ['wish'] },
+  'milk': { key: 'milk', defaultTab: 'milk', tabs: ['milk'] },
+  'happy': { key: 'happy', defaultTab: 'happy', tabs: ['happy'] },
+  'stellar': stellarGameplay,
+  'qixi': qixiGameplay,
+  'qingmei': qingMeiGameplay,
+  'charity': charityGameplay,
+  'weather': weatherGameplay,
+  'chuanshu': chuanshuGameplay,
   'invite-gifts': { key: 'invite-gifts', defaultTab: 'invite-gifts', tabs: ['invite-gifts'] },
   'friend-recall': { key: 'friend-recall', defaultTab: 'friend-recall', tabs: ['friend-recall'] },
+  'snow-village': { key: 'snow-village', defaultTab: 'snow-village', tabs: ['snow-village'] },
 }
 
 function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayKey | null {
@@ -44,6 +45,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'chuanshu'
   if (activity.detailTarget === 'friend-recall')
     return 'friend-recall'
+  if (activity.detailTarget === 'snow-village')
+    return 'snow-village'
   if (activity.detailTarget)
     return 'stellar'
 
@@ -74,6 +77,8 @@ function inferGameplayKey(activity: ActivityDirectoryItemDto): ActivityGameplayK
     return 'charity'
   if (name.includes('川蜀'))
     return 'chuanshu'
+  if (/雪乡|围炉/.test(name))
+    return 'snow-village'
   if (/千星|星砂|星宿|节令/.test(name))
     return 'stellar'
   return null

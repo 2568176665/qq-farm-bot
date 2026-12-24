@@ -25,6 +25,7 @@ const { createPetDiaryService } = require('./activity-center/pet-diary');
 const { createYishuHuanfuActivityService } = require('./activity-center/yishuhuanfu');
 const { createTravelService } = require('./activity-center/travel');
 const { createFriendRecallService } = require('./activity-center/friend-recall');
+const { createSnowVillageService } = require('./activity-center/snow-village');
 const {
     createEmptyCharityRedFlowerState,
     loadCharityRedFlowerState,
@@ -395,8 +396,11 @@ function appendMissingSceneWindows(windows: readonly any[], activities: Readonly
         const members = [group, ...children];
         for (const item of members) {
             const id = int64String(item?.activity?.activity_id);
-            if (id && item?.friend_recall && byId.has(id)) {
+            if (!id || !byId.has(id)) continue;
+            if (item?.friend_recall) {
                 byId.get(id).gameplayKey = 'friend-recall';
+            } else if (/雪乡|围炉/.test(String(item?.activity?.name || ''))) {
+                byId.get(id).gameplayKey = 'snow-village';
             }
         }
         if (members.some(item => byId.has(int64String(item?.activity?.activity_id)))) continue;
@@ -415,6 +419,7 @@ function appendMissingSceneWindows(windows: readonly any[], activities: Readonly
                 endTime,
                 instanceId: id,
                 ...(item?.friend_recall ? { gameplayKey: 'friend-recall' } : {}),
+                ...(!item?.friend_recall && /雪乡|围炉/.test(name) ? { gameplayKey: 'snow-village' } : {}),
             };
             byId.set(id, entry);
             out.push(entry);
@@ -710,6 +715,15 @@ const friendRecallService = createFriendRecallService({
     },
 });
 
+const snowVillageService = createSnowVillageService({
+    types,
+    sendMsgAsync,
+    getServerTimeSec,
+    businessError,
+    toTimeSec,
+    toNum: (value: unknown) => Number(value) || 0,
+});
+
 function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
     const result = mutationTail.then(operation, operation);
     mutationTail = result.then(() => undefined, () => undefined);
@@ -816,4 +830,6 @@ module.exports = {
     getFriendRecallActivity: friendRecallService.getFriendRecallActivity,
     operateFriendRecallActivity: friendRecallService.operateFriendRecallActivity,
     runFriendRecallAutomation: friendRecallService.runFriendRecallAutomation,
+    // 雪乡围炉（只读适配，协议待抓包确认）
+    getSnowVillageActivity: snowVillageService.getSnowVillageActivity,
 };

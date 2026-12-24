@@ -17,12 +17,13 @@ import AutumnActivityPage from './activity-center/AutumnActivityPage.vue'
 import CharityActivityPage from './activity-center/CharityActivityPage.vue'
 import ChuanShuActivityPage from './activity-center/ChuanShuActivityPage.vue'
 import FriendRecallPage from './activity-center/FriendRecallPage.vue'
+import InviteGiftsPage from './activity-center/InviteGiftsPage.vue'
 import MilkTeaPage from './activity-center/MilkTeaPage.vue'
 import MugePage from './activity-center/MugePage.vue'
 import PetDiaryPage from './activity-center/PetDiaryPage.vue'
-import InviteGiftsPage from './activity-center/InviteGiftsPage.vue'
 import QingMeiActivityPage from './activity-center/QingMeiActivityPage.vue'
 import QixiActivityPage from './activity-center/QixiActivityPage.vue'
+import SnowVillagePage from './activity-center/SnowVillagePage.vue'
 import StellarActivityPage from './activity-center/StellarActivityPage.vue'
 import { useActivityClock } from './activity-center/useActivityClock'
 import WeatherActivityPage from './activity-center/WeatherActivityPage.vue'
@@ -72,7 +73,7 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
 
   selectedActivity.value = gameplay.module.key
   selectedInstanceId.value = activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
-  if (['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall'].includes(gameplay.module.key))
+  if (['pet', 'wish', 'happy', 'milk', 'muge', 'yishuhuanfu', 'chuanshu', 'invite-gifts', 'friend-recall', 'snow-village'].includes(gameplay.module.key))
     return
   const detailsLoaded = await activityStore.loadDetails(accountId(), gameplay.module.key)
   if (gameplay.module.key === 'qixi' && currentAccountId.value) {
@@ -179,6 +180,7 @@ onUnmounted(() => {
   <PetDiaryPage v-else-if="selectedActivity === 'pet'" @back="goBack" />
   <ChuanShuActivityPage v-else-if="selectedActivity === 'chuanshu'" @back="goBack" />
   <FriendRecallPage v-else-if="selectedActivity === 'friend-recall'" :activity-id="selectedInstanceId" @back="goBack" />
+  <SnowVillagePage v-else-if="selectedActivity === 'snow-village'" :activity-id="selectedInstanceId || undefined" @back="goBack" />
 </template>
 
 <style>

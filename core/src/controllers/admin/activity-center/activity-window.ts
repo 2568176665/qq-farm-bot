@@ -12,6 +12,7 @@ const timeLimitedRoutes: Record<string, string> = {
     'pet-diary': 'pet',
     travel: 'travel',
     'friend-recall': 'friend-recall',
+    'snow-village': 'snow-village',
 };
 
 export async function allowActivityRequest(
