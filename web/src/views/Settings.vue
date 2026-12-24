@@ -340,6 +340,7 @@ const plantingStrategyOptions = [
   { label: '最大净利润/时', value: 'max_profit' },
   { label: '最大普通肥净利润/时', value: 'max_fert_profit' },
   { label: '背包种子优先', value: 'bag_priority' },
+  { label: '背包智能种植', value: 'bag_smart' },
 ]
 
 const BAG_FALLBACK_STRATEGY_OPTIONS = [
@@ -744,6 +745,10 @@ watch(() => [
   let strategy = plantingStrategy
   if (strategy === 'preferred') {
     strategyPreviewLabel.value = null
+    return
+  }
+  if (strategy === 'bag_smart') {
+    strategyPreviewLabel.value = '按经验与商店最佳比较后种植'
     return
   }
   if (strategy === 'bag_priority') {

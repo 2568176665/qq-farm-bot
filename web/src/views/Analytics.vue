@@ -64,6 +64,7 @@ const strategyLabelMap: Record<string, string> = {
   max_profit: '最大净利润/时',
   max_fert_profit: '最大普通肥净利润/时',
   bag_priority: '背包种子优先',
+  bag_smart: '背包智能种植',
 }
 
 const currentStrategy = computed(() => settings.value?.plantingStrategy || 'max_exp')
@@ -76,7 +77,7 @@ const currentStrategyBestPlant = computed(() => {
     if (found)
       return found
   }
-  if (currentStrategy.value === 'bag_priority') {
+  if (currentStrategy.value === 'bag_priority' || currentStrategy.value === 'bag_smart') {
     return null
   }
   return summary.value.results.find(row => row.key === currentStrategy.value)?.best
