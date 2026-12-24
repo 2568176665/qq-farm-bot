@@ -10,6 +10,13 @@ const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation, migrateRanchFriendMasterAutomation } = require('../../config/ranch-automation');
+const {
+    MYSTERY_SHOP_BUY_TYPES,
+    MYSTERY_SHOP_SEED_TIERS,
+    normalizeMysteryShopBuyTypes,
+    normalizeMysteryShopSeedTiers,
+    normalizeMysteryShopSeedIds,
+} = require('../../config/mystery-shop-policy');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -119,9 +126,13 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_buy_organic: false,
         fertilizer_buy_normal: false,
         mystery_shop_auto_buy: false,
+        mystery_shop_buy_types: [...MYSTERY_SHOP_BUY_TYPES],
+        mystery_shop_seed_tiers: [...MYSTERY_SHOP_SEED_TIERS],
+        mystery_shop_seed_ids: [],
         mystery_shop_allow_gold: true,
         mystery_shop_allow_coupon: false,
         mystery_shop_allow_gold_bean: false,
+        // 保留字段仅兼容旧配置；自动购买已不允许钻石，见 mystery-shop-policy。
         mystery_shop_allow_diamond: false,
         mystery_shop_arrival_notify: false,
         mystery_shop_purchase_notify: false,
@@ -423,6 +434,23 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeFertilizerLandTypes(srcAutomation[key], DEFAULT_FERTILIZER_LAND_TYPES);
             continue;
         }
+        // 神秘商人筛选三键：缺省（旧配置）补默认全选/全星级；显式空数组表示用户清空，保留。
+        if (key === 'mystery_shop_buy_types') {
+            automation[key] = srcAutomation[key] === undefined
+                ? [...MYSTERY_SHOP_BUY_TYPES]
+                : normalizeMysteryShopBuyTypes(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'mystery_shop_seed_tiers') {
+            automation[key] = srcAutomation[key] === undefined
+                ? [...MYSTERY_SHOP_SEED_TIERS]
+                : normalizeMysteryShopSeedTiers(srcAutomation[key]);
+            continue;
+        }
+        if (key === 'mystery_shop_seed_ids') {
+            automation[key] = normalizeMysteryShopSeedIds(srcAutomation[key]);
+            continue;
+        }
         if (key === 'close_friend_auto_gids') {
             automation.close_friend_auto_gids = normalizeKnownFriendGids(srcAutomation.close_friend_auto_gids, []);
             continue;
@@ -545,6 +573,12 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
             } else if (k === 'close_friend_auto_gids') {
                 // 选定好友也是数组且只认合法 GID，不能落到末尾的 `!!v`。
                 cfg.automation.close_friend_auto_gids = normalizeKnownFriendGids(v, []);
+            } else if (k === 'mystery_shop_buy_types') {
+                cfg.automation.mystery_shop_buy_types = normalizeMysteryShopBuyTypes(v);
+            } else if (k === 'mystery_shop_seed_tiers') {
+                cfg.automation.mystery_shop_seed_tiers = normalizeMysteryShopSeedTiers(v);
+            } else if (k === 'mystery_shop_seed_ids') {
+                cfg.automation.mystery_shop_seed_ids = normalizeMysteryShopSeedIds(v);
             } else {
                 (cfg.automation as any)[k] = !!v;
             }

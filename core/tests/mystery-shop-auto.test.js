@@ -70,8 +70,9 @@ test('currency allow list defaults to gold only', () => {
     assert.equal(isCurrencyAllowed(GOLD_ITEM_ID, auto), true);
     assert.equal(isCurrencyAllowed(COUPON_ITEM_ID, auto), false);
     assert.equal(isCurrencyAllowed(GOLD_BEAN_ITEM_ID, auto), false);
+    // 钻石自动购买已下线：即使旧配置里开关为 true 也不放行。
     assert.equal(isCurrencyAllowed(DIAMOND_ITEM_ID, auto), false);
-    assert.equal(isCurrencyAllowed(DIAMOND_ITEM_ID, automation({ mystery_shop_allow_diamond: true })), true);
+    assert.equal(isCurrencyAllowed(DIAMOND_ITEM_ID, automation({ mystery_shop_allow_diamond: true })), false);
 });
 
 test('unknown or insufficient balance cannot be spent', () => {
@@ -89,7 +90,8 @@ test('inactive shop is skipped', () => {
 });
 
 test('auto-buy skips disallowed currency and unknown balance', () => {
-    const auto = automation({ mystery_shop_auto_buy: true, mystery_shop_arrival_notify: true });
+    // 先指定种子命中政策第一段，后段的币种/余额拦截才轮得到断言。
+    const auto = automation({ mystery_shop_auto_buy: true, mystery_shop_arrival_notify: true, mystery_shop_seed_ids: [20001] });
     const coupon = decideMysteryShopTick(shop({ npc: { price: { id: COUPON_ITEM_ID, name: '点券', count: 25, balance: 100 } } }), auto);
     assert.equal(coupon.shouldBuy, false);
     assert.equal(coupon.skipBuyReason, 'currency_not_allowed');
@@ -100,13 +102,62 @@ test('auto-buy skips disallowed currency and unknown balance', () => {
     assert.equal(unknown.skipBuyReason, 'balance_unknown');
 });
 
+// 种子 id 指定命中：夹具种子 20001 是 1 星普通种子，不在默认星级 2/3/4 内，必须显式指定才自动购买。
 test('auto-buy proceeds when currency is allowed and balance is enough', () => {
     const decision = decideMysteryShopTick(
         shop(),
-        automation({ mystery_shop_auto_buy: true }),
+        automation({ mystery_shop_auto_buy: true, mystery_shop_seed_ids: [20001] }),
     );
     assert.equal(decision.shouldBuy, true);
     assert.equal(decision.visitKey, mysteryShopVisitKey(shop()));
+});
+
+test('policy skips types/stars outside selection but keeps arrival notify', () => {
+    const auto = automation({ mystery_shop_auto_buy: true, mystery_shop_arrival_notify: true });
+    // 1 星种子且未指定 id：命中类型，但星级/指定均不匹配。
+    const unselected = decideMysteryShopTick(shop(), auto);
+    assert.equal(unselected.shouldBuy, false);
+    assert.equal(unselected.skipBuyReason, 'seed_not_matched');
+    assert.equal(unselected.notifyArrival, true);
+    // 类型筛选里没有 seed：连指定 id 也不买。
+    const noSeedType = decideMysteryShopTick(
+        shop(),
+        automation({ mystery_shop_auto_buy: true, mystery_shop_buy_types: ['fertilizer'], mystery_shop_seed_ids: [20001] }),
+    );
+    assert.equal(noSeedType.shouldBuy, false);
+    assert.equal(noSeedType.skipBuyReason, 'type_not_allowed');
+    // 未知类型（查不到物品表）永不自动购买。
+    const unknown = decideMysteryShopTick(
+        shop({ npc: { reward: { id: 999999, name: '未知物', count: 1 } } }),
+        automation({ mystery_shop_auto_buy: true }),
+    );
+    assert.equal(unknown.shouldBuy, false);
+    assert.equal(unknown.skipBuyReason, 'type_not_allowed');
+});
+
+test('insufficient balance pushes once per visit via arrival channel', async () => {
+    const state = createMysteryShopAutoState();
+    const auto = automation({ mystery_shop_auto_buy: true, mystery_shop_seed_ids: [20001] });
+    let bought = 0;
+    const offer = shop({ npc: { price: { balance: 100 } } });
+    const first = await checkMysteryShopTick({
+        getAutomation: () => auto,
+        getShop: async () => offer,
+        buy: async () => { bought += 1; },
+        state,
+    });
+    assert.equal(bought, 0);
+    assert.equal(first.notifications.length, 1);
+    assert.equal(first.notifications[0].type, 'mysteryArrival');
+    assert.match(first.notifications[0].title, /余额不足/);
+    const second = await checkMysteryShopTick({
+        getAutomation: () => auto,
+        getShop: async () => offer,
+        buy: async () => { bought += 1; },
+        state,
+    });
+    assert.equal(bought, 0);
+    assert.equal(second.notifications, undefined);
 });
 
 test('arrival notify is once per visit and purchase can merge on the same tick', () => {
@@ -119,7 +170,7 @@ test('arrival notify is once per visit and purchase can merge on the same tick',
     const offer = shop();
     const first = decideMysteryShopTick(offer, auto, state);
     const flags = resolveMysteryShopPushFlags(first, true, auto, state);
-    assert.deepEqual(flags, { arrival: true, purchase: true });
+    assert.deepEqual(flags, { arrival: true, purchase: true, insufficient: false });
     const merged = buildMysteryShopPush(offer, flags);
     assert.equal(merged.title, '神秘商人已自动购买');
     assert.match(merged.content, /到货 艾草种子 x8/);
@@ -129,7 +180,7 @@ test('arrival notify is once per visit and purchase can merge on the same tick',
     const second = decideMysteryShopTick(offer, auto, state);
     assert.equal(second.notifyArrival, false);
     const later = resolveMysteryShopPushFlags(second, true, auto, state);
-    assert.deepEqual(later, { arrival: false, purchase: false });
+    assert.deepEqual(later, { arrival: false, purchase: false, insufficient: false });
 });
 
 test('purchase-only and arrival-only messages stay separate', () => {
@@ -159,6 +210,7 @@ test('checkMysteryShopTick buys once and returns a merged push', async () => {
         mystery_shop_auto_buy: true,
         mystery_shop_arrival_notify: true,
         mystery_shop_purchase_notify: true,
+        mystery_shop_seed_ids: [20001],
     });
     let bought = 0;
     const first = await checkMysteryShopTick({

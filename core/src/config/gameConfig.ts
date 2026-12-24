@@ -90,6 +90,7 @@ interface SeedInfo {
     growTime: number;
     size: number;
     harvestCount: number;
+    rarity: number;
 }
 
 interface LandConfigItem {
@@ -532,6 +533,7 @@ function getAllSeeds(): SeedInfo[] {
         growTime: getPlantGrowTime(p.id),
         size: Number(p.size) || 0,
         harvestCount: Number(p.fruit.count) || 0,
+        rarity: Math.max(0, Number(seedItemMap.get(p.seed_id!)?.rarity) || 0),
     }));
     return seedList.slice();
 }
