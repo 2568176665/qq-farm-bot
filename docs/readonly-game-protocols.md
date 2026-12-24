@@ -32,6 +32,37 @@
 
 回包只包含被刷新的土地，不是全量农场快照。`refreshLands()` 对本人农场回包推送局部 `ownFarmLandsUpdated` 事件，不会替换全量升级预测快照；当 `host_gid` 指向其他账号时不推送本人农场事件。当前抓包没有操作限制或社交事件字段，不补充未取证字段。
 
+## EmailService.ReadEmail
+
+读取指定邮件的完整详情，对应 `core/src/services/email.ts` 的 `readEmail()`。自动领奖链路仍走列表与领取协议，不依赖本接口。
+
+### 请求 `ReadEmailRequest`
+
+| 字段 | 类型 | 抓包确认 |
+| --- | --- | --- |
+| 1 `box_type` | int32 | 1 或 2 |
+| 2 `email_id` | string | 邮件 ID |
+| 3 `field_3` | int32 | 抓包固定为 1，用途未取证 |
+
+### 回包 `ReadEmailReply`
+
+`field 1` 为 `EmailDetail`，与列表里的 `EmailItem` 字段布局不同：
+
+| 字段 | 类型 | 抓包确认 |
+| --- | --- | --- |
+| 1 `id` | string | 邮件 ID |
+| 2 `mail_type` | int32 | 与列表 `EmailItem.mail_type` 一致 |
+| 3 `title` | string | 标题 |
+| 4 `content` | string | 邮件正文 |
+| 5 `items` | repeated `corepb.Item` | 附件奖励；抓包每封只出现一个元素，按 repeated 保留扩展空间 |
+| 6 `sent_at` | int64 | 发送时间 |
+| 7 `status_time` | int64 | 与列表 `EmailItem.status_time` 值一致，抓包中晚于发送时间 |
+| 8 `status` | int32 | 抓包为 1，是否代表已读/已领取未取证 |
+| 9 `source` | string | 来源或模板标识 |
+| 10 `field_10` | int32 | 抓包为 1，语义未取证 |
+
+`EmailDetail` 的正文是普通字符串，附件按 `corepb.Item`（`id`/`count`）解码。当前没有邮件“标记已读”写接口的接入需求，`ReadEmail` 作为只读详情接口使用。
+
 ## PlantService.CheckCanHelp
 
 在进入好友农场后调用，用来提前判断当前好友农场是否可帮助。

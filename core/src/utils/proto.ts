@@ -315,6 +315,9 @@ async function loadProto(): Promise<void> {
     // 邮箱
     types.GetEmailListRequest = root.lookupType('gamepb.emailpb.GetEmailListRequest');
     types.GetEmailListReply = root.lookupType('gamepb.emailpb.GetEmailListReply');
+    types.ReadEmailRequest = root.lookupType('gamepb.emailpb.ReadEmailRequest');
+    types.ReadEmailReply = root.lookupType('gamepb.emailpb.ReadEmailReply');
+    types.EmailDetail = root.lookupType('gamepb.emailpb.EmailDetail');
     types.ClaimEmailRequest = root.lookupType('gamepb.emailpb.ClaimEmailRequest');
     types.ClaimEmailReply = root.lookupType('gamepb.emailpb.ClaimEmailReply');
     types.BatchClaimEmailRequest = root.lookupType('gamepb.emailpb.BatchClaimEmailRequest');

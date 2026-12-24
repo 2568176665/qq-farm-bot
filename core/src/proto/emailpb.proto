@@ -26,9 +26,31 @@ message GetEmailListReply {
 message ReadEmailRequest {
     int32 box_type = 1;
     string email_id = 2;
+    // 抓包请求 field 3 固定为 1；用途未取证，保留原字段号。
+    int32 field_3 = 3;
 }
 
-message ReadEmailReply {}
+// 取邮箱详情时返回的完整邮件内容；字段布局与列表 EmailItem 不同。
+message EmailDetail {
+    string id = 1;
+    int32 mail_type = 2;
+    string title = 3;
+    string content = 4;
+    // 抓包每封邮件只带一个 corepb.Item 附件；按 repeated 解码避免扩展后丢字段。
+    repeated corepb.Item items = 5;
+    int64 sent_at = 6;
+    // 与列表 EmailItem.status_time 同位值一致，抓包中晚于 sent_at。
+    int64 status_time = 7;
+    // 抓包为 1，是否表示已读/已领取未取证。
+    int32 status = 8;
+    // 邮件来源/模板标识，抓包值为 wx_gift_1_... 或 closefriend.acceptApply。
+    string source = 9;
+    int32 field_10 = 10;
+}
+
+message ReadEmailReply {
+    EmailDetail email = 1;
+}
 
 message ClaimEmailRequest {
     int32 box_type = 1;

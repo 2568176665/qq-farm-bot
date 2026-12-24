@@ -173,6 +173,16 @@ async function getEmailList(boxType: number = 1): Promise<any> {
     return types.GetEmailListReply.decode(replyBody);
 }
 
+async function readEmail(boxType: number = 1, emailId: string = ''): Promise<any> {
+    const body: Uint8Array = types.ReadEmailRequest.encode(types.ReadEmailRequest.create({
+        box_type: normalizeBoxType(boxType),
+        email_id: String(emailId || ''),
+        field_3: 1,
+    })).finish();
+    const { body: replyBody } = await sendMsgAsync('gamepb.emailpb.EmailService', 'ReadEmail', body);
+    return types.ReadEmailReply.decode(replyBody);
+}
+
 async function claimEmail(boxType: number = 1, emailId: string = ''): Promise<any> {
     const body: Uint8Array = types.ClaimEmailRequest.encode(types.ClaimEmailRequest.create({
         box_type: normalizeBoxType(boxType),
@@ -340,6 +350,7 @@ async function batchDeleteEmail(boxType: number = 1, emailIds: string[] = []): P
 
 module.exports = {
     getEmailList,
+    readEmail,
     claimEmail,
     batchClaimEmail,
     batchDeleteEmail,
