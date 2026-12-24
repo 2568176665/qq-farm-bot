@@ -5,7 +5,12 @@ const {
     RANCH_AUTOMATION_DEFAULTS,
     RANCH_FRIEND_ACTION_KEYS,
     RANCH_SWITCH_KEYS,
+    RANCH_MARKET_SWITCH_KEYS,
+    RANCH_MARKET_DISCOUNT_KEY,
     migrateRanchFriendMasterAutomation,
+    migrateRanchMarketAutomation,
+    isRanchMarketEnabled,
+    isRanchMarketCurrencyEnabled,
 } = require('../dist/config/ranch-automation');
 const { DEFAULT_ACCOUNT_CONFIG, normalizeAccountConfig } = require('../dist/models/store/shared-state');
 
@@ -97,6 +102,20 @@ test('好友牧场总开关字段与迁移规则', () => {
     assert.equal(explicitOff.automation.ranch_stroke, true);
 
     assert.deepEqual(migrateRanchFriendMasterAutomation({ ranch_harvest: true }), { ranch_harvest: true }, '未包含好友键的局部更新不注入总开关');
+});
+
+test('集市折扣松果开关默认关、旧总开关不推导开启且仍纳入巡查', () => {
+    assert.equal(RANCH_AUTOMATION_DEFAULTS[RANCH_MARKET_DISCOUNT_KEY], false);
+    assert.ok(RANCH_SWITCH_KEYS.includes(RANCH_MARKET_DISCOUNT_KEY));
+    assert.ok(!RANCH_MARKET_SWITCH_KEYS.includes(RANCH_MARKET_DISCOUNT_KEY));
+
+    const migrated = migrateRanchMarketAutomation({ ranch_market_organic: true });
+    assert.equal(migrated[RANCH_MARKET_DISCOUNT_KEY], undefined, '旧总开关不应凭空打开折扣开关');
+
+    assert.equal(isRanchMarketEnabled({ [RANCH_MARKET_DISCOUNT_KEY]: true }), true, '仅开折扣开关也要巡查集市');
+    assert.equal(isRanchMarketCurrencyEnabled(1008, { [RANCH_MARKET_DISCOUNT_KEY]: true }), true, '松果到账应唤醒折扣巡查');
+    assert.equal(isRanchMarketCurrencyEnabled(1008, { ranch_market_organic_pinecone: false, ranch_market_organic: true }), false);
+    assert.equal(isRanchMarketCurrencyEnabled(7002, { [RANCH_MARKET_DISCOUNT_KEY]: true }), false, '折扣开关不影响便便档');
 });
 
 test('好友牧场总开关关闭时不排巡查，重新打开后保留的子动作恢复', async () => {

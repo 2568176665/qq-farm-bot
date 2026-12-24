@@ -5,7 +5,7 @@ import { getRanchFriendList, refreshRanchFriendStatus } from './friend-roster';
 import { postToMaster } from '../friend/gid-manager';
 export {};
 
-const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled } = require('../../config/ranch-automation');
+const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_MARKET_DISCOUNT_KEY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, isRanchMarketCurrencyEnabled } = require('../../config/ranch-automation');
 const { getAutomation, getRanchFriendBlacklist } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
@@ -48,7 +48,15 @@ const FRIEND_ENTRY_RETRY_MS = 30 * 60_000;
 const MARKET_EXCHANGES = [
     { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n, reserveKey: 'ranch_market_poop_reserve', dailyKey: 'ranch_market_poop_daily' },
     { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n, reserveKey: 'ranch_market_pinecone_reserve', dailyKey: 'ranch_market_pinecone_daily' },
-].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId] }));
+].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId], discountOnly: false as boolean }));
+// 折扣档与松果原价档共用同一保留量与每日预算（budget key 同为 ranch_exchange:1008），只放行 discounted 商品。
+const MARKET_DISCOUNT_EXCHANGE = {
+    key: RANCH_MARKET_DISCOUNT_KEY,
+    currencyId: 1008,
+    rewardPriority: [80013, 80012, 80011],
+    reserveKey: 'ranch_market_pinecone_reserve',
+    dailyKey: 'ranch_market_pinecone_daily',
+};
 type MarketRotation = { periodDay: string; roundIndex: number; startsAt: number; endsAt: number; present: boolean };
 let marketCheckPending = true;
 let marketRunId = 0;
@@ -156,7 +164,7 @@ function getRoutineState(): any {
     const work = friendWork
         || RANCH_SWITCH_KEYS.some((key: string) => ![
             'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit', 'ranch_activate_shed', 'ranch_grass_buy',
-            'ranch_market_organic', ...RANCH_MARKET_SWITCH_KEYS, 'ranch_friend_enabled', ...FRIEND_ACTION_KEYS,
+            'ranch_market_organic', ...RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_DISCOUNT_KEY, 'ranch_friend_enabled', ...FRIEND_ACTION_KEYS,
         ].includes(key) && auto[key]);
     const routineDue = work || auto.ranch_activate_shed && shedCheckPending || auto.ranch_illustrated && pendingBookKinds.size > 0
         || auto.ranch_task && due(daily.getTaskRoutineState()) || auto.ranch_share && due(daily.getShareRoutineState())
@@ -348,10 +356,11 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
             if (isRanchMarketEnabled(auto) && marketCheckPending) completedPhases.delete('market-organic');
             await phase('market-organic', async () => {
                 if (!isRanchMarketEnabled(getAutomation())) return;
-                const stockReady = MARKET_EXCHANGES.some(({ key, currencyId, minBalance }) => {
-                    const stock = available(currencyId);
-                    return enabled(key) && stock >= minBalance && stock > (lastMarketBalances.get(currencyId) ?? 0n);
-                });
+                const stockReady = isRanchMarketCurrencyEnabled(1008, getAutomation()) && available(1008) > (lastMarketBalances.get(1008) ?? 0n)
+                    || MARKET_EXCHANGES.some(({ key, currencyId, minBalance }) => {
+                        const stock = available(currencyId);
+                        return enabled(key) && stock >= minBalance && stock > (lastMarketBalances.get(currencyId) ?? 0n);
+                    });
                 if (!marketCheckPending && !stockReady && marketIsOpen(lastMarketRotation)) return;
                 checkpoint(true);
                 const runId = marketRunId;
@@ -363,13 +372,19 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                     current = await market(raw);
                 }
                 if (current && marketIsOpen(rotation) && current.opened && current.present && sameMarketRound(current, rotation)) {
-                    for (const { key, currencyId, rewardPriority, reserveKey, dailyKey } of MARKET_EXCHANGES) {
+                    const exchanges = enabled(MARKET_DISCOUNT_EXCHANGE.key)
+                        ? [...MARKET_EXCHANGES, { ...MARKET_DISCOUNT_EXCHANGE, discountOnly: true }]
+                        : MARKET_EXCHANGES;
+                    for (const { key, currencyId, rewardPriority, reserveKey, dailyKey, discountOnly } of exchanges) {
                         if (!enabled(key)) continue;
                         const goods = current.goods.filter((entry: any) => entry.available && Number(entry.price.id) === currencyId
-                            && BigInt(entry.price.count) > 0n && rewardPriority.includes(Number(entry.reward.id)));
+                            && BigInt(entry.price.count) > 0n && rewardPriority.includes(Number(entry.reward.id))
+                            && (!discountOnly || entry.discounted === true));
                         goods.sort((a: any, b: any) => rewardPriority.indexOf(Number(a.reward.id)) - rewardPriority.indexOf(Number(b.reward.id)));
                         for (const good of goods) {
                             while (enabled(key) && good.remaining !== 0 && marketIsOpen(rotation)) {
+                                // 折扣档每轮复查快照字段（非重新拉取）：折扣中途到期靠场次校验兜底。
+                                if (discountOnly && good.discounted !== true) break;
                                 const currentAuto = getAutomation();
                                 const stock = available(currencyId);
                                 const reserve = BigInt(Math.max(0, Number(currentAuto[reserveKey] || 0)));

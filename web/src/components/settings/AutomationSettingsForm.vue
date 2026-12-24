@@ -131,6 +131,7 @@ const ranchSwitches = [
   ['ranch_sell', '自动出售产物'],
   ['ranch_market_organic_poop', '集市粑粑兑换有机化肥'],
   ['ranch_market_organic_pinecone', '集市松果兑换有机化肥'],
+  ['ranch_market_discount_pinecone', '集市只买折扣松果化肥'],
   ['ranch_clean', '自动清理'],
   ['ranch_grass', '自动补充牧草'],
   ['ranch_grass_buy', '牧草不足时购买（金券）'],
