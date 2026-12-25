@@ -17,7 +17,6 @@ const {
     normalizeMysteryShopSeedTiers,
     normalizeMysteryShopSeedIds,
 } = require('../../config/mystery-shop-policy');
-const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
 const { normalizeQingMeiSwitches } = require('../../config/qingmei-activity-window');
 const { normalizeSnowWishSwitches } = require('../../config/snow-wish-activity-window');
@@ -155,16 +154,10 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
         skip_auto_social_cleanup: false,
         show_manual_fertilizer: true,
-        /** 藏品评分达标后自动领取档位奖励（一次打包领所有达标档） */
-        travel_auto_claim_collection_score: true,
         // 宠物看护：看护剩余时长不足目标天数时自动买狗粮并喂食；默认只花金币，点券需另开开关，钻石永不自动花。
         pet_auto_feed: true,
         pet_auto_feed_target_days: 3,
         pet_auto_feed_use_coupon: false,
-        /** 琼酿换万金：每日自动领取黑布林种子 */
-        qingmei_auto_claim_seed: true,
-        /** 琼酿换万金：自动酿造并分享出售 */
-        qingmei_auto_brew_sell: true,
         /** 琼酿换万金：自动用点券买特惠商城每日限购黑布林礼包（涉及付费货币，默认关） */
         qingmei_auto_buy_coupon: false,
         /** 琼酿换万金：自动用钻石买特惠商城永久限购黑布林礼包（涉及付费货币，默认关） */
