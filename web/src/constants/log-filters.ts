@@ -32,6 +32,9 @@ export const MODULE_LABELS: Record<string, string> = {
   admin: '管理',
   runtime: '运行时',
   qqbot: 'QQ机器人',
+  'activity-center': '活动中心',
+  automation: '自动化',
+  gift_code: '口令码',
 }
 
 export const TAG_MODULE: Record<string, string> = {
@@ -64,6 +67,9 @@ export const LOG_MODULES: LogFilterOption[] = [
   { label: '商店', value: 'shop,mall' },
   { label: '宠物', value: 'dog' },
   { label: '调度', value: 'scheduler' },
+  { label: '活动中心', value: 'activity-center' },
+  { label: '自动化', value: 'automation' },
+  { label: '口令码', value: 'gift_code' },
   { label: '系统', value: 'system' },
 ]
 
@@ -109,7 +115,7 @@ export const SUBMODULE_EVENTS: Record<string, string[]> = {
     '好友扫描', '获取好友列表',
   ],
   'ranch:warehouse': [
-    'ranch_benefit_goods', 'ranch_daily_benefit', 'ranch_daily_share', 'ranch_feed', '使用狗粮',
+    'ranch_daily_benefit', 'ranch_daily_share', 'ranch_feed', '使用狗粮',
   ],
 }
 
@@ -123,6 +129,9 @@ export const PARENT_MODULE_QUERY: Record<string, string> = {
   'shop,mall': 'shop,mall',
   dog: 'dog',
   scheduler: 'scheduler',
+  'activity-center': 'activity-center',
+  automation: 'automation',
+  gift_code: 'gift_code',
   system: 'system',
 }
 
@@ -173,7 +182,6 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['启动序列'],
   ['图鉴奖励'],
   ['多季节施肥'],
-  ['好友任务超时'],
   ['好友列表接口'],
   ['好友宠物同步'],
   ['好友巡查失败'],
@@ -185,7 +193,6 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['宠物旅行地图'],
   ['宠物旅行自动'],
   ['宠物旅行邀请列表'],
-  ['宠物看护自动'],
   ['开启化肥礼包'],
   ['开始好友巡查'],
   ['手动施肥'],
@@ -214,9 +221,6 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['稀有商店自动购买'],
   ['网关退避'],
   ['自动投放道具'],
-  ['节令自动处理'],
-  ['节令自动答题'],
-  ['节令自动领取'],
   ['获取好友列表'],
   ['蔬菜黑名单跳过'],
   ['解锁土地'],
@@ -246,21 +250,33 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['fertilizer_auto_buy', '化肥自动购买'],
   ['interact_records', '交互记录'],
   ['ranch_automation', '牧场巡查'],
-  ['ranch_benefit_goods', '牧场福利商品'],
   ['ranch_daily_benefit', '牧场每日福利'],
   ['ranch_daily_share', '牧场每日分享'],
   ['ranch_feed', '牧场罐头喂养'],
   ['ranch_friend', '拜访好友牧场'],
   ['ranch_friend_blacklist', '牧场好友黑名单'],
   ['ranch_friend_leave', '离开好友牧场'],
-  ['ranch_gate_trace', '牧场门禁追踪'],
   ['ranch_scene_restore', '恢复场景'],
   ['ranch_task_claim', '领取牧场任务'],
-  ['ranch_task_detail', '牧场任务详情'],
   ['ranch_task_report', '上报成长任务'],
-  ['rare_shop_refreshed', '稀有商店已刷新'],
   ['tsdk_host_limitation', 'TSDK 宿主限制'],
   ['tsdk_task_failed', 'TSDK 任务失败'],
+  ['故友重逢'],
+  ['节令日历自动'],
+  ['手动好友任务'],
+  ['自动任务锁等待超时'],
+  ['自动任务锁'],
+  ['自动购买狗粮'],
+  ['自动投喂狗粮'],
+  ['狗粮自动化'],
+  ['按土地类型种植'],
+  ['偷菜失败'],
+  ['redeem_gift_code'],
+  ['illustrated_claim'],
+  ['ranch_giant_book_target'],
+  ['ranch_giant_book_read'],
+  ['ranch_scene_restore_retry'],
+  ['heartbeat_recovered'],
 ]
 
 export const LOG_EVENTS: LogFilterOption[] = [

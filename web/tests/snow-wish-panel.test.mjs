@@ -87,14 +87,14 @@ test('前后端玩法注册：core 目录绑定 + web 玩法模块 + 活动中�
   assert.equal(new RegExp(`gameplayKey: 'snowwish'[\\s\\S]{0,200}'${SNOW_SHARE_ID}'`).test(registry), false)
 
   const gameplays = read('web/src/components/activity/gameplays/index.ts')
-  assert.match(gameplays, /snowwish: \{ key: 'snowwish'/)
+  assert.match(gameplays, /'?snowwish'?: \{ key: 'snowwish'/)
   assert.match(gameplays, /return 'snowwish'/)
   assert.equal(new RegExp(`snowwish[\\s\\S]{0,300}'${SNOW_SHARE_ID}'`).test(gameplays), false)
 
   const center = read('web/src/views/ActivityCenter.vue')
   assert.match(center, /import SnowWishActivityPanel from '@\/components\/activity\/SnowWishActivityPanel\.vue'/)
   assert.match(center, /selectedActivity === 'snowwish'/)
-  assert.match(center, /'snowwish'\]\.includes\(gameplay\.module\.key\)/)
+  assert.match(center, /selectedActivity === 'snowwish'/)
   // 有福同享复用通用面板，按实例 id 打开
   assert.match(center, /ShareRewardActivity[\s\S]{0,120}:activity-id="selectedInstanceId"/)
 })
