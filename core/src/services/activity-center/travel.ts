@@ -111,7 +111,22 @@ const allCardIds: string[] = [];
 for (const city of catalog.cities || []) {
     for (const cardId of city.card_list || []) allCardIds.push(String(cardId));
 }
-const uniqueCardIds: string[] = [...new Set(allCardIds)];
+/**
+ * 明信片册顺序与手机端一致：
+ * 官方 98 客户端 TravelCardBookView.getSortedCardIds(bookId) =
+ * `getCardIdsByBook(bookId).sort((a, b) => star_level(a) - star_level(b) || a - b)`，
+ * 即星级升序、同星级按卡 id 数值升序。这里不能沿用「按城市 card_list 展开」的顺序，
+ * 否则册页顺序与手机端不一致（如首张会是城市展开的 140101011「武侯祠」而非 1700002「变脸」）。
+ * 星级口径与 cardDto 一致：Card.star（star_level）优先，缺失时回退 rarity。
+ */
+const uniqueCardIds: string[] = [...new Set(allCardIds)].sort((a, b) => {
+    const starOf = (id: string) => {
+        const card = cardById.get(id);
+        return Number(card?.star) || Number(card?.rarity) || 1;
+    };
+    const starDiff = starOf(a) - starOf(b);
+    return starDiff !== 0 ? starDiff : Number(a) - Number(b);
+});
 
 function createTravelService(deps: any) {
     const {

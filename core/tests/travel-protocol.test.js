@@ -1357,3 +1357,22 @@ test('领取图鉴进度奖励：非「已领取」的拒绝要继续抛错，�
     });
     await assert.rejects(harness.service.claimBookProgressReward(undefined, 5), /请求参数错误/);
 });
+
+test('明信片册排序与手机端一致：星级升序、同星级按卡 id 升序', async () => {
+    const types = await loadTypes();
+    const { service } = buildHarness(types, { ...replies, GetDogInfo: '' });
+    const dto = await service.getTravelActivity();
+    const cards = dto.collection.cards;
+    assert.equal(cards.length, 40);
+    for (let i = 1; i < cards.length; i++) {
+        const prev = cards[i - 1];
+        const curr = cards[i];
+        assert.ok(
+            prev.star < curr.star || (prev.star === curr.star && Number(prev.id) < Number(curr.id)),
+            `第 ${i} 张顺序不符：${prev.name}(${prev.star}) -> ${curr.name}(${curr.star})`,
+        );
+    }
+    // 手机端 getSortedCardIds 第一张是 1 星最小 id「变脸」，不再是城市展开的「武侯祠」
+    assert.equal(cards[0].id, '1700002');
+    assert.equal(cards[0].name, '变脸');
+});
