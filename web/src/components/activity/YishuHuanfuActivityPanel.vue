@@ -517,7 +517,7 @@ onUnmounted(() => {
                 小铺今日接收额度
               </p>
               <div class="mt-2 h-3 overflow-hidden rounded-full bg-warning-soft">
-                <div class="h-full rounded-full bg-warning-soft0" :style="{ width: `${quotaPercent()}%` }" />
+                <div class="h-full rounded-full bg-warning" :style="{ width: `${quotaPercent()}%` }" />
               </div>
               <p class="mt-2 text-xs text-ink-3">
                 已收 {{ fmt(activity.shop.quotaUsed) }} / {{ fmt(activity.shop.quotaCap) }}

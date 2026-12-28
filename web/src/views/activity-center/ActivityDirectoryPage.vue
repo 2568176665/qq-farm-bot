@@ -320,12 +320,12 @@ function formatShortPeriod(activity: ActivityDirectoryItemDto) {
   const end = endTime === null ? '?' : shortDateFormatter.format(endTime)
   return `${start} – ${end}`
 }
-function standingDescription(activity: ActivityDirectoryItemDto) {
-  return isNewbieActivity(activity) ? '新手开园福利：签到、开园特权与引导奖励' : '长期开放的常驻内容'
+function standingDescription() {
+  return '新手签到与福利'
 }
 function standingPeriod(activity: ActivityDirectoryItemDto) {
   const endTime = validActivityTime(activity.endTime)
-  if (activityStatus(activity) === 'active' && (endTime === null || endTime - serverNow.value > LONG_TERM_MS))
+  if (endTime === null || endTime - serverNow.value > LONG_TERM_MS)
     return '长期开放'
   return formatActivityPeriod(activity)
 }
@@ -447,6 +447,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             class="activity-entry"
             :class="[`activity-entry--${activityStatus(activity)}`, { 'activity-entry--supported': activityCardInteractive(activity) }]"
             :disabled="!activityCardInteractive(activity)"
+            :title="`活动编号 ${activity.id}`"
             @click="openActivity(activity)"
           >
             <span class="activity-entry__topline">
@@ -456,11 +457,11 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             <strong>{{ activityDisplayName(activity) }}</strong>
             <span class="activity-entry__period">{{ activityPeriodLabel(activity) }}</span>
             <span class="activity-entry__footer">
-              <small>{{ activity.id }}</small>
               <span v-if="activityCanOpen(activity)">查看详情 <span class="i-carbon-arrow-right" /></span>
               <span v-else-if="activityHasRules(activity)">查看说明 <span class="i-carbon-document" /></span>
               <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
               <span v-else-if="activity.gameplayKey === 'yishuhuanfu'">交易时段未开放（详见活动规则）</span>
+              <span v-else-if="activityStatus(activity) === 'active'">游戏内参与 <span class="i-carbon-launch" /></span>
               <span v-else>暂不可进入 <span class="i-carbon-locked" /></span>
             </span>
           </button>
@@ -482,9 +483,9 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             @click="openActivity(activity)"
           >
             <span class="standing-chip__icon" :class="isNewbieActivity(activity) ? 'i-carbon-gift' : 'i-carbon-calendar'" aria-hidden="true" />
-            <strong>{{ activity.name }}</strong>
-            <span class="standing-chip__desc">{{ standingDescription(activity) }}</span>
-            <span class="standing-chip__meta">{{ standingPeriod(activity) }}<template v-if="isNewbieActivity(activity) && !activityCanOpen(activity)"> · 资格以游戏内为准</template></span>
+            <strong>{{ activityDisplayName(activity) }}</strong>
+            <span class="standing-chip__desc">{{ isNewbieActivity(activity) ? standingDescription() : standingPeriod(activity) }}</span>
+            <span v-if="isNewbieActivity(activity)" class="standing-chip__meta" title="新手福利的全局结束时间不代表账号参与资格，以游戏内为准">{{ standingPeriod(activity) }} · 资格以游戏内为准</span>
             <span v-if="activityCardInteractive(activity)" class="i-carbon-arrow-right" aria-hidden="true" />
           </component>
         </div>
@@ -511,7 +512,6 @@ function openActivity(activity: ActivityDirectoryItemDto) {
             <strong>{{ activityDisplayName(activity) }}</strong>
             <span class="activity-entry__period">{{ activityPeriodLabel(activity) }}</span>
             <span class="activity-entry__footer">
-              <small>{{ activity.id }}</small>
               <span v-if="activityHasRules(activity)">查看说明 <span class="i-carbon-document" /></span>
               <span v-else>活动未开始 <span class="i-carbon-locked" /></span>
             </span>
@@ -979,7 +979,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 
 .activity-entry__topline {

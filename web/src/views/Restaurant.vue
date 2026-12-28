@@ -437,9 +437,18 @@ watch(connected, (v) => {
 
       <!-- 一键经营 -->
       <section class="farm-card rounded-2xl p-4">
-        <h3 class="text-sm font-bold text-ink">
-          经营操作
-        </h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-ink">
+            经营操作
+          </h3>
+          <BaseButton variant="text" size="sm" to="/restaurant/settings?tab=automation">
+            自动循环设置
+            <span class="i-carbon-chevron-right ml-0.5 text-xs" />
+          </BaseButton>
+        </div>
+        <p class="mt-1 text-xs text-ink-3">
+          下方勾选仅作用于手动「一键经营」；后台定时自动经营请在「自动循环设置」中开启。
+        </p>
         <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <BaseSwitch v-model="options.restock" label="智能补货" />
           <BaseSwitch v-model="options.settle" label="结算到期订单" />

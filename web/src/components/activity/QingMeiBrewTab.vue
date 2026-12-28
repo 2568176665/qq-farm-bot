@@ -268,7 +268,7 @@ function itemCount(uid: string) {
           </div>
           <button
             type="button"
-            class="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+            class="shrink-0 rounded-lg bg-[var(--theme-primary)] px-3 py-1.5 text-xs font-medium text-white hover:opacity-95 disabled:opacity-50"
             :disabled="busy || buyingKind !== '' || !offer.purchasable"
             @click="buyOffer(offer.kind)"
           >

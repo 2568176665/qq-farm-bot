@@ -33,28 +33,28 @@ export function isAccountBusy(account: AccountRuntime) {
 export function getAccountRuntimeStatus(account: AccountRuntime, now: number = Date.now()) {
   switch (account.runtimeState) {
     case 'logging_in':
-      return { text: '登录中', dotClass: 'bg-info-soft0', busy: true }
+      return { text: '登录中', dotClass: 'bg-info', busy: true }
     case 'relogin_waiting': {
       const deadline = Number(account.reloginAt)
       const seconds = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now) / 1000)) : 0
       return {
         text: seconds > 0 ? `掉线重登，剩余 ${seconds} 秒` : '掉线重登，即将登录',
-        dotClass: 'bg-warning-soft0',
+        dotClass: 'bg-warning',
         busy: false,
       }
     }
     case 'running':
-      return { text: '运行中', dotClass: 'bg-success-soft0', busy: false }
+      return { text: '运行中', dotClass: 'bg-success', busy: false }
     case 'offline':
-      return { text: '已掉线', dotClass: 'bg-danger-soft0', busy: false }
+      return { text: '已掉线', dotClass: 'bg-danger', busy: false }
     case 'stopping':
-      return { text: '停止中', dotClass: 'bg-warning-soft0', busy: true }
+      return { text: '停止中', dotClass: 'bg-warning', busy: true }
     case 'stopped':
-      return { text: '已停止', dotClass: 'bg-gray-300', busy: false }
+      return { text: '已停止', dotClass: 'bg-gray-400', busy: false }
     default:
       return {
         text: account.running ? '运行中' : '已停止',
-        dotClass: account.running ? 'bg-success-soft0' : 'bg-gray-300',
+        dotClass: account.running ? 'bg-success' : 'bg-gray-400',
         busy: false,
       }
   }

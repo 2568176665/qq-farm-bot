@@ -110,7 +110,7 @@ function selectSeed(landType: string, value: string | number | undefined) {
         <span>已设置 {{ configuredCount }}/{{ landTypeOptions.length }}</span>
         <button
           type="button"
-          class="text-brand disabled:opacity-50"
+          class="text-success hover:underline disabled:opacity-50"
           :disabled="loading"
           @click="emit('refresh')"
         >

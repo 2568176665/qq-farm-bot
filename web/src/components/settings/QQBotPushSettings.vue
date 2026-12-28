@@ -172,7 +172,7 @@ const statusClass = computed(() => {
   const s = store.status
   if (s.connected) return 'text-green-600 dark:text-green-400'
   if (s.connecting) return 'text-amber-600 dark:text-amber-400'
-  return 'text-gray-500 dark:text-gray-400'
+  return 'text-ink-3'
 })
 
 const users = computed(() => store.status.users || [])
@@ -627,12 +627,12 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
         </div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center justify-between gap-2">
-            <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+            <h4 class="text-base text-ink font-bold dark:text-gray-100">
               QQ 机器人推送
             </h4>
             <BaseSwitch v-model="local.enabled" />
           </div>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+          <p class="mt-0.5 text-xs text-ink-3">
             将重要日志以单聊消息推送到 QQ，多条自动聚合以规避频率限制
           </p>
         </div>
@@ -640,16 +640,16 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
 
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div class="min-w-0 flex flex-col gap-1.5">
-          <span class="text-sm text-gray-700 font-medium dark:text-gray-300">AppID</span>
+          <span class="text-sm text-ink-2 font-medium dark:text-gray-300">AppID</span>
           <BaseInput v-model="local.appId" placeholder="机器人 AppID" />
         </div>
         <div class="min-w-0 flex flex-col gap-1.5">
-          <span class="text-sm text-gray-700 font-medium dark:text-gray-300">AppSecret</span>
+          <span class="text-sm text-ink-2 font-medium dark:text-gray-300">AppSecret</span>
           <BaseInput v-model="local.appSecret" type="password" placeholder="在开放平台管理端复制" />
         </div>
         <div class="min-w-0 flex flex-col gap-1.5 sm:col-span-2">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-sm text-gray-700 font-medium dark:text-gray-300">
+            <span class="text-sm text-ink-2 font-medium dark:text-gray-300">
               接收用户 openid
               <span v-if="users.length" class="ml-1 text-xs text-gray-400">（当前选中）</span>
             </span>
@@ -671,12 +671,12 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
           />
         </div>
         <div class="min-w-0 flex flex-col gap-1.5">
-          <span class="text-sm text-gray-700 font-medium dark:text-gray-300">聚合窗口（秒）</span>
+          <span class="text-sm text-ink-2 font-medium dark:text-gray-300">聚合窗口（秒）</span>
           <BaseInput v-model.number="local.batchWindowSec" type="number" :min="5" :max="600" />
           <span class="text-xs text-gray-400">窗口内的日志合并为一条消息，默认 60 秒</span>
         </div>
         <div class="min-w-0 flex flex-col gap-1.5">
-          <span class="text-sm text-gray-700 font-medium dark:text-gray-300">每日上限 / 每分钟上限</span>
+          <span class="text-sm text-ink-2 font-medium dark:text-gray-300">每日上限 / 每分钟上限</span>
           <div class="flex gap-2">
             <BaseInput v-model.number="local.dailyLimit" type="number" :min="1" :max="1000" />
             <BaseInput v-model.number="local.minuteLimit" type="number" :min="1" :max="20" />
@@ -694,24 +694,24 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
             <span>推送统计</span>
           </h4>
           <div class="grid grid-cols-2 gap-2">
-            <div class="flex cursor-pointer items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30" @click="openDetails('sent')">
+            <div class="flex cursor-pointer items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 /30" @click="openDetails('sent')">
               <div class="flex items-center gap-2">
                 <span class="i-carbon-send select-none text-base text-blue-500" />
-                <span class="text-xs text-gray-500 dark:text-gray-400 2xl:text-sm">本次已发送</span>
+                <span class="text-xs text-ink-3 2xl:text-sm">本次已发送</span>
               </div>
               <div class="text-sm font-bold 2xl:text-base">{{ store.status.sentToday }}</div>
             </div>
-            <div class="flex cursor-pointer items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30" @click="openDetails('queued')">
+            <div class="flex cursor-pointer items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 /30" @click="openDetails('queued')">
               <div class="flex items-center gap-2">
                 <span class="i-carbon-time select-none text-base text-amber-500" />
-                <span class="text-xs text-gray-500 dark:text-gray-400 2xl:text-sm">待发送</span>
+                <span class="text-xs text-ink-3 2xl:text-sm">待发送</span>
               </div>
               <div class="text-sm font-bold 2xl:text-base">{{ store.status.queued }}</div>
             </div>
-            <div class="col-span-2 flex cursor-pointer items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 dark:bg-gray-700/30" @click="openDetails('media')">
+            <div class="col-span-2 flex cursor-pointer items-center justify-between rounded-xl bg-gray-50 px-3 py-2 transition-transform hover:scale-105 /30" @click="openDetails('media')">
               <div class="flex items-center gap-2">
                 <span class="i-carbon-image select-none text-base text-green-500" />
-                <span class="text-xs text-gray-500 dark:text-gray-400 2xl:text-sm">素材缓存</span>
+                <span class="text-xs text-ink-3 2xl:text-sm">素材缓存</span>
               </div>
               <div class="text-sm font-bold 2xl:text-base">{{ store.status.mediaCount }}</div>
             </div>
@@ -721,7 +721,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
         <!-- 网关连接状态（无标题） -->
         <section class="farm-card flex-1 rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
           <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2 text-gray-700 dark:text-gray-300">
+            <div class="flex items-center gap-2 text-ink-2">
               <span
                 class="i-carbon-wifi text-lg"
                 :class="store.status.connected ? 'text-green-500' : 'text-gray-400'"
@@ -740,10 +740,10 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
     <section class="farm-card rounded-lg p-3">
       <div class="mb-2 flex items-center justify-between gap-2">
         <div>
-          <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+          <h4 class="text-base text-ink font-bold dark:text-gray-100">
             接收用户
           </h4>
-          <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+          <p class="mt-0.5 text-xs text-ink-3">
             点选一个用户，在下方设置哪些农场账号推送给它
           </p>
         </div>
@@ -768,10 +768,10 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
             alt=""
             class="h-7 w-7 shrink-0 rounded-full object-cover"
           >
-          <span v-else class="h-7 w-7 flex shrink-0 items-center justify-center rounded-full bg-gray-200 text-gray-500 dark:bg-gray-700">
+          <span v-else class="h-7 w-7 flex shrink-0 items-center justify-center rounded-full bg-surface3 text-ink-3 ">
             <span class="i-carbon-user-avatar text-base" />
           </span>
-          <span class="max-w-28 truncate text-sm text-gray-800 dark:text-gray-200">{{ u.nickname || shortOpenid(u.openid) }}</span>
+          <span class="max-w-28 truncate text-sm text-ink">{{ u.nickname || shortOpenid(u.openid) }}</span>
           <span
             v-if="isCurrentUser(u.openid)"
             class="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-600 dark:bg-blue-900/40 dark:text-blue-300"
@@ -792,7 +792,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
       <!-- 当前选中用户的推送目标：只列出该用户的账号开关 -->
       <div v-if="selectedUser" class="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+          <div class="flex items-center gap-2 text-sm text-ink-2">
             <span>推送账号</span>
             <span class="text-gray-400">· {{ selectedUser.nickname || shortOpenid(selectedUser.openid) }}</span>
           </div>
@@ -818,11 +818,11 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
               class="h-7 w-7 shrink-0 rounded-full object-cover"
               @error="onAccountAvatarError(acc)"
             >
-            <span v-else class="h-7 w-7 flex shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-400 dark:bg-gray-700">
+            <span v-else class="h-7 w-7 flex shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-400 ">
               <span class="i-carbon-user text-base" />
             </span>
             <div class="min-w-0 flex-1">
-              <div class="truncate text-sm text-gray-800 dark:text-gray-200">{{ acc.name || acc.nick || acc.id }}</div>
+              <div class="truncate text-sm text-ink">{{ acc.name || acc.nick || acc.id }}</div>
               <div class="flex items-center gap-1.5">
                 <span
                   v-if="acc.platform"
@@ -848,7 +848,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
     <!-- 推送事件 + 通知与显示：左右栏 -->
     <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
       <section class="farm-card rounded-lg p-3">
-        <h4 class="mb-2 text-base text-gray-900 font-bold dark:text-gray-100">
+        <h4 class="mb-2 text-base text-ink font-bold dark:text-gray-100">
           推送事件
         </h4>
         <div class="grid grid-cols-2 gap-1.5">
@@ -868,7 +868,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
       </section>
 
       <section class="farm-card rounded-lg p-3">
-        <h4 class="mb-2 text-base text-gray-900 font-bold dark:text-gray-100">
+        <h4 class="mb-2 text-base text-ink font-bold dark:text-gray-100">
           通知与显示
         </h4>
         <div class="grid grid-cols-2 gap-1.5">
@@ -876,7 +876,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
             <BaseSwitch v-model="local.offlineNotify" label="账号下线时推送" />
           </div>
           <div class="rounded-lg border border-gray-200 px-3 py-1 dark:border-gray-700">
-            <span class="text-sm text-gray-500 dark:text-gray-400">微信账号掉线推送自带「重新登录」按钮</span>
+            <span class="text-sm text-ink-3">微信账号掉线推送自带「重新登录」按钮</span>
           </div>
           <div class="rounded-lg border border-gray-200 px-3 py-1 dark:border-gray-700">
             <BaseSwitch v-model="local.includeIcons" label="显示事件/物品图标" />
@@ -1023,8 +1023,8 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
                 <span>{{ accountLabel(q.accountId) }}</span>
                 <span v-if="q.retry">· 图标重传 {{ q.retry }} 次</span>
               </div>
-              <div class="font-medium text-gray-700 dark:text-gray-200">{{ q.label }}</div>
-              <div class="mt-0.5 text-gray-600 dark:text-gray-300">{{ q.msg }}</div>
+              <div class="font-medium text-ink-2">{{ q.label }}</div>
+              <div class="mt-0.5 text-ink-2">{{ q.msg }}</div>
             </div>
           </div>
         </div>
@@ -1048,7 +1048,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
             <div v-for="m in details.media" :key="m.key" class="flex flex-col items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1.5 dark:border-gray-700 dark:bg-gray-800/60" :title="m.name">
               <img v-if="m.localPath?.startsWith('/game-config/')" :src="m.localPath" :alt="m.name" class="h-8 w-8 object-contain" loading="lazy">
               <div v-else class="i-carbon-image h-8 w-8 text-gray-300" />
-              <span class="w-full truncate text-center text-[10px] text-gray-500 dark:text-gray-400">{{ m.name }}</span>
+              <span class="w-full truncate text-center text-[10px] text-ink-3">{{ m.name }}</span>
             </div>
           </div>
         </div>

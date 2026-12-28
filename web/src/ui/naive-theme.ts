@@ -148,6 +148,10 @@ function createLightOverrides(): GlobalThemeOverrides {
       heightLarge: '42px',
       borderRadius: '10px',
     },
+    Checkbox: {
+      // 全局 common.borderRadius=8px 会把 14px 小方格夹成圆形，多选框必须保持方形以便和单选区分
+      borderRadius: '3px',
+    },
     Select: {
       peers: {
         InternalSelection: {

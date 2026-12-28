@@ -486,7 +486,7 @@ onUnmounted(() => sequence++)
 /* 季度页签 */
 .season-tabs {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   margin-top: 16px;
   overflow-x: auto;
 }
@@ -497,10 +497,10 @@ onUnmounted(() => sequence++)
   align-items: center;
   gap: 6px;
   padding: 0 14px;
-  border: 1px solid transparent;
+  border: 1px solid var(--ui-border);
   border-radius: 999px;
   color: var(--ui-muted);
-  background: transparent;
+  background: var(--ui-surface);
   font: inherit;
   font-size: 14px;
   white-space: nowrap;

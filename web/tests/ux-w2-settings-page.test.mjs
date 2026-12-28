@@ -319,7 +319,7 @@ test('第3条：mustChangeAdminPassword 自动切 system 页签、高亮密码�
   const passwordIdx = settingsSource.indexOf('id="admin-password-card"')
   const notifyIdx = settingsSource.indexOf('通知设置', passwordIdx)
   assert.ok(passwordIdx > 0 && notifyIdx > passwordIdx, '修改密码卡片应移到系统页签顶部区域')
-  assert.ok(settingsSource.includes('@click="scrollToPasswordCard(false)"'))
+  assert.ok(settingsSource.includes('@click="scrollToPasswordCard(true)"'))
 })
 
 test('第9条：账号空态三分支（加载中 / accountsError+重试 / 真无账号）', () => {
@@ -697,9 +697,9 @@ test('120b：一键务农与放置道具清理采用正向开关语义（开启 
   assert.ok(!formSource.includes('开启 = 跳过'))
   assert.ok(!formSource.includes('settings.automation.skip_own_weed_bug'))
   assert.ok(!formSource.includes('settings.automation.skip_auto_social_cleanup'))
-  assert.ok(formSource.includes('道具投放组'))
-  assert.ok(formSource.includes('密友奖励领取组'))
-  assert.ok(formSource.includes('密友玩法定时模块'))
+  assert.ok(formSource.includes('道具投放'))
+  assert.ok(formSource.includes('密友奖励领取'))
+  assert.ok(formSource.includes('密友定时互动'))
   assert.ok(formSource.includes('v-model="settings.automation.close_friend_auto_place_item"'))
   assert.ok(formSource.includes('v-model="settings.automation.close_friend_auto_claim_reward"'))
 })

@@ -81,10 +81,10 @@ const parsed = computed(() => {
 <template>
   <div class="push-msg-card rounded-xl border border-gray-200 bg-white p-3 text-sm shadow-sm dark:border-gray-700 dark:bg-gray-900/60">
     <div class="mb-1 flex items-baseline justify-between gap-2">
-      <span class="font-semibold text-gray-900 dark:text-gray-100">{{ parsed.title || '农场动态' }}</span>
+      <span class="font-semibold text-ink">{{ parsed.title || '农场动态' }}</span>
     </div>
-    <div v-if="parsed.subtitle" class="mb-2 text-xs text-gray-400 dark:text-gray-500">{{ parsed.subtitle }}</div>
-    <div v-if="parsed.plainLines.length" class="space-y-1 text-xs leading-5 text-gray-700 dark:text-gray-200">
+    <div v-if="parsed.subtitle" class="mb-2 text-xs text-gray-400 dark:text-ink-3">{{ parsed.subtitle }}</div>
+    <div v-if="parsed.plainLines.length" class="space-y-1 text-xs leading-5 text-ink-2">
       <div v-for="(lineSegs, idx) in parsed.plainLines" :key="`p${idx}`" class="flex flex-wrap items-center gap-0.5">
         <template v-for="(seg, j) in lineSegs" :key="`ps${j}`">
           <img v-if="seg.type === 'img' && imgSrc(seg)" :src="imgSrc(seg)" :alt="seg.name" class="inline-block h-4 w-4 align-middle" loading="lazy">
@@ -95,14 +95,14 @@ const parsed = computed(() => {
     <div class="space-y-2">
       <div v-for="(ev, i) in parsed.events" :key="i">
         <div class="flex flex-wrap items-center gap-1">
-          <span class="font-medium text-gray-800 dark:text-gray-200">{{ ev.label }}</span>
+          <span class="font-medium text-ink">{{ ev.label }}</span>
           <template v-for="(seg, j) in ev.icons" :key="`i${j}`">
             <img v-if="imgSrc(seg)" :src="imgSrc(seg)" :alt="seg.name" class="inline-block h-4 w-4 align-middle" loading="lazy">
           </template>
-          <span v-if="ev.count" class="text-gray-500 dark:text-gray-400">{{ ev.count }}</span>
-          <span v-if="ev.friend" class="text-gray-500 dark:text-gray-400">· {{ ev.friend }}</span>
+          <span v-if="ev.count" class="text-ink-3">{{ ev.count }}</span>
+          <span v-if="ev.friend" class="text-ink-3">· {{ ev.friend }}</span>
         </div>
-        <div v-if="ev.body.length" class="mt-0.5 flex flex-wrap items-center gap-0.5 text-xs leading-5 text-gray-600 dark:text-gray-300">
+        <div v-if="ev.body.length" class="mt-0.5 flex flex-wrap items-center gap-0.5 text-xs leading-5 text-ink-2">
           <template v-for="(seg, j) in ev.body" :key="`b${j}`">
             <img v-if="seg.type === 'img' && imgSrc(seg)" :src="imgSrc(seg)" :alt="seg.name" class="inline-block h-4 w-4 align-middle" loading="lazy">
             <span v-else-if="seg.type === 'text'">{{ seg.text }}</span>

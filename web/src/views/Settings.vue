@@ -65,11 +65,14 @@ const storedTab = localStorage.getItem('settings-active-tab')
 const settingsTabKeys: SettingsTab[] = ['account', 'strategy', 'automation', 'system']
 // 牧场的自动化与养殖策略已移到「牧场策略」页，设置页只保留账号与系统。
 const ranchTabKeys: SettingsTab[] = ['account', 'system']
+const restaurantTabKeys: SettingsTab[] = ['account', 'automation', 'system']
+const isRestaurantSpace = computed(() => route.meta.gameSpace === 'restaurant')
+const allowedSpaceTabKeys = computed<SettingsTab[]>(() => isRestaurantSpace.value ? restaurantTabKeys : ranchTabKeys)
 const queryTab = String(route.query.tab || '')
 const storedInitialTab = settingsTabKeys.includes(queryTab as SettingsTab)
   ? queryTab as SettingsTab
   : storedTab === 'user' ? 'system' : (storedTab as SettingsTab) || 'account'
-const initialTab = limitedSpaceTabs.value && !ranchTabKeys.includes(storedInitialTab) ? 'account' : storedInitialTab
+const initialTab = limitedSpaceTabs.value && !allowedSpaceTabKeys.value.includes(storedInitialTab) ? 'account' : storedInitialTab
 const activeTab = ref<SettingsTab>(initialTab)
 
 watch(activeTab, (newTab) => {
@@ -83,7 +86,7 @@ watch(activeTab, (newTab) => {
 
 watch(() => route.query.tab, (value) => {
   const nextTab = String(value || '')
-  if (limitedSpaceTabs.value && !ranchTabKeys.includes(nextTab as SettingsTab))
+  if (limitedSpaceTabs.value && !allowedSpaceTabKeys.value.includes(nextTab as SettingsTab))
     return
   if (settingsTabKeys.includes(nextTab as SettingsTab) && nextTab !== activeTab.value)
     activeTab.value = nextTab as SettingsTab
@@ -96,7 +99,7 @@ const tabs = [
   { key: 'system', label: '系统设置', icon: 'i-carbon-settings' },
 ] as const
 
-const visibleTabs = computed(() => limitedSpaceTabs.value ? tabs.filter(tab => ranchTabKeys.includes(tab.key)) : tabs)
+const visibleTabs = computed(() => limitedSpaceTabs.value ? tabs.filter(tab => allowedSpaceTabKeys.value.includes(tab.key)) : tabs)
 
 function setActiveTab(value: string) {
   if (tabs.some(tab => tab.key === value))
@@ -1395,7 +1398,7 @@ const fertilizerBuyRetrying = ref(false)
 let lastFertilizerBuyRequest: { accountId: string, payload: Record<string, any> } | null = null
 
 function willTriggerFertilizerBuy() {
-  return !inRanch.value && Boolean(
+  return !inRanch.value && !isRestaurantSpace.value && Boolean(
     localAutomationSettings.value.automation.fertilizer_buy_organic
     || localAutomationSettings.value.automation.fertilizer_buy_normal,
   )
@@ -1437,9 +1440,13 @@ async function executeSaveAutomationSettings() {
   automationSaving.value = true
   try {
     const source = localAutomationSettings.value
-    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => (key.startsWith('ranch_') || key.startsWith('rare_shop_')) === inRanch.value))
-    const payload = inRanch.value ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
-    if (!inRanch.value) {
+    const automation = Object.fromEntries(Object.entries(source.automation).filter(([key]) => {
+      if (isRestaurantSpace.value)
+        return key.startsWith('restaurant_')
+      return (key.startsWith('ranch_') || key.startsWith('rare_shop_')) === inRanch.value
+    }))
+    const payload = (inRanch.value || isRestaurantSpace.value) ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
+    if (!inRanch.value && !isRestaurantSpace.value) {
       payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
       const rawDelay = payload.kickoutDelayMinutes
       if (rawDelay === '' || rawDelay === null || rawDelay === undefined) {
@@ -1461,7 +1468,7 @@ async function executeSaveAutomationSettings() {
       automationSaveNotice.value = { type: 'primary', text: '自动控制设置已保存' }
       toast.success('自动控制设置已保存')
 
-      if (!inRanch.value && (payload.automation.fertilizer_buy_organic || payload.automation.fertilizer_buy_normal)) {
+      if (!inRanch.value && !isRestaurantSpace.value && (payload.automation.fertilizer_buy_organic || payload.automation.fertilizer_buy_normal)) {
         const buyPayload = buildFertilizerBuyPayload()
         lastFertilizerBuyRequest = { accountId, payload: buyPayload }
         await runFertilizerAutoBuy(accountId, buyPayload)
@@ -2482,7 +2489,7 @@ onBeforeUnmount(() => {
                 <button
                   v-if="seedOptionsUnavailable"
                   type="button"
-                  class="mt-1 text-xs text-primary underline"
+                  class="mt-1 text-xs text-success underline"
                   @click="retrySeedOptions"
                 >
                   种子数据未加载（点击重试）
@@ -2499,7 +2506,7 @@ onBeforeUnmount(() => {
                 <button
                   v-if="seedOptionsUnavailable"
                   type="button"
-                  class="mt-1 text-xs text-primary underline"
+                  class="mt-1 text-xs text-success underline"
                   @click="retrySeedOptions"
                 >
                   种子数据未加载（点击重试）
@@ -2511,7 +2518,7 @@ onBeforeUnmount(() => {
                 </label>
                 <div
                   class="w-full flex items-center justify-between border border-line rounded-lg bg-surface2 px-3 py-2 text-ink-3"
-                  :class="{ 'cursor-pointer hover:border-primary': strategyPreviewRetryable }"
+                  :class="{ 'cursor-pointer hover:border-success': strategyPreviewRetryable }"
                   :role="strategyPreviewRetryable ? 'button' : undefined"
                   @click="strategyPreviewRetryable && retrySeedOptions()"
                 >
@@ -2570,29 +2577,28 @@ onBeforeUnmount(() => {
                     : `仅种 ${fertilizerLandTypeOptions.filter(option => localStrategySettings.bagSeedDefaultLandTypes.includes(option.value)).map(option => option.label).join('、')}` }}
                 </p>
               </div>
-              <div class="border border-warning-border rounded-lg bg-warning-soft p-3 space-y-3">
+              <div class="border border-line rounded-lg bg-surface-inset p-3 space-y-3">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <div class="text-sm text-warning font-semibold">
+                    <div class="text-sm text-ink font-semibold">
                       背包种子优先顺序
                     </div>
-                    <p class="mt-1 text-xs text-warning">
+                    <p class="mt-1 text-xs text-ink-3">
                       先按下方顺序消耗背包中的 1x1 / 2x2 种子；背包种子不足时，再按“第二优先策略”补种。切换第二优先策略或重置时会据此重新排序。
                     </p>
-                    <p class="mt-1 text-xs text-warning">
+                    <p class="mt-1 text-xs text-ink-3">
                       配了土地限制的种子会先占用它能种的地块，再由不限制的种子使用剩余空地。
                     </p>
                   </div>
                   <NButton
                     size="tiny"
-                    type="warning"
                     secondary
                     @click="resetBagSeedPriority"
                   >
                     重置顺序
                   </NButton>
                 </div>
-                <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-warning">
+                <div v-if="bagSeedsLoading" class="py-4 text-center text-sm text-ink-3">
                   加载中…
                 </div>
                 <div v-else-if="bagSeedsError" class="py-4 text-center text-sm text-danger space-y-2">
@@ -2601,7 +2607,7 @@ onBeforeUnmount(() => {
                     重试
                   </BaseButton>
                 </div>
-                <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-warning">
+                <div v-else-if="bagSeeds.length === 0" class="py-4 text-center text-sm text-ink-3">
                   背包中暂无 1x1 / 2x2 种子
                 </div>
                 <div v-else class="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -2918,6 +2924,7 @@ onBeforeUnmount(() => {
                 v-model="localAutomationSettings"
                 :saving="automationSaving || bulkAccountSettingsSaving"
                 :in-ranch="inRanch"
+                :scope="isRestaurantSpace ? 'restaurant' : 'default'"
                 :account-id="currentAccountId || ''"
                 :connected="!!currentAccountId && isAccountConnected(currentAccountId)"
                 :fertilizer-land-type-options="fertilizerLandTypeOptions"
@@ -2934,7 +2941,7 @@ onBeforeUnmount(() => {
             <h3 class="text-lg text-ink font-bold">
               系统设置
             </h3>
-            <BaseButton variant="secondary" size="sm" @click="scrollToPasswordCard(false)">
+            <BaseButton variant="secondary" size="sm" title="跳转到本页底部的密码修改表单" @click="scrollToPasswordCard(true)">
               <span class="i-carbon-password mr-1" />
               修改管理员密码
             </BaseButton>

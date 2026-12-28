@@ -7,6 +7,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import RuleNote from '@/components/ui/RuleNote.vue'
 import HourInput from '@/components/ui/HourInput.vue'
 import { useFriendStore } from '@/stores/friend'
 import RanchCubPriority from './RanchCubPriority.vue'
@@ -34,6 +35,8 @@ export type AutomationSettingsFormModel = Pick<
 const props = withDefaults(defineProps<{
   inRanch?: boolean
   panel?: 'automation' | 'strategy'
+  /** restaurant 时只显示餐厅经营自动化（用于餐厅独立空间设置页）。 */
+  scope?: 'default' | 'restaurant'
   /** 页面级统一保存时隐藏表单自带的底部按钮。 */
   hideSave?: boolean
   ranchAnimalOptions?: Array<{ value: number, label: string, kind: string }>
@@ -44,7 +47,7 @@ const props = withDefaults(defineProps<{
   saving: boolean
   fertilizerLandTypeOptions: Array<{ label: string, value: string }>
   fertilizerOptions: Array<{ label: string, value: string }>
-}>(), { inRanch: false, panel: 'automation', ranchAnimalOptions: () => [], accountId: '', connected: false })
+}>(), { inRanch: false, panel: 'automation', scope: 'default', ranchAnimalOptions: () => [], accountId: '', connected: false })
 
 const emit = defineEmits<{
   save: []
@@ -173,21 +176,53 @@ const ranchFeedStages = [
 
 <template>
   <div class="space-y-4">
-    <div class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
+    <div v-if="scope !== 'restaurant'" class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
       <div v-if="inRanch" class="automation-card-column">
         <section v-if="panel === 'automation'" class="farm-card rounded-2xl p-4">
-          <h4 class="text-base text-ink font-bold">稀有商店</h4>
-          <p class="mt-1 text-xs text-ink-3">开启后先购买当前货架中的金币商品（仅支持金币自动购买），再自动看一次广告刷新货架并购买新货架；每个货架轮次只刷新一次，广告次数用完、暂不可用或未看完广告本轮次不再重试，其它临时失败按 1 小时 / 4 小时退避、最多重试 3 次。</p>
-          <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <BaseSwitch v-model="settings.automation.rare_shop_auto_refresh" label="自动刷新稀有商店并购买" />
-            <BaseSwitch v-model="settings.automation.rare_shop_allow_gold" label="允许金币" :disabled="!settings.automation.rare_shop_auto_refresh" />
-            <BaseSwitch v-model="settings.automation.rare_shop_only_missing_illustrated" label="仅购买未解锁图鉴" :disabled="!settings.automation.rare_shop_auto_refresh" />
-            <BaseSwitch v-model="settings.automation.rare_shop_purchase_notify" label="购买提醒" :disabled="!settings.automation.rare_shop_auto_refresh" />
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+              <span class="i-carbon-store text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                稀有商店
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                按货架轮换自动刷新并购买金币商品
+              </p>
+            </div>
           </div>
-          <div v-if="settings.automation.rare_shop_auto_refresh" class="mt-3 flex flex-wrap items-center gap-3 text-sm">
-            <label>执行时间 <input v-model="settings.automation.rare_shop_execute_time" type="time"></label>
-            <label>错峰分钟 <input v-model.number="settings.automation.rare_shop_stagger_minutes" type="number" min="0" max="59" class="w-16"></label>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.rare_shop_auto_refresh" label="自动刷新并购买" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.rare_shop_allow_gold" label="允许使用金币" :disabled="!settings.automation.rare_shop_auto_refresh" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.rare_shop_only_missing_illustrated" label="仅购买未解锁图鉴" :disabled="!settings.automation.rare_shop_auto_refresh" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.rare_shop_purchase_notify" label="购买成功提醒" :disabled="!settings.automation.rare_shop_auto_refresh" />
+            </div>
           </div>
+          <div v-if="settings.automation.rare_shop_auto_refresh" class="mt-3 flex flex-wrap items-end gap-4 rounded-lg border border-line bg-surface2 p-3">
+            <label class="flex flex-col gap-1.5 text-xs text-ink-2">
+              执行时间
+              <input v-model="settings.automation.rare_shop_execute_time" type="time" class="h-8 rounded-md border border-line bg-surface1 px-2.5 text-sm text-ink">
+            </label>
+            <label class="flex flex-col gap-1.5 text-xs text-ink-2">
+              随机错峰（0~59 分钟）
+              <input v-model.number="settings.automation.rare_shop_stagger_minutes" type="number" min="0" max="59" class="h-8 w-32 rounded-md border border-line bg-surface1 px-2.5 text-sm text-ink">
+            </label>
+          </div>
+          <RuleNote label="稀有商店刷新与重试规则">
+            <ul>
+              <li>先购买当前货架中的金币商品（仅支持金币自动购买），再尝试看广告刷新货架并购买新货架。</li>
+              <li>每个货架轮次只自动刷新一次；广告次数用完、暂不可用或未看完广告时本轮不再重试。</li>
+              <li>其它临时失败按 1 小时 / 4 小时退避重试，最多重试 3 次。</li>
+            </ul>
+          </RuleNote>
         </section>
 
         <section class="farm-card rounded-2xl p-4">
@@ -222,8 +257,13 @@ const ranchFeedStages = [
                 :disabled="!extraAutomation[key]"
               />
             </div>
-            <div class="col-span-full text-xs text-ink-3">
-              三种兑换可独立开启；松果按 8 小时、4 小时、1 小时兑换化肥，粑粑按 4 小时、1 小时兑换化肥；「牧场好物」货架用 80 松果换 4 万金券。松果换化肥与松果换金券共用松果，同时开启时先换化肥，剩下的松果才换金券。
+            <div class="col-span-full">
+              <RuleNote label="松果与粑粑兑换规则">
+                <ul>
+                  <li>松果按 8 小时 / 4 小时 / 1 小时档位兑换化肥，粑粑按 4 小时 / 1 小时档位兑换化肥；三项可独立开启。</li>
+                  <li>「牧场好物」货架用 80 松果换 4 万金券；松果换化肥与换金券共用松果，同时开启时先换化肥，剩余松果再换金券。</li>
+                </ul>
+              </RuleNote>
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_grass_threshold_percent" class="w-full" label="牧草余量不超过（%）时补充" type="number" min="1" max="100" step="1" :disabled="!settings.automation.ranch_grass" />
@@ -232,7 +272,7 @@ const ranchFeedStages = [
               <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔（分钟）" type="number" min="1" max="60" step="1" />
             </div>
             <div class="automation-setting-item">
-              <BaseInput v-model.number="extraAutomation.ranch_check_max_minutes" class="w-full" label="巡查间隔上限（分钟，0 或不超过下限为固定）" type="number" min="0" max="60" step="1" />
+              <BaseInput v-model.number="extraAutomation.ranch_check_max_minutes" class="w-full" label="巡查间隔上限（分钟，0 为固定）" type="number" min="0" max="60" step="1" />
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_market_poop_reserve" class="w-full" label="粑粑保留量（0 不限）" type="number" min="0" step="1" />
@@ -259,9 +299,12 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation[key]" :label="label" :disabled="!settings.automation.ranch_friend_enabled" />
               </div>
             </div>
-            <p class="mt-2 text-xs text-ink-3">
-              总开关只控制是否拜访好友牧场，关闭后会保留下方各项勾选，重新打开即可恢复。每日抚摸按好友牧场等级从高到低进行，前一位没有可抚摸动物或次数用完后顺延；北京时间每日零点重置顺序，从最高等级好友重新开始。
-            </p>
+            <RuleNote label="好友牧场拜访与抚摸规则">
+              <ul>
+                <li>总开关只控制是否拜访好友牧场，关闭后保留各项勾选，重新打开即可恢复。</li>
+                <li>每日按好友牧场等级从高到低抚摸，前一位没有可抚摸动物或次数用完自动顺延；北京时间每天零点重置顺序。</li>
+              </ul>
+            </RuleNote>
           </div>
           <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <BaseSelect v-model="settings.automation.ranch_strategy" label="养殖策略" :options="ranchStrategies" />
@@ -310,7 +353,6 @@ const ranchFeedStages = [
               </p>
             </div>
           </div>
-
           <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm" label="自动种植收获" />
@@ -321,13 +363,13 @@ const ranchFeedStages = [
             <div class="automation-setting-item automation-switch-item">
               <BaseSwitch v-model="settings.automation.auto_weed_bug" label="巡田时自动一键务农" />
               <p class="automation-switch-hint">
-                开启后巡田自动浇水、除草、除虫；关闭则巡田不做一键务农（不影响自动清理放置道具，手动点「一键务农」也不受影响）。
+                巡田时自动浇水、除草、除虫；与放置道具清理互不影响，手动一键务农也不受此项限制。
               </p>
             </div>
             <div class="automation-setting-item automation-switch-item">
-              <BaseSwitch v-model="settings.automation.auto_clean_social_cleanup" label="巡田时自动清理农场放置道具" />
+              <BaseSwitch v-model="settings.automation.auto_clean_social_cleanup" label="自动清理农场放置道具" />
               <p class="automation-switch-hint">
-                开启后巡田顺手清理好友放置的小兔子、烟花、大葱等道具并领取奖励；关闭则保留道具不清理。
+                巡田时清理小兔子、烟花、大葱等放置道具并领奖；关闭则保留道具。
               </p>
             </div>
             <div class="automation-setting-item">
@@ -362,47 +404,85 @@ const ranchFeedStages = [
                 v-model="settings.emailClaimHour"
                 class="w-full"
                 label="自动邮箱领取（时）"
-                help="默认 10 时，每天检查一次；0 时为午夜。加减到边界会循环。"
+                help="默认 10 时，每天检查一次；0 时为午夜。"
               />
             </div>
           </div>
-          <p class="mt-3 text-xs text-[var(--ui-muted)]">
-            狗粮不足 2 天时自动使用一份狗粮（1 天优先于 3 天、5 天）；开启自动购买后，背包没有狗粮时会自动购买 33 点券狗粮礼包。登录后检查一次，之后每天早上 08:00 检查。
-          </p>
+          <RuleNote label="狗粮投喂与购买规则">
+            <ul>
+              <li>狗粮余量不足 2 天时自动使用一份狗粮（优先顺序：1 天 → 3 天 → 5 天）。</li>
+              <li>开启自动购买后，背包无狗粮时会购买 33 点券狗粮礼包。</li>
+              <li>登录后检查一次，之后每天早上 08:00 检查。</li>
+            </ul>
+          </RuleNote>
         </section>
 
         <section class="farm-card rounded-2xl p-4">
-          <h4 class="mb-3 font-bold">
-            节令活动
-          </h4>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <BaseSwitch v-model="settings.automation.solar_calendar_claim_events" label="自动领节令直达奖励" />
-            <BaseSwitch v-model="settings.automation.solar_calendar_claim_seasons" label="自动领季度奖励" />
-            <BaseSwitch v-model="settings.automation.solar_calendar_answer_quiz" label="自动答题（仅官方标注答案）" />
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+              <span class="i-carbon-calendar text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                节令活动
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                自动领取节令奖励与官方标注答案答题
+              </p>
+            </div>
           </div>
-          <p class="mt-3 text-xs text-[var(--ui-muted)]">
-            答题只提交游戏配置里标了正确答案的节令；没标注、已被服务端判错或今天已答过的题目会留给你在活动页手动答。
-          </p>
+          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.solar_calendar_claim_events" label="自动领节令直达奖励" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.solar_calendar_claim_seasons" label="自动领季度奖励" />
+            </div>
+            <div class="automation-setting-item automation-switch-item">
+              <BaseSwitch v-model="settings.automation.solar_calendar_answer_quiz" label="自动答题（仅官方标注答案）" />
+              <p class="automation-switch-hint">未标注答案、已答错或今天答过的题目会留给您手动作答。</p>
+            </div>
+          </div>
         </section>
 
         <section class="farm-card rounded-2xl p-4">
-          <h4 class="mb-3 font-bold">
-            琼酿换万金
-          </h4>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每天自动领取黑布林种子" />
-            <BaseSwitch v-model="settings.automation.qingmei_seed_priority" label="活动期间优先补种黑布林（背包种子优先策略）" />
-            <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动三轮酿造并在分享后出售" />
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+              <span class="i-carbon-chemistry text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                琼酿换万金
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                黑布林种子领取、三轮酿造出售与礼包补充
+              </p>
+            </div>
           </div>
+          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="用钻石买永久限购黑布林礼包" />
+              <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每天领黑布林种子" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="用点券买每日限购黑布林礼包" />
+              <BaseSwitch v-model="settings.automation.qingmei_seed_priority" label="优先补种黑布林" />
             </div>
-          <p class="mt-3 text-xs text-[var(--ui-muted)]">
-            默认关闭，需手动开启。开启后每 10 分钟检查一次：领种子按天去重；有黑布林时自动全选投入、逐轮酿造至第 3 轮并分享按 1.5 倍出售。
-          </p>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动酿造并在分享后出售" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="钻石买永久限购礼包" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="点券买每日限购礼包" />
+            </div>
+          </div>
+          <RuleNote label="琼酿换万金运行说明">
+            <ul>
+              <li>相关自动项默认关闭，开启后每 10 分钟检查一次。</li>
+              <li>领种子按天去重；开启「优先补种黑布林」时按背包种子优先策略补种黑布林。</li>
+              <li>有黑布林时自动全选投入，逐轮酿造至第 3 轮并分享，按 1.5 倍价格出售。</li>
+            </ul>
+          </RuleNote>
         </section>
 
         <section class="farm-card rounded-2xl p-4">
@@ -459,12 +539,12 @@ const ranchFeedStages = [
             </div>
             <BaseInput v-model.number="settings.fertilizerBuyCheckIntervalMinutes" label="检测间隔 (分钟)" type="number" min="1" max="1440" />
             <p class="text-xs text-ink-3">
-              系统会按检测间隔检查化肥余量，低于阈值时自动购买。两种化肥同时开启时优先购买有机化肥。
+              低于阈值时按设定数量自动购买；两种同时开启时优先购买有机化肥。
             </p>
           </div>
 
-          <div class="mt-3 border border-warning-border rounded-lg bg-warning-soft p-3">
-            <div class="mb-2 text-sm text-warning font-medium">
+          <div class="mt-3 border border-line rounded-lg bg-surface2 p-3">
+            <div class="mb-2 text-sm text-ink font-medium">
               施肥范围
             </div>
             <NCheckboxGroup v-model:value="settings.automation.fertilizer_land_types">
@@ -497,9 +577,9 @@ const ranchFeedStages = [
                 max="3600"
                 class="w-40"
               />
-              <span class="flex items-end pb-2 text-xs text-ink-3">
-                距离成熟时间 ≤ 此秒数时施{{ ripeningFertilizerLabel }}（默认 300 秒）
-              </span>
+              <p class="m-0 text-xs text-ink-3 leading-relaxed">
+                距离成熟 ≤ 此秒数时施{{ ripeningFertilizerLabel }}（默认 300 秒）。
+              </p>
               <p v-if="ripeningOnly" class="w-full text-xs text-ink-3">
                 只在巡田时催熟，不在播种后提前施肥；每季独立判断，不受「多季补肥」开关影响。
               </p>
@@ -527,8 +607,8 @@ const ranchFeedStages = [
           <div class="automation-setting-item">
             <BaseSwitch v-model="settings.automation.friend" label="自动好友互动" />
           </div>
-          <div v-if="settings.automation.friend" class="mt-3 rounded-lg bg-info-soft p-3">
-            <div class="mb-2 text-xs text-info font-medium">
+          <div v-if="settings.automation.friend" class="mt-3 space-y-3 rounded-xl border border-line bg-surface2 p-3">
+            <div class="mb-2 text-xs text-ink font-medium">
               互动行为
             </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -552,9 +632,9 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation.friend_bad" label="自动捣乱" />
               </div>
               <div class="automation-setting-item automation-switch-item">
-                <BaseSwitch v-model="settings.automation.friend_help_exp_limit" label="经验满不帮忙（开启 = 经验满后停止帮忙）" />
+                <BaseSwitch v-model="settings.automation.friend_help_exp_limit" label="好友经验满后停止帮忙" />
                 <p class="automation-switch-hint">
-                  开启后达到好友互动经验上限就不再帮忙；关闭则经验满仍继续帮忙。
+                  达到好友互动经验上限后不再帮忙；关闭则经验满仍继续帮忙。
                 </p>
               </div>
               <div class="automation-setting-item">
@@ -567,18 +647,18 @@ const ranchFeedStages = [
             </p>
 
             <!-- 道具投放组：与下方奖励领取组分开，避免混淆作用场景 -->
-            <div class="mt-3 border-t border-info-border pt-3">
-              <h5 class="text-xs text-info font-semibold">
-                道具投放组（把道具放到好友农场）
+            <div class="mt-3 border-t border-line pt-3">
+              <h5 class="text-xs text-ink font-semibold">
+                道具投放
               </h5>
               <div class="automation-setting-item automation-switch-item mt-2">
                 <BaseSwitch v-model="settings.automation.friend_item_auto_place" label="自动投放道具" />
                 <p class="automation-switch-hint">
-                  随好友巡查执行：只投给本组选定的好友、可指定或自动选背包道具，每轮每位好友放一种（场景：给指定好友农场投放道具）。
+                  随好友巡查执行，只投给下方选定的好友；每轮每位好友投放一种。
                 </p>
               </div>
 
-              <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-info-border pt-3">
+              <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-line pt-3">
                 <NSelect
                   v-model:value="settings.friendItemAutoPlaceGids"
                   multiple
@@ -609,21 +689,24 @@ const ranchFeedStages = [
                   <span class="text-xs text-ink-2">扫描间隔（分钟）</span>
                   <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
                 </div>
-                <p class="text-xs text-ink-3">
-                  只投给选中的好友（黑名单优先）。不指定道具时自动选择背包中的可用农场道具；每轮每位好友投放一种。道具从自己背包扣除，达到上限时跳过。
-                </p>
+                <RuleNote label="道具投放规则">
+                    <ul>
+                      <li>只投给选中的好友（黑名单优先）；道具从自己的背包扣除，达到数量上限时跳过。</li>
+                      <li>不指定道具时自动选择背包里的可用互动道具。</li>
+                    </ul>
+                  </RuleNote>
               </div>
             </div>
 
             <!-- 奖励领取组：与上方投放组及下方密友玩法定时模块区分 -->
-            <div class="mt-3 border-t border-info-border pt-3">
-              <h5 class="text-xs text-info font-semibold">
-                密友奖励领取组（只领奖，不放道具）
+            <div class="mt-3 border-t border-line pt-3">
+              <h5 class="text-xs text-ink font-semibold">
+                密友奖励领取
               </h5>
               <div class="automation-setting-item automation-switch-item mt-2">
                 <BaseSwitch v-model="settings.automation.close_friend_auto_reward" label="自动领取密友升级奖励" />
                 <p class="automation-switch-hint">
-                  随好友巡查每 30 分钟跑一次，只领密友升级类奖励（场景：日常巡查顺带补领升级奖励）。
+                  随好友巡查每 30 分钟检查一次，只领取密友升级类奖励。
                 </p>
               </div>
               <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-ink-3">
@@ -631,13 +714,13 @@ const ranchFeedStages = [
               </p>
             </div>
 
-            <div class="mt-3 space-y-3 border-t border-info-border pt-3">
+            <div class="mt-3 space-y-3 border-t border-line pt-3">
               <div>
-                <h5 class="text-xs text-info font-semibold">
-                  密友玩法定时模块（独立间隔同时管投放与领取）
+                <h5 class="text-xs text-ink font-semibold">
+                  密友定时互动
                 </h5>
                 <p class="mt-1 text-xs text-ink-3">
-                  上面「自动投放道具 / 自动领取密友升级奖励」跟好友巡查走；这里开启后按下方「执行间隔」独立运行，同时处理「对选定好友放互动道具」和「领取互动 / 等级提升奖励」。
+                  上方两项随好友巡查执行；此模块按独立间隔运行，投放与领奖可分别开关。
                 </p>
               </div>
               <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" label="好友互动自动化（密友玩法）" />
@@ -646,13 +729,13 @@ const ranchFeedStages = [
                   <div class="automation-setting-item automation-switch-item">
                     <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="对选定好友放互动道具" />
                     <p class="automation-switch-hint">
-                      投放作用：按本模块间隔给下方选定好友逐个放互动道具（会核对每周亲密度额度）。
+                      按本模块间隔给下方选定好友逐个投放互动道具。
                     </p>
                   </div>
                   <div class="automation-setting-item automation-switch-item">
                     <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" label="领取互动 / 等级提升奖励" />
                     <p class="automation-switch-hint">
-                      领取作用：领取互动记录中的密友奖励条目（不限升级类，含各类互动奖励）。
+                      领取互动记录中的各类密友奖励（不限于升级奖励）。
                     </p>
                   </div>
                 </div>
@@ -672,20 +755,23 @@ const ranchFeedStages = [
                     clearable
                     :options="friendItemOptions"
                     :loading="friendStore.loading"
-                    placeholder="选择要放道具的好友（只有选中的才会放，普通好友即可）"
+                    placeholder="选择投放目标好友（可多选）"
                   />
                   <p v-if="friendStore.friendsError" class="text-xs text-danger">
                     {{ friendStore.friendsError }}
                   </p>
-                  <p class="text-xs text-ink-3">
-                    每轮每位好友每种道具最多一个，单轮最多 8 个；放置前会查该好友的每周亲密度额度，额度为 0 或已达同时在场上限就跳过。
-                  </p>
+                  <RuleNote label="定时投放限额说明">
+                    <ul>
+                      <li>每轮每位好友每种道具最多放 1 个，单轮最多投放 8 个。</li>
+                      <li>投放前会核对好友的每周亲密度额度；额度为 0 或已达同时在场上限时自动跳过。</li>
+                    </ul>
+                  </RuleNote>
                 </div>
               </template>
             </div>
           </div>
 
-          <div class="mt-3 rounded-lg bg-info-soft p-3 space-y-3">
+          <div class="mt-3 space-y-3 rounded-xl border border-line bg-surface2 p-3">
             <BaseSwitch v-model="settings.automation.friend_auto_accept" label="自动通过好友申请" />
             <template v-if="settings.automation.friend_auto_accept">
               <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
@@ -693,7 +779,7 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" label="不低于自己等级" />
               </div>
               <p class="text-xs text-ink-3">
-                最低等级设为 0 表示不限制固定等级；开启等级条件时需同时满足所有条件。
+                最低等级为 0 表示不限；开启「不低于自己等级」时需同时满足。
               </p>
               <div class="flex flex-wrap items-end gap-4">
                 <div class="pb-1.5">
@@ -722,7 +808,7 @@ const ranchFeedStages = [
                 </div>
               </div>
               <p class="text-xs text-ink-3">
-                默认按 8:1 比较收获/偷菜数量，不合格的申请会直接拒绝。
+                按收获 : 偷菜比例比较（默认 8:1），比例不达标的好友申请自动拒绝。
               </p>
             </template>
           </div>
@@ -738,7 +824,7 @@ const ranchFeedStages = [
                 宠物旅行自动化
               </h4>
               <p class="mt-0.5 text-xs text-ink-3">
-                按加点自动选狗出游、缺货买食物，并自动领信件 / 游历结算 / 川蜀纪行奖励
+                自动选狗出游、缺货补粮与旅行奖励领取
               </p>
             </div>
           </div>
@@ -751,13 +837,13 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" label="自动领取信件奖励" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="自动领取游历结算 / 日记奖励" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="自动领游历与日记奖励" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" label="自动领取川蜀纪行战令" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="自动领取初始道具（见面礼）" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="自动领初始见面礼" />
             </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
@@ -779,7 +865,7 @@ const ranchFeedStages = [
           <div v-if="settings.automation.travel_auto_enabled" class="mt-3 space-y-3 border-t border-info-border pt-3">
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="守护中的狗先收回再出游，出发后自动补看护" />
+                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="出游前先收回守护犬" />
               </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="食物库存为 0 时自动购买" />
@@ -842,29 +928,32 @@ const ranchFeedStages = [
               <p v-if="friendStore.friendsError" class="text-xs text-danger">
                 {{ friendStore.friendsError }}
               </p>
-              <p class="text-xs text-ink-3">
-                白名单为空时一个都不邀请、也不接受；邀请只在出发后 60 分钟窗口内发一次，接受需要自己在行程中。
-              </p>
+              <RuleNote label="好友同游限制说明">
+                <ul>
+                  <li>白名单为空时不自动邀请、也不自动接受任何好友；只有选进列表的好友才会被自动处理。</li>
+                  <li>邀请只在出发后 60 分钟窗口内发一次；自动接受邀请需要自己的狗也在行程中。</li>
+                  <li>开启「出游前先收回守护犬」后，出发后会自动为牧场补回看护犬。</li>
+                </ul>
+              </RuleNote>
             </template>
           </div>
         </section>
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600 dark:bg-sky-900/25 dark:text-sky-400">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
               <span class="i-carbon-snow text-xl" />
             </div>
             <div>
-              <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+              <h4 class="text-base text-ink font-bold">
                 雪乡围炉
               </h4>
-              <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                每日免费祈愿券、有福同享领奖与自动单抽（2026-12-24 ~ 2027-01-10）
+              <p class="mt-0.5 text-xs text-ink-3">
+                每日免费祈愿券、有福同享领奖与自动单抽
               </p>
             </div>
           </div>
-
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.snow_wish_auto_claim_ticket" label="每日领免费祈愿券" />
             </div>
@@ -875,105 +964,16 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.snow_wish_auto_wish" label="攒够 10 券自动单抽" />
             </div>
           </div>
-          <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-            每日祈愿券来自商城「雪乡分享有礼」（0 元，每日限购 1 次）；有福同享是独立活动（独立卡片），含分享礼包、每日快乐值与达标档位奖励。三项里只有自动单抽真实消耗祈愿券（10 张/次），默认关闭；活动结束后三项自动关闭。
-          </p>
+          <RuleNote label="雪乡围炉活动规则">
+            <ul>
+              <li>每日祈愿券来自商城「雪乡分享有礼」（0 元，每日限购 1 次）。</li>
+              <li>「有福同享」含分享礼包、每日快乐值与达标档位奖励。</li>
+              <li>三项里只有「自动单抽」会真实消耗祈愿券（10 张/次），默认关闭；活动结束后三项自动停止。</li>
+            </ul>
+          </RuleNote>
         </section>
 
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-              <span class="i-carbon-restaurant text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                餐厅经营自动化
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                周期性执行餐厅补货 / 结算到期订单 / 空闲餐桌接单 / 清自家垃圾 / 领餐厅活动免费奖励
-              </p>
-            </div>
-          </div>
-
-          <BaseSwitch v-model="settings.automation.restaurant_auto_enabled" label="开启餐厅经营自动化" />
-
-          <template v-if="settings.automation.restaurant_auto_enabled">
-            <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_settle_orders" label="自动结算到期订单" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_create_orders" label="自动为闲置餐桌接单" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_restock" label="自动补货（消耗餐厅金币 1034）" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_clean_self_trash" label="自动清理自家垃圾" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_tasks" label="自动领取开业大吉任务奖励" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_boom_tiers" label="自动领取爆单计划免费战令" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_place_furniture" label="自动摆放新家具" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_visit_friends" label="自动到好友餐厅串门清垃圾（每轮最多 5 人）" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_recall_study" label="自动召回到期的外出学艺" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_replace_dish" label="自动上架更高品质的已掌握菜品" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_research" label="自动研发菜谱（含候选食材试菜，消耗餐厅金币）" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_use_takeout" label="自动使用小份外卖（消耗道具）" />
-              </div>
-            </div>
-            <div class="mt-3 border-t border-info-border pt-3">
-              <p class="mb-2 text-xs text-ink-3">
-                以下为参考 GitHub 社区实现（yinyouzhu / 7hgyk）补充的接口，本场抓包未直接命中对应 cmd，默认关闭，请按需开启：
-              </p>
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div class="automation-setting-item">
-                  <BaseSwitch v-model="settings.automation.restaurant_auto_mooch" label="好友餐厅串门时顺带蹭饭 MoochDish" />
-                </div>
-                <div class="automation-setting-item">
-                  <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_milestones" label="自动领开业大吉累计里程碑（ot=83）" />
-                </div>
-                <div class="automation-setting-item">
-                  <BaseSwitch v-model="settings.automation.restaurant_auto_reunion_invite_claim" label="自动领餐厅相聚邀请礼（ot=110）" />
-                </div>
-              </div>
-            </div>
-            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <BaseInput
-                v-model.number="settings.automation.restaurant_auto_interval_minutes"
-                label="执行间隔（分钟，1~1440）"
-                type="number"
-                min="1"
-                max="1440"
-                class="w-48"
-              />
-              <BaseInput
-                v-model.number="settings.automation.restaurant_auto_min_gold"
-                label="补货保留的餐厅金币保底（1034）"
-                type="number"
-                min="0"
-                class="w-56"
-              />
-            </div>
-            <p class="mt-2 text-xs text-ink-3">
-              仅使用已实机抓包验证的写接口：ProcessOrders / RestockDish / CleanTrash / 开业大吉 ot=82 / 爆单计划 ot=76（只领免费轨）；餐厅相聚领奖指令未抓到不自动；未开店时自动跳过并在日志提示。
-            </p>
-          </template>
-        </section>
+        
 
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
@@ -985,7 +985,7 @@ const ranchFeedStages = [
                 神秘商人
               </h4>
               <p class="mt-0.5 text-xs text-ink-3">
-                自动购买商品并接收相关提醒
+                神秘商人货架自动购买与到货提醒
               </p>
             </div>
           </div>
@@ -1025,7 +1025,7 @@ const ranchFeedStages = [
               </div>
             </div>
             <p class="text-xs text-ink-3">
-              自动购买会先按标价币种筛选，再检查余额是否足够。提醒使用「系统设置 → 通知设置」中启用的类型和渠道。
+              按标价币种与余额筛选购买；提醒渠道沿用「系统设置 → 通知设置」。
             </p>
           </div>
           <p v-else class="mt-3 text-xs text-ink-3">
@@ -1043,7 +1043,7 @@ const ranchFeedStages = [
                 被顶号重登策略
               </h4>
               <p class="mt-0.5 text-xs text-ink-3">
-                同一账号在手机等端登录导致机器人被顶下线时的处理方式（按当前账号生效）
+                手机等端登录顶下线时的自动顶回策略（按当前账号生效）
               </p>
             </div>
           </div>
@@ -1058,7 +1058,7 @@ const ranchFeedStages = [
             <div v-else class="space-y-2">
               <BaseInput
                 :model-value="settings.kickoutDelayMinutes ?? ''"
-                label="顶回延迟（分钟，0=立刻，留空跟随系统秒数）"
+                label="顶回延迟（分钟）"
                 type="number"
                 min="0"
                 max="120"
@@ -1068,7 +1068,7 @@ const ranchFeedStages = [
                 }"
               />
               <p class="text-xs text-ink-3">
-                需系统设置中的「掉线自动重登」处于开启状态且账号具备免扫码凭证（微信授权或 QQ 重签）。
+                填 0 立即顶回；留空跟随系统重登秒数。需「系统设置 → 掉线自动重登」开启且账号具备免扫码凭证。
               </p>
             </div>
           </div>
@@ -1076,16 +1076,124 @@ const ranchFeedStages = [
       </div>
     </div>
 
-    <div v-if="!hideSave" class="border-t pt-3 space-y-2">
+    <section v-if="scope === 'restaurant'" class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+              <span class="i-carbon-restaurant text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                餐厅经营自动化
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                后台按周期执行补货、结算与活动领奖；手动操作请前往餐厅概览
+              </p>
+            </div>
+          </div>
+          <div class="rounded-lg bg-surface2 px-3 py-2.5">
+            <BaseSwitch v-model="settings.automation.restaurant_auto_enabled" label="开启餐厅经营自动化总开关" />
+            <p class="mt-1.5 pl-9 text-xs text-ink-3">总开关与下方至少一项子功能同时开启才会运行。</p>
+          </div>
+
+          <template v-if="settings.automation.restaurant_auto_enabled">
+            <div class="mt-3 grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_settle_orders" label="自动结算到期订单" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_create_orders" label="自动为空闲餐桌接单" />
+              </div>
+              <div class="automation-setting-item automation-switch-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_restock" label="自动补货" />
+                <p class="automation-switch-hint">消耗餐厅金币补满菜品库存，会遵守下方保底金币。</p>
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_clean_self_trash" label="自动清理自家垃圾" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_tasks" label="自动领开业大吉任务奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_boom_tiers" label="自动领爆单计划免费奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_place_furniture" label="自动摆放新家具" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_visit_friends" label="自动去好友餐厅清垃圾" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_recall_study" label="自动收回到期的外出学艺" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_replace_dish" label="自动换架更高品质菜品" />
+              </div>
+              <div class="automation-setting-item automation-switch-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_research" label="自动研发新菜谱" />
+                <p class="automation-switch-hint">先试菜再研发，会消耗候选食材与餐厅金币。</p>
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_use_takeout" label="自动使用小份外卖" />
+              </div>
+            </div>
+
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <BaseInput
+                v-model.number="settings.automation.restaurant_auto_interval_minutes"
+                label="执行间隔（分钟）"
+                type="number"
+                min="1"
+                max="1440"
+                class="w-full"
+              />
+              <BaseInput
+                v-model.number="settings.automation.restaurant_auto_min_gold"
+                label="补货保底餐厅金币"
+                type="number"
+                min="0"
+                class="w-full"
+              />
+            </div>
+
+            <RuleNote tone="warning" label="未实机验证的社区功能（3 项默认关闭，谨慎开启）">
+              <ul>
+                <li>下面 3 项参考社区实现补充，未在当前版本实机命中验证，可能出现领取失败或提示异常。</li>
+                <li>开启后建议先在运行日志里观察几轮，确认能正常结算再长期开启。</li>
+              </ul>
+            </RuleNote>
+            <div class="mt-2 grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_mooch" label="串门顺带蹭饭" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_milestones" label="自动领开业里程碑" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_reunion_invite_claim" label="自动领相聚邀请礼" />
+              </div>
+            </div>
+
+            <RuleNote label="运行与扣费说明">
+              <ul>
+                <li>未开店时本轮自动跳过，并在运行日志中提示原因。</li>
+                <li>补货会保留「补货保底餐厅金币」，低于保底时不自动补货。</li>
+                <li>好友餐厅清垃圾每轮最多拜访 5 位好友；爆单计划只自动领免费轨奖励，进阶轨需自行解锁。</li>
+                <li>自动研发与自动补货会消耗餐厅金币；自动雇工属于手动操作，不在自动循环中执行。</li>
+              </ul>
+            </RuleNote>
+          </template>
+    </section>
+
+    <div v-if="!hideSave" class="border-t border-line pt-3 space-y-2">
       <p
-        v-if="!inRanch && (settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal)"
+        v-if="scope !== 'restaurant' && !inRanch && (settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal)"
         class="text-right text-xs text-warning"
       >
         提示：保存后将立即检查并按配置自动购买化肥（会消耗游戏货币），购买结果会在保存结果之外单独展示。
       </p>
       <div class="flex justify-end gap-2">
         <BaseButton variant="primary" size="sm" :loading="saving" @click="emit('save')">
-          保存自动控制
+          {{ scope === 'restaurant' ? '保存餐厅自动化' : '保存自动控制' }}
         </BaseButton>
       </div>
     </div>
@@ -1117,15 +1225,7 @@ const ranchFeedStages = [
   gap: 1rem;
 }
 
-.automation-setting-item {
-  display: flex;
-  min-height: 42px;
-  align-items: center;
-  padding: 9px 11px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: color-mix(in srgb, var(--ui-surface-strong) 58%, transparent);
-}
+
 
 .ranch-feed-setting {
   flex-direction: column;

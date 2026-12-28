@@ -71,19 +71,19 @@ const points = computed(() => {
       <div class="text-xs font-medium text-ink-2">
         经验 × 利润分布散点图（点击点位加入/移出对比）
       </div>
-      <div class="inline-flex border border-line rounded-md bg-surface2 p-0.5 text-xs">
+      <div class="inline-flex border border-line rounded-lg bg-surface2 p-0.5 text-xs">
         <button
           type="button"
-          class="rounded px-2 py-0.5 transition"
-          :class="mode === 'normal' ? 'bg-primary text-white' : 'text-ink-3'"
+          class="segmented-item !h-7 !px-2.5"
+          :class="mode === 'normal' ? 'is-active' : ''"
           @click="mode = 'normal'"
         >
           无肥
         </button>
         <button
           type="button"
-          class="rounded px-2 py-0.5 transition"
-          :class="mode === 'fertilizer' ? 'bg-primary text-white' : 'text-ink-3'"
+          class="segmented-item !h-7 !px-2.5"
+          :class="mode === 'fertilizer' ? 'is-active' : ''"
           @click="mode = 'fertilizer'"
         >
           普肥
@@ -123,7 +123,7 @@ const points = computed(() => {
 
     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-3">
       <div class="flex items-center gap-3">
-        <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-primary inline-block" />已解锁</span>
+        <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full inline-block" style="background-color: var(--theme-primary)" />已解锁</span>
         <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 border border-ink-3 rounded-full inline-block" />未解锁</span>
         <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-warning inline-block" />对比中</span>
       </div>

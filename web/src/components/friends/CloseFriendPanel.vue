@@ -698,10 +698,10 @@ onMounted(() => load(false))
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
                 <span class="truncate text-sm text-ink font-semibold">{{ friend.name || `GID:${friend.gid}` }}</span>
-                <span v-if="friend.level > 0" class="shrink-0 rounded bg-surface2 px-1.5 text-2xs text-ink-3">Lv.{{ friend.level }}</span>
+                <span v-if="friend.level > 0" class="shrink-0 rounded bg-surface2 px-1.5 text-[11px] text-ink-3">Lv.{{ friend.level }}</span>
               </div>
-              <div class="text-2xs text-ink-3">GID {{ friend.gid }}</div>
-              <span class="mt-0.5 inline-block rounded-full px-2 py-0.5 text-2xs" :class="relationTagClass(friend.relationType)">
+              <div class="text-[11px] text-ink-3">GID {{ friend.gid }}</div>
+              <span class="mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px]" :class="relationTagClass(friend.relationType)">
                 {{ relationBase(friend) }}
               </span>
             </div>
@@ -712,7 +712,7 @@ onMounted(() => load(false))
                 <img src="/friend-assets/icon-heart.png" alt="" width="16" height="13" class="self-center">
                 <strong class="text-sm text-danger">{{ formatNumber(friend.intimacy) }}</strong>
                 <BaseBadge v-if="friend.relationLevel > 0" tone="warning" size="xs">{{ friend.relationLevel }} 级</BaseBadge>
-                <span v-if="friend.intimacyNext > 0" class="text-2xs text-ink-3">本级还差 {{ formatNumber(friend.intimacyNext) }}</span>
+                <span v-if="friend.intimacyNext > 0" class="text-[11px] text-ink-3">本级还差 {{ formatNumber(friend.intimacyNext) }}</span>
               </div>
               <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-danger-soft">
                 <div
@@ -724,7 +724,7 @@ onMounted(() => load(false))
               </div>
               <div
                 v-if="weeklyFor(friend.gid)"
-                class="mt-1 text-2xs"
+                class="mt-1 text-[11px]"
                 :class="(weeklyFor(friend.gid)?.remaining ?? 1) <= 0 ? 'text-warning ' : 'text-ink-3'"
               >
                 本周剩余 {{ formatNumber(weeklyFor(friend.gid)!.remaining) }} / {{ formatNumber(weeklyFor(friend.gid)!.limit) }}
@@ -734,19 +734,19 @@ onMounted(() => load(false))
             <!-- 四项统计：与游戏「亲密详情」一致 -->
             <div class="grid shrink-0 grid-cols-4 gap-x-3 gap-y-1 text-center">
               <div>
-                <div class="text-2xs text-ink-3">天数</div>
+                <div class="text-[11px] text-ink-3">天数</div>
                 <div class="text-xs text-ink-2 font-medium">{{ formatNumber(friend.stats.days) }}</div>
               </div>
               <div>
-                <div class="text-2xs text-ink-3">道具</div>
+                <div class="text-[11px] text-ink-3">道具</div>
                 <div class="text-xs text-ink-2 font-medium">{{ formatNumber(friend.stats.itemInteractions) }}</div>
               </div>
               <div>
-                <div class="text-2xs text-ink-3">摘取</div>
+                <div class="text-[11px] text-ink-3">摘取</div>
                 <div class="text-xs text-ink-2 font-medium">{{ formatNumber(friend.stats.stolenCrops) }}</div>
               </div>
               <div>
-                <div class="text-2xs text-ink-3">打理</div>
+                <div class="text-[11px] text-ink-3">打理</div>
                 <div class="text-xs text-ink-2 font-medium">{{ formatNumber(friend.stats.farmTended) }}</div>
               </div>
             </div>
@@ -822,12 +822,12 @@ onMounted(() => load(false))
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <span class="truncate text-sm text-ink font-medium">{{ app.name || `GID:${app.gid}` }}</span>
-                <span v-if="app.level > 0" class="rounded bg-surface2 px-1.5 text-2xs text-ink-3">Lv.{{ app.level }}</span>
-                <span v-if="app.unread" class="h-1.5 w-1.5 rounded-full bg-warning-soft0" title="未读" />
+                <span v-if="app.level > 0" class="rounded bg-surface2 px-1.5 text-[11px] text-ink-3">Lv.{{ app.level }}</span>
+                <span v-if="app.unread" class="h-1.5 w-1.5 rounded-full bg-warning" title="未读" />
               </div>
               <p class="text-xs text-ink-3">
                 想成为<em class="not-italic text-danger">{{ relationLabel(app.relationType, app.relationTypeName) }}</em>
-                <span class="ml-2 text-2xs text-ink-3">{{ formatTime(app.createdAt) }}</span>
+                <span class="ml-2 text-[11px] text-ink-3">{{ formatTime(app.createdAt) }}</span>
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
@@ -877,7 +877,7 @@ onMounted(() => load(false))
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <span class="truncate text-sm text-ink font-medium">{{ cand.name || `GID:${cand.gid}` }}</span>
-                <span v-if="cand.level > 0" class="rounded bg-surface2 px-1.5 text-2xs text-ink-3">Lv.{{ cand.level }}</span>
+                <span v-if="cand.level > 0" class="rounded bg-surface2 px-1.5 text-[11px] text-ink-3">Lv.{{ cand.level }}</span>
               </div>
               <p class="flex items-center gap-1 text-xs text-ink-3">
                 <img src="/friend-assets/icon-heart.png" alt="" width="16" height="13">
@@ -950,14 +950,14 @@ onMounted(() => load(false))
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <span class="truncate text-sm text-ink">{{ item.name || `GID:${item.gid}` }}</span>
-                <span class="rounded-full px-1.5 text-2xs" :class="relationTagClass(item.relationType)">{{ relationText(item) }}</span>
+                <span class="rounded-full px-1.5 text-[11px]" :class="relationTagClass(item.relationType)">{{ relationText(item) }}</span>
               </div>
               <p class="text-xs text-ink-3">
                 {{ item.eventLabel || `事件 ${item.eventType}` }}
                 <span v-if="item.intimacy > 0" class="text-ink-3"> · 亲密度 {{ formatNumber(item.intimacy) }}</span>
               </p>
             </div>
-            <span class="shrink-0 text-2xs text-ink-3">{{ formatTime(item.createdAt) }}</span>
+            <span class="shrink-0 text-[11px] text-ink-3">{{ formatTime(item.createdAt) }}</span>
             <BaseButton
               class="shrink-0"
               :variant="isClaimed(item) ? 'ghost' : 'secondary'"
@@ -1016,13 +1016,13 @@ onMounted(() => load(false))
                 <span v-else class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-pink-400 to-orange-300 text-sm text-white">{{ option.name.slice(0, 1) }}</span>
                 <span class="min-w-0">
                   <span class="block text-sm text-ink font-medium">{{ option.name }}</span>
-                  <span class="block text-2xs text-ink-3">
+                  <span class="block text-[11px] text-ink-3">
                     最多 {{ option.maxCount ?? 5 }} 位 · 需亲密度 {{ option.minIntimacy ?? 100 }}
                   </span>
-                  <span v-if="relationOptionState(option).reason" class="mt-0.5 block text-2xs text-danger">
+                  <span v-if="relationOptionState(option).reason" class="mt-0.5 block text-[11px] text-danger">
                     {{ relationOptionState(option).reason }}
                   </span>
-                  <span v-else class="mt-0.5 block text-2xs text-success">已建立 {{ relationOptionState(option).currentCount }} / {{ option.maxCount ?? 5 }} 位，可建立</span>
+                  <span v-else class="mt-0.5 block text-[11px] text-success">已建立 {{ relationOptionState(option).currentCount }} / {{ option.maxCount ?? 5 }} 位，可建立</span>
                 </span>
               </span>
             </button>

@@ -134,14 +134,14 @@ onMounted(load)
   <div class="space-y-3">
     <div class="flex items-center justify-between gap-3">
       <div>
-        <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
+        <h4 class="text-base text-ink font-bold dark:text-gray-100">
           账号登录与重连
         </h4>
-        <p class="mt-0.5 text-xs text-gray-500">
+        <p class="mt-0.5 text-xs text-ink-3">
           服务启动自动登录、掉线自动重登与微信授权到期前续期
         </p>
       </div>
-      <span class="flex shrink-0 items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+      <span class="flex shrink-0 items-center gap-1.5 text-xs text-ink-3">
         <span class="h-2 w-2 shrink-0 rounded-full" :class="enabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'" />
         {{ status }}
       </span>
@@ -150,14 +150,14 @@ onMounted(load)
     <div class="farm-card border border-transparent rounded-2xl bg-white p-3 shadow-md dark:bg-gray-800 sm:p-4">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3 dark:border-gray-700">
         <div class="min-w-0 flex items-center gap-3">
-          <span class="inline-grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-gray-100 text-xl dark:bg-gray-700">
+          <span class="inline-grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-gray-100 text-xl ">
             <span class="i-carbon-renew" />
           </span>
           <div class="min-w-0">
-            <h5 class="break-words text-sm text-gray-900 font-semibold dark:text-gray-100">
+            <h5 class="break-words text-sm text-ink font-semibold dark:text-gray-100">
               账号登录与重连
             </h5>
-            <p class="mt-0.5 break-words text-xs text-gray-500">
+            <p class="mt-0.5 break-words text-xs text-ink-3">
               所有微信区账号共享 · 仅对具备微信登录凭据的账号生效
             </p>
           </div>
@@ -172,10 +172,10 @@ onMounted(load)
 
       <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
-          <h6 class="text-xs text-gray-900 font-semibold dark:text-gray-100">
+          <h6 class="text-xs text-ink font-semibold dark:text-gray-100">
             服务启动自动登录
           </h6>
-          <p class="mt-0.5 text-xs text-gray-500 leading-relaxed">
+          <p class="mt-0.5 text-xs text-ink-3 leading-relaxed">
             重启服务后自动拉起已保存账号；QQ 账号 Code 失效仍需重新扫码或填写新 Code
           </p>
         </div>
@@ -189,32 +189,32 @@ onMounted(load)
 
       <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3 dark:border-gray-700">
         <div class="min-w-0">
-          <h6 class="text-xs text-gray-900 font-semibold dark:text-gray-100">
+          <h6 class="text-xs text-ink font-semibold dark:text-gray-100">
             掉线自动重登
           </h6>
-          <p class="mt-0.5 text-xs text-gray-500 leading-relaxed">
+          <p class="mt-0.5 text-xs text-ink-3 leading-relaxed">
             账号断开或被踢下线后，自动续期微信授权并重新登录；当前等待
-            <strong class="text-gray-700 tabular-nums dark:text-gray-200">{{ config.offlineDelaySeconds }}</strong>
+            <strong class="text-ink-2 tabular-nums dark:text-gray-200">{{ config.offlineDelaySeconds }}</strong>
             秒
             <button type="button" class="ml-1 text-[var(--theme-primary)] underline-offset-2 hover:underline" :disabled="disabled" @click="configure">
               修改
             </button>
           </p>
         </div>
-        <span class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+        <span class="flex items-center gap-1.5 text-xs text-ink-3">
           <span class="h-2 w-2 shrink-0 rounded-full" :class="config.offlineEnabled ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'" />
           {{ config.offlineEnabled ? '已开启' : '已关闭' }}
         </span>
       </div>
 
       <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 dark:border-gray-700">
-        <span class="max-w-full break-words rounded-md bg-gray-50 px-2.5 py-1 text-xs text-gray-600 dark:bg-gray-900/40 dark:text-gray-300">
+        <span class="max-w-full break-words rounded-md bg-gray-50 px-2.5 py-1 text-xs text-ink-2 dark:bg-gray-900/40 dark:text-gray-300">
           {{ autoStart ? '服务启动自动登录 已开启' : '服务启动自动登录 已关闭' }}
         </span>
-        <span class="max-w-full break-words rounded-md bg-gray-50 px-2.5 py-1 text-xs text-gray-600 dark:bg-gray-900/40 dark:text-gray-300">
+        <span class="max-w-full break-words rounded-md bg-gray-50 px-2.5 py-1 text-xs text-ink-2 dark:bg-gray-900/40 dark:text-gray-300">
           {{ config.offlineEnabled ? `掉线后 ${config.offlineDelaySeconds} 秒重登` : '掉线重登关闭' }}
         </span>
-        <span class="max-w-full break-words rounded-md bg-gray-50 px-2.5 py-1 text-xs text-gray-600 dark:bg-gray-900/40 dark:text-gray-300">
+        <span class="max-w-full break-words rounded-md bg-gray-50 px-2.5 py-1 text-xs text-ink-2 dark:bg-gray-900/40 dark:text-gray-300">
           微信授权到期前自动续期 常开
         </span>
       </div>
@@ -224,14 +224,14 @@ onMounted(load)
       <section ref="dialogRef" tabindex="-1" role="dialog" aria-modal="true" aria-label="账号登录与重连" class="max-h-[94vh] max-w-lg w-full flex flex-col overflow-hidden border border-gray-200 rounded-lg bg-white shadow-2xl outline-none dark:border-gray-700 dark:bg-gray-800">
         <header class="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 dark:border-gray-700">
           <div class="min-w-0 flex items-start gap-3">
-            <span class="inline-grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-gray-100 text-xl dark:bg-gray-700">
+            <span class="inline-grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-gray-100 text-xl ">
               <span class="i-carbon-renew" />
             </span>
             <div class="min-w-0">
-              <h3 class="break-words text-lg text-gray-900 font-semibold dark:text-gray-100">
+              <h3 class="break-words text-lg text-ink font-semibold dark:text-gray-100">
                 账号登录与重连
               </h3>
-              <p class="mt-1 break-words text-sm text-gray-500">
+              <p class="mt-1 break-words text-sm text-ink-3">
                 所有微信区账号共享 · 仅对具备微信登录凭据的账号生效
               </p>
             </div>
@@ -251,13 +251,13 @@ onMounted(load)
               placeholder="60"
               :disabled="busy"
             />
-            <p class="text-xs text-gray-500">
+            <p class="text-xs text-ink-3">
               掉线重登会在账号停止后按等待时间自动续期并重新上线，重启期间该账号会短暂停止收菜；微信授权到期前的预防性续期由后端常开执行，无需开关、也不依赖是否打开网页。单个账号的「被顶号后是否自动顶回 / 延迟分钟数」可在对应账号「自动控制 → 被顶号重登策略」中单独覆盖。
             </p>
           </div>
         </fieldset>
         <footer class="flex justify-end gap-2 border-t border-gray-100 bg-gray-50/70 px-5 py-4 dark:border-gray-700 dark:bg-gray-900/20">
-          <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700" :disabled="busy" @click="closeModal">
+          <button type="button" class="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-ink-2 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700" :disabled="busy" @click="closeModal">
             取消
           </button>
           <button type="button" class="rounded-lg bg-[var(--theme-primary)] px-3 py-1.5 text-sm text-white disabled:opacity-50" :disabled="busy" @click="submit">

@@ -216,13 +216,13 @@ onBeforeUnmount(() => store.reset())
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
-              <h3 class="text-lg text-gray-900 font-bold dark:text-gray-100">
+              <h3 class="text-lg text-ink font-bold dark:text-gray-100">
                 {{ data.isSelf ? '我的留言板' : '留言板' }}
               </h3>
               <span v-if="closed" class="msgboard-chip msgboard-chip--closed">已关闭</span>
               <span v-if="data.profile?.messageUnreadCount" class="msgboard-chip">未读 {{ data.profile.messageUnreadCount }}</span>
             </div>
-            <p v-if="welcomeText" class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+            <p v-if="welcomeText" class="mt-2 text-sm text-ink-2">
               {{ welcomeText }}
             </p>
             <p class="mt-1 text-xs text-gray-400">
@@ -241,7 +241,7 @@ onBeforeUnmount(() => store.reset())
 
       <div v-if="!closed" class="farm-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800">
         <div class="mb-2 flex items-center justify-between gap-2">
-          <strong class="text-sm text-gray-800 dark:text-gray-200">写留言</strong>
+          <strong class="text-sm text-ink">写留言</strong>
           <span class="text-xs text-gray-400">{{ [...postContent].length }}/500</span>
         </div>
         <textarea
@@ -285,7 +285,7 @@ onBeforeUnmount(() => store.reset())
             </span>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="truncate text-sm text-gray-800 font-semibold dark:text-gray-100">{{ message.authorName || `GID:${message.authorGid}` }}</span>
+                <span class="truncate text-sm text-ink font-semibold dark:text-gray-100">{{ message.authorName || `GID:${message.authorGid}` }}</span>
                 <span v-if="message.authorLevel" class="msgboard-chip">Lv.{{ message.authorLevel }}</span>
                 <span v-if="Number(message.pinnedTime) > 0" class="msgboard-chip msgboard-chip--pin">置顶</span>
                 <span v-if="message.intimacyRelation?.level" class="msgboard-chip">亲密 Lv.{{ message.intimacyRelation.level }}</span>
@@ -348,7 +348,7 @@ onBeforeUnmount(() => store.reset())
                   </span>
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span class="truncate text-xs text-gray-700 font-semibold dark:text-gray-200">{{ reply.authorName || `GID:${reply.authorGid}` }}</span>
+                      <span class="truncate text-xs text-ink-2 font-semibold dark:text-gray-200">{{ reply.authorName || `GID:${reply.authorGid}` }}</span>
                       <span v-if="reply.replyToName" class="text-xs text-gray-400">回复 @{{ reply.replyToName }}</span>
                       <span class="ml-auto text-xs text-gray-400">{{ formatTime(reply.createTime) }}</span>
                     </div>
@@ -390,7 +390,7 @@ onBeforeUnmount(() => store.reset())
 
               <div v-if="replyTarget?.messageId === String(message.id)" class="msgboard-reply-box">
                 <div class="mb-1 flex items-center justify-between">
-                  <span class="text-xs text-gray-500 dark:text-gray-400">
+                  <span class="text-xs text-ink-3">
                     {{ replyTarget.replyToId ? `回复 @${replyTarget.replyToName}` : '回复这条留言' }}
                   </span>
                   <button type="button" class="msgboard-action" :disabled="!!pending" @click="cancelReply">

@@ -185,7 +185,7 @@ function recall(entry: any) {
       </div>
       <div v-else class="flex min-h-40 flex-col items-center justify-center gap-3" role="status">
         <template v-if="loading || busy">
-          <span class="i-svg-spinners-90-ring-with-bg text-2xl text-primary" />
+          <span class="i-svg-spinners-90-ring-with-bg text-2xl text-success" />
           <p class="m-0 text-sm text-ink-3">正在加载牧场装扮…</p>
         </template>
         <template v-else>

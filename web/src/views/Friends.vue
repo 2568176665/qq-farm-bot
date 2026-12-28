@@ -1309,7 +1309,7 @@ async function handleBatchAddKnownFriendGids() {
           @click="syncFriendPetsNow"
         >
           <template #icon>
-            <span class="i-carbon-pet-image" />
+            <span class="i-carbon-pet-image-o" />
           </template>
           同步宠物
         </NButton>

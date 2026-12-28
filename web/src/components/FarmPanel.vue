@@ -903,22 +903,13 @@ onUnmounted(() => {
                     {{ op.label }}
                   </NButton>
                 </div>
+                <NButton size="small" block secondary class="mt-2" :loading="manualRefreshing" :disabled="selectionBusy || !currentAccountRunning || !loaded || !!error" @click="refreshFarm">
+                  刷新土地
+                </NButton>
               </div>
             </NPopover>
           </div>
-          <NButton
-            circle
-            quaternary
-            title="刷新土地"
-            aria-label="刷新土地"
-            :loading="manualRefreshing"
-            :disabled="selectionBusy || !currentAccountId || !currentAccountRunning"
-            @click="refreshFarm"
-          >
-            <template #icon>
-              <span class="i-carbon-renew" />
-            </template>
-          </NButton>
+
         </div>
         <div class="farm-actions" :class="{ 'is-selecting': selecting }">
           <NButton :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="selectionBusy || !currentAccountRunning || !loaded || !!error" @click="selecting ? exitSelecting() : enterSelecting()">
@@ -1086,7 +1077,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="batchPending || batchProgress || batchResultText" class="farm-batch-status mx-0 mb-3 rounded-xl border border-line bg-surface-soft px-3 py-2.5 text-xs">
+          <div v-if="batchPending || batchProgress || batchResultText" class="farm-batch-status mx-0 mb-3 rounded-xl border border-line bg-surface2 px-3 py-2.5 text-xs">
             <template v-if="batchPending || batchProgress">
               <div class="flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite">
                 <span>
@@ -1132,8 +1123,11 @@ onUnmounted(() => {
             <div v-if="cleanableFarmSocialEvents.length > 0" class="mb-4 flex flex-wrap items-center justify-between gap-2 border border-success-border rounded-xl bg-success-soft px-3 py-2 text-sm text-success">
               <span class="flex items-center gap-2">
                 <span class="i-carbon-pedestrian-child" />
-                好友放置了 {{ cleanableFarmSocialEventNames }}，可一键务农，或选择土地后务农清理。
+                好友放置了 {{ cleanableFarmSocialEventNames }}，可立即一键务农清理，不影响收获与种植。
               </span>
+              <NButton size="tiny" type="primary" secondary :loading="operating && operatingType === 'clear'" :disabled="operating || batchPending || !currentAccountRunning || !loaded || !!error" @click="handleOperate('clear')">
+                一键务农清理
+              </NButton>
             </div>
             <div ref="gridEl" class="farm-grid" :class="{ 'is-selecting': selecting }" :style="{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }">
               <LandCard
@@ -1149,6 +1143,20 @@ onUnmounted(() => {
                 @select="toggleLand(land)"
               />
             </div>
+          <NButton
+            class="farm-desktop-refresh"
+            quaternary
+            circle
+            title="刷新土地"
+            aria-label="刷新土地"
+            :loading="manualRefreshing"
+            :disabled="selectionBusy || !currentAccountId || !currentAccountRunning"
+            @click="refreshFarm"
+          >
+            <template #icon>
+              <span class="i-carbon-renew" />
+            </template>
+          </NButton>
           </div>
         </div>
       </div>

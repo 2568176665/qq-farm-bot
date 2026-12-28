@@ -283,7 +283,7 @@ const connectionStatus = computed(() => {
   if (panelReconnecting.value) {
     return {
       text: '正在重连',
-      color: 'bg-warning-soft0',
+      color: 'bg-warning',
       pulse: true,
     }
   }
@@ -291,7 +291,7 @@ const connectionStatus = computed(() => {
   if (!systemConnected.value) {
     return {
       text: '系统离线',
-      color: 'bg-danger-soft0',
+      color: 'bg-danger',
       pulse: false,
     }
   }
@@ -333,7 +333,7 @@ const connectionStatus = computed(() => {
   if (isConnected) {
     return {
       text: '运行中',
-      color: 'bg-success-soft0',
+      color: 'bg-success',
       pulse: true,
     }
   }

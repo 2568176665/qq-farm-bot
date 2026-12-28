@@ -9,8 +9,8 @@ test('牧场策略页的稀有商店设置只由自动化面板显示', () => {
   const form = readFileSync(new URL('../src/components/settings/AutomationSettingsForm.vue', import.meta.url), 'utf8')
   assert.match(view, /<AutomationSettingsForm\b[^>]*panel="strategy"/s)
   assert.match(view, /<AutomationSettingsForm\b[^>]*panel="automation"/s)
-  assert.equal((form.match(/>稀有商店<\/h4>/g) || []).length, 1)
-  assert.match(form, /<section\s+v-if="panel === 'automation'"[^>]*>\s*<h4[^>]*>稀有商店<\/h4>/)
+  assert.equal((form.match(/>\s*稀有商店\s*<\/h4>/g) || []).length, 1)
+  assert.match(form, /<section\s+v-if="panel === 'automation'"[^>]*>[\s\S]*?<h4[^>]*>\s*稀有商店\s*<\/h4>/)
 })
 
 test('稀有商店自动化不再提供钻石自动购买开关', () => {

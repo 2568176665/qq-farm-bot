@@ -74,5 +74,5 @@ test('RanchFriendsPanel shows bigFarmLevel badge and settings expose new switche
   for (const key of ['ranch_market_pinecone_gold', 'ranch_open_shiny_gift', 'open_companion_gift', 'ranch_check_max_minutes']) {
     assert.ok(form.includes(key), `AutomationSettingsForm 缺少 ${key}`)
   }
-  assert.match(form, /每日抚摸按好友牧场等级从高到低/)
+  assert.match(form, /每日按好友牧场等级从高到低抚摸/)
 })

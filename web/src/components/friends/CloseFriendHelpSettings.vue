@@ -91,7 +91,7 @@ watch(currentAccountId, () => {
 <template>
   <section class="farm-card space-y-3 border border-surface3 rounded-2xl p-4">
     <div class="flex items-center gap-2 text-ink-2 font-semibold">
-      <span class="i-carbon-favorite text-primary" />
+      <span class="i-carbon-favorite text-success" />
       <h3 class="m-0 text-base font-semibold">
         密友帮收帮种
       </h3>

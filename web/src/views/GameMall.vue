@@ -54,7 +54,7 @@ function selectTab(tab: MallTab) {
     <MysteryShopPanel v-if="activeTab === 'mystery'" />
     <RareShopPanel v-else-if="activeTab === 'rare'" />
     <DecorPanel v-else-if="activeTab === 'decor'" />
-    <MallCatalogPanel v-else :slot-type="activeTab === 'svip' ? 4 : activeTab === 'limited' ? 5 : 1" :props-shop="activeTab === 'props'" />
+    <MallCatalogPanel v-else :key="activeTab" :slot-type="activeTab === 'svip' ? 4 : activeTab === 'limited' ? 5 : 1" :props-shop="activeTab === 'props'" />
   </div>
 </template>
 

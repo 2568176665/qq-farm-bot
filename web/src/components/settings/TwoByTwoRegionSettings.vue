@@ -110,10 +110,10 @@ function selectAll() {
           class="grid h-10 w-10 place-items-center border rounded text-xs tabular-nums transition"
           :class="[
             isInGroup(cell.landId)
-              ? 'border-brand bg-brand-soft font-semibold text-ink'
+              ? 'border-success bg-success-soft font-semibold text-ink'
               : isSelected(cell.landId)
                 ? 'border-warning-border bg-warning-soft text-warning'
-                : 'border-line bg-surface text-ink-3 hover:border-line-strong',
+                : 'border-line bg-surface1 text-ink-3 hover:border-line-strong',
           ]"
           :aria-pressed="isSelected(cell.landId)"
           :title="`地块 #${cell.landId}${isInGroup(cell.landId) ? '（可成组 2×2）' : ''}`"
