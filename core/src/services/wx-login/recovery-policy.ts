@@ -107,9 +107,40 @@ function looksRevoked(message: string): boolean {
     return invalid && refreshToken;
 }
 
+function extractStructuredCode(error: unknown): number | null {
+    const raw = (error && typeof error === 'object') ? ((error as any).wxCode ?? (error as any).code) : undefined;
+    if (typeof raw === 'number' && Number.isSafeInteger(raw)) return raw;
+    if (typeof raw === 'string' && /^-?\d+$/.test(raw.trim())) {
+        const n = Number(raw.trim());
+        if (Number.isSafeInteger(n)) return n;
+    }
+    return null;
+}
+
+function isLoginBufferStageError(error: unknown): boolean {
+    const obj = (error && typeof error === 'object') ? error as any : {};
+    const stage = String(obj.wxStage || obj.stage || '').trim().toLowerCase();
+    if (stage === 'login_buffer') return true;
+    const msg = String(obj.message || error || '').toLowerCase();
+    return msg.includes('login_buffer');
+}
+
 function classifyProtocolError(error: unknown): ProtocolErrorInfo {
     const message = String((error && (error as any).message) || error || '');
-    const code = extractCode(message);
+    const code = extractStructuredCode(error) ?? extractCode(message);
+    const obj = (error && typeof error === 'object') ? error as any : {};
+    const stage = String(obj.wxStage || obj.stage || '').trim().toLowerCase();
+    // -101 按发生阶段区分（对齐上游 PR #126）：
+    // - login_buffer 阶段：refresh_token 已成功轮换，单次 -101 属瞬时拒绝可重试，连续多次由调用方计数升级；
+    // - refresh_token 阶段 / 渠道 credential response rejected：刷新凭据本身被拒，需重新扫码。
+    if (code === -101) {
+        if (isLoginBufferStageError(error)) {
+            return { kind: 'access_rejected', code, message, definitive: false, needsRescan: false, retryable: true, businessRejected: false };
+        }
+        if (stage === 'refresh_token' || message.includes('credential response rejected')) {
+            return { kind: 'refresh_rejected', code, message, definitive: true, needsRescan: true, retryable: false, businessRejected: false };
+        }
+    }
     let kind = kindOfCode(code);
     if (!kind) kind = looksRevoked(message) ? 'refresh_rejected' : 'transient';
 
@@ -181,4 +212,5 @@ module.exports = {
     shouldRepairAfterApplicationRejection,
     computeRefreshBackoff,
     looksRevoked,
+    isLoginBufferStageError,
 };

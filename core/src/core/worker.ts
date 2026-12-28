@@ -1294,8 +1294,10 @@ function handleTerminalDisconnect(payload: any): void {
 
 function onKickout(payload: any): void {
     if (shutdownStarted) return;
-    const reason = payload && payload.reason ? payload.reason : '未知';
+    const rawReason = payload && payload.reason ? payload.reason : '未知';
     const reasonCode = Number(payload?.reasonCode) || 0;
+    const { describeKickoutReason } = require('../utils/kickout-reason');
+    const reason = describeKickoutReason(reasonCode, rawReason);
     const diagnostics = payload?.diagnostics || null;
     log('系统', `检测到踢下线，准备自动停止账号。原因: ${reason} (${reasonCode})`, { reasonCode, diagnostics });
     saveStats();

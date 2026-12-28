@@ -72,7 +72,7 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
     } = reloginReminder;
 
     // 保活回调要在 workerManager 之后才能拿到 restartWorker，这里用一层间接引用避免循环依赖。
-    const wxKeepAliveBridge: { notify?: (accountId: string, accountName: string, reason: string) => void } = {};
+    const wxKeepAliveBridge: { notify?: (accountId: string, accountName: string, reason: string, reasonCode?: number) => void } = {};
 
     // QQ 机器人单聊推送（重要日志）：独立于 pushoo 渠道，掉线提醒与事件动态都走这里
     const qqBotPush = createQqBotPushService({
@@ -125,13 +125,13 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             if (onLog) onLog(entry, accountId, accountName);
             try { qqBotPush.enqueueLog(entry, accountName, accountId); } catch {}
         },
-        onAccountOffline: (accountId: string, _accountName: string, reason: string) => {
-            if (typeof wxKeepAliveBridge.notify === 'function') wxKeepAliveBridge.notify(accountId, _accountName, reason);
+        onAccountOffline: (accountId: string, _accountName: string, reason: string, reasonCode?: number) => {
+            if (typeof wxKeepAliveBridge.notify === 'function') wxKeepAliveBridge.notify(accountId, _accountName, reason, reasonCode);
         },
     });
 
-    wxKeepAliveBridge.notify = (accountId: string, _accountName: string, reason: string) => {
-        notifyAccountOffline(accountId, reason);
+    wxKeepAliveBridge.notify = (accountId: string, _accountName: string, reason: string, reasonCode?: number) => {
+        notifyAccountOffline(accountId, reason, reasonCode);
     };
 
     function startAccountKeepAlive(): void {

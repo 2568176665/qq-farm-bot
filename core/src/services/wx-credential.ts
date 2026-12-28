@@ -19,7 +19,16 @@ export {};
 
 const store = require('../models/store');
 const { WxLoginService } = require('./wx-login/service');
-const { classifyProtocolError } = require('./wx-login/recovery-policy');
+const { classifyProtocolError, isLoginBufferStageError } = require('./wx-login/recovery-policy');
+const { isMaintenanceManualAuthReject } = require('../utils/kickout-reason');
+
+/** login_buffer 阶段连续 -101 计数（内存级，主进程存活期内有效；成功续期或非 -101 错误时清零）。 */
+const LOGIN_BUFFER_101_RESCAN_THRESHOLD = 3;
+const loginBuffer101Counts = new Map<string, number>();
+
+function resetLoginBuffer101CountsForTest(): void {
+    loginBuffer101Counts.clear();
+}
 const { listChannels } = require('./wx-login/channels/registry');
 
 const TARGET_APP_ID = 'wx5306c5978fdb76e4';
@@ -251,6 +260,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             wxCredentialRefreshError: '',
             wxCredentialNeedsRescan: false,
         } as any);
+        loginBuffer101Counts.delete(String(account.id));
         return { ok: true, accountId: String(account.id), accountName, code, expiresAt: credential.expires_at, codeIssued: true };
     }
     catch (error: any) {
@@ -270,6 +280,18 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             : null);
         const message = String((error && error.message) || '微信授权续期失败');
         const info = classifyProtocolError(error);
+        const key = String(account.id);
+        let needsRescan = info.needsRescan;
+        if (info.code === -101 && isLoginBufferStageError(error)) {
+            const nextCount = (loginBuffer101Counts.get(key) || 0) + 1;
+            loginBuffer101Counts.set(key, nextCount);
+            if (nextCount >= LOGIN_BUFFER_101_RESCAN_THRESHOLD) {
+                needsRescan = true;
+            }
+        }
+        else {
+            loginBuffer101Counts.delete(key);
+        }
         store.addOrUpdateAccount({
             id: String(account.id),
             ...(rotated
@@ -284,8 +306,8 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
                 }
                 : {}),
             wxCredentialLastAttemptAt: attemptedAt,
-            wxCredentialRefreshError: message,
-            ...(info.needsRescan ? { wxCredentialNeedsRescan: true } : {}),
+            wxCredentialRefreshError: needsRescan && !info.needsRescan ? message + '（连续 login_buffer -101 被拒，需重新扫码）' : message,
+            ...(needsRescan ? { wxCredentialNeedsRescan: true } : {}),
         } as any);
         return {
             ok: false,
@@ -293,7 +315,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             accountName,
             error: message,
             expiresAt: rotated ? rotated.expires_at : Number(account.expires_at) || undefined,
-            needsRescan: info.needsRescan,
+            needsRescan,
             kind: info.kind,
             codeIssued: false,
         };
@@ -354,8 +376,10 @@ async function doEnsureFreshGameCode(accountId: unknown): Promise<CredentialRefr
             const message = String(error?.message || '换取游戏 Code 失败');
             // 只有「ticket 被拒 / 服务端未返回 code」才值得滚一次 token 重试；
             // -14（AppID 拒绝）与 -109（凭证已吊销）都不该再动 OAuth 层。
+            // 维护窗口常见的 ManualAuth code=0 空 message 是临时拒绝，不滚 OAuth token 换 buffer。
             const retryWithFreshTicket = refreshToken && /ManualAuth rejected|服务端未返回 code/.test(message)
-                && !/-109|42007|40030|42002/.test(message);
+                && !/-109|42007|40030|42002/.test(message)
+                && !isMaintenanceManualAuthReject(message);
             if (!retryWithFreshTicket) {
                 const info = classifyProtocolError(error);
                 store.addOrUpdateAccount({
@@ -420,4 +444,6 @@ module.exports = {
     refreshAccountCredential,
     renewOAuthToken,
     ensureFreshGameCode,
+    resetLoginBuffer101CountsForTest,
+    LOGIN_BUFFER_101_RESCAN_THRESHOLD,
 };

@@ -219,6 +219,7 @@ function nameOf(account: any, key: string): string {
  */
 function canRecoverAccount(account: any): boolean {
     if (!account) return false;
+    if (account.wxCredentialNeedsRescan) return false;
     if (platformOf(account) === 'wx') {
         // 雷电等一次性票据渠道只有一张 10 分钟量级的 loginBuffer，且没有刷新端点：
         // 虽然字段上看「有长效凭证」，实际不能免扫码恢复，别让面板给出能自愈的错觉。
@@ -273,6 +274,39 @@ interface ReconnectState {
 }
 
 const reconnectStates = new Map<string, ReconnectState>();
+const maintenanceReconnectStates = new Map<string, ReconnectState>();
+
+const {
+    isServerMaintenanceKick,
+    maintenanceReconnectDelayMs,
+    MAINTENANCE_RECONNECT_MAX_ATTEMPTS,
+} = require('../utils/kickout-reason');
+const MAINTENANCE_WINDOW_MS = 2 * 60 * 60_000;
+const MAINTENANCE_PAUSE_MS = 15 * 60_000;
+
+/** 维护窗口专用重连名额：2 小时最多 12 次、超限暂停 15 分钟，不占用日常 5 次/小时的掉线预算。 */
+function reserveMaintenanceReconnectSlot(accountId: string, now: number) {
+    const key = String(accountId);
+    let state = maintenanceReconnectStates.get(key);
+    if (!state) {
+        state = { windowStart: now, attempts: 0, pausedUntil: 0 };
+        maintenanceReconnectStates.set(key, state);
+    }
+    if (state.pausedUntil > now) {
+        return { allowed: false, attempt: state.attempts, remainingPauseMs: state.pausedUntil - now, state: 'paused' as const };
+    }
+    if (state.pausedUntil || now - state.windowStart >= MAINTENANCE_WINDOW_MS) {
+        state.windowStart = now;
+        state.attempts = 0;
+        state.pausedUntil = 0;
+    }
+    if (state.attempts >= MAINTENANCE_RECONNECT_MAX_ATTEMPTS) {
+        state.pausedUntil = now + MAINTENANCE_PAUSE_MS;
+        return { allowed: false, attempt: state.attempts, remainingPauseMs: MAINTENANCE_PAUSE_MS, state: 'exhausted' as const };
+    }
+    state.attempts += 1;
+    return { allowed: true, attempt: state.attempts, remainingPauseMs: 0, state: 'ok' as const };
+}
 
 function reconnectStateOf(accountId: string, now: number): ReconnectState {
     const existing = reconnectStates.get(accountId);
@@ -440,7 +474,7 @@ function tick(): void {
 }
 
 /** 账号掉线（断开 / 被踢下线 / 登录失败）时调用；按配置延时换 Code 并重启。 */
-function notifyAccountOffline(accountId: unknown, reason = 'offline'): void {
+function notifyAccountOffline(accountId: unknown, reason = 'offline', reasonCode?: number): void {
     const key = String(accountId);
     const config = getConfig();
     if (!config.offlineEnabled) {
@@ -482,11 +516,17 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline'): void {
     }
 
     const now = Date.now();
-    const slot = reserveReconnectSlot(key, now);
+    const isMaintenanceKick = isServerMaintenanceKick(Number(reasonCode))
+        || /服务器维护中|服务器已关闭/.test(String(reason || ''));
+    const slot = isMaintenanceKick ? reserveMaintenanceReconnectSlot(key, now) : reserveReconnectSlot(key, now);
     if (!slot.allowed) {
         // 次数闸门挡住了自动重登，账号不会再被拉起 —— 「已掉线」，不是「等待重登」。
         setAccountRuntimeState(key, 'offline');
-        if (slot.state === 'exhausted') {
+        if (slot.state === 'exhausted' && isMaintenanceKick) {
+            log('系统', `账号 ${accountName} 服务器维护窗口内已自动重连 ${slot.attempt} 次仍未恢复，暂停 ${Math.round(MAINTENANCE_PAUSE_MS / 60000)} 分钟后再试`, { accountId: key, accountName, reason });
+            addAccountLog('auto_reconnect_paused', `账号 ${accountName} 维护期重连暂停 ${Math.round(MAINTENANCE_PAUSE_MS / 60000)} 分钟`, key, accountName, { reason, attempts: slot.attempt });
+        }
+        else if (slot.state === 'exhausted') {
             log('错误', `账号 ${accountName} 一小时内已自动重登 ${slot.attempt} 次仍未稳定，暂停 ${Math.round(RECONNECT_PAUSE_MS / 60000)} 分钟；若持续失败请检查凭证或重新扫码`, {
                 accountId: key,
                 accountName,
@@ -510,9 +550,12 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline'): void {
     const hasAccountDelay = accountDelayMinutes !== null
         && accountDelayMinutes !== undefined
         && Number.isFinite(Number(accountDelayMinutes));
+    const maintenanceDelayMs = isMaintenanceKick ? maintenanceReconnectDelayMs(slot.attempt) : 0;
     const delayMs = hasAccountDelay
-        ? Math.max(0, Math.min(120, Math.round(Number(accountDelayMinutes)))) * 60_000
-        : Math.max(1, Number(config.offlineDelaySeconds) || 60) * 1000;
+        ? Math.max(maintenanceDelayMs, Math.max(0, Math.min(120, Math.round(Number(accountDelayMinutes)))) * 60_000)
+        : isMaintenanceKick
+            ? maintenanceDelayMs
+            : Math.max(1, Number(config.offlineDelaySeconds) || 60) * 1000;
     const waitDesc = delayMs === 0
         ? '即将立刻'
         : delayMs >= 60_000 && delayMs % 60_000 === 0
@@ -601,6 +644,7 @@ module.exports = {
     createPreflightGovernor,
     canRecoverAccount,
     reserveReconnectSlot,
+    reserveMaintenanceReconnectSlot,
     getConfig,
     RENEW_AHEAD_MS,
     PREFLIGHT_WINDOW_MS,
