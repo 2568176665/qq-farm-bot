@@ -7,6 +7,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import InfoTooltip from '@/components/ui/InfoTooltip.vue'
 import RuleNote from '@/components/ui/RuleNote.vue'
 import HourInput from '@/components/ui/HourInput.vue'
 import { useFriendStore } from '@/stores/friend'
@@ -127,6 +128,46 @@ watch(() => [props.accountId, props.connected, settings.value.automation.travel_
 const ripeningOnly = computed(() => ['normal_ripen', 'organic_ripen'].includes(settings.value.automation.fertilizer ?? 'none'))
 const ripeningEnabled = computed(() => ripeningOnly.value || settings.value.automation.fertilizer === 'smart')
 const ripeningFertilizerLabel = computed(() => settings.value.automation.fertilizer === 'normal_ripen' ? '普通化肥' : '有机化肥')
+const ripeningHintText = computed(() => `距离成熟 ≤ 此秒数时施${ripeningFertilizerLabel.value}（默认 300 秒）。${ripeningOnly.value ? '只在巡田时催熟，不在播种后提前施肥；每季独立判断，不受「多季补肥」开关影响。' : ''}`)
+
+const rootEl = ref<HTMLElement | null>(null)
+const autoJumpItems = [
+  { key: 'farm', label: '农场', title: '日常农场' },
+  { key: 'friend', label: '好友', title: '好友互动' },
+  { key: 'travel', label: '旅行', title: '宠物旅行自动化' },
+  { key: 'close-friend', label: '密友', title: '密友定时互动' },
+  { key: 'item-place', label: '投放', title: '道具投放' },
+  { key: 'fertilizer', label: '施肥', title: '施肥管理' },
+  { key: 'solar', label: '节令', title: '节令活动' },
+  { key: 'snow', label: '围炉', title: '雪乡围炉' },
+  { key: 'qingmei', label: '酿酒', title: '琼酿换万金' },
+  { key: 'mystery', label: '商人', title: '神秘商人' },
+  { key: 'kickout', label: '重登', title: '被顶号重登策略' },
+]
+
+function scrollToAutoCard(key: string) {
+  const root = rootEl.value
+  if (!root)
+    return
+  const el = root.querySelector(`[data-auto-card="${key}"]`)
+  if (!el)
+    return
+  let sc: HTMLElement | null = root.parentElement
+  while (sc && sc !== document.documentElement) {
+    const oy = getComputedStyle(sc).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && sc.scrollHeight > sc.clientHeight)
+      break
+    sc = sc.parentElement
+  }
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (sc && sc !== document.documentElement) {
+    const top = sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - 52
+    sc.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' })
+  }
+  else {
+    el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
+  }
+}
 const ranchSwitches = [
   ['ranch_harvest', '自动收获'],
   ['ranch_produce', '自动生产'],
@@ -175,21 +216,35 @@ const ranchFeedStages = [
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div ref="rootEl" class="space-y-4">
+    <nav v-if="scope !== 'restaurant' && !inRanch" class="auto-jump-bar" aria-label="自动控制卡片快速定位">
+      <span class="auto-jump-bar__label">快速定位</span>
+      <button
+        v-for="item in autoJumpItems"
+        :key="item.key"
+        type="button"
+        class="auto-jump-bar__chip"
+        :title="item.title"
+        @click="scrollToAutoCard(item.key)"
+      >
+        {{ item.label }}
+      </button>
+    </nav>
+
     <div v-if="scope !== 'restaurant'" class="automation-card-layout" :class="{ 'automation-card-layout--single': inRanch }">
-      <div v-if="inRanch" class="automation-card-column">
-        <section v-if="panel === 'automation'" class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-              <span class="i-carbon-store text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                稀有商店
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                按货架轮换自动刷新并购买金币商品
-              </p>
+      <template v-if="inRanch">
+        <section v-if="panel === 'automation'" data-auto-card="rare-shop" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                <span class="i-carbon-store text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  稀有商店
+                </h4>
+                <InfoTooltip text="按货架轮换自动刷新并购买金币商品" label="稀有商店说明" />
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -224,19 +279,18 @@ const ranchFeedStages = [
             </ul>
           </RuleNote>
         </section>
-
         <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
-              <span class="i-carbon-pet-image-o text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                {{ panel === 'strategy' ? '养殖策略' : '日常牧场' }}
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                {{ panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励' }}
-              </p>
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+                <span class="i-carbon-pet-image-o text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  {{ panel === 'strategy' ? '养殖策略' : '日常牧场' }}
+                </h4>
+                <InfoTooltip text="{{ panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励' }}" label="卡片说明" />
+              </div>
             </div>
           </div>
           <div v-if="panel === 'automation'" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -336,21 +390,20 @@ const ranchFeedStages = [
             class="mt-4"
           />
         </section>
-      </div>
-
-      <div v-if="!inRanch" class="automation-card-column">
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
-              <span class="i-carbon-sprout text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                日常农场
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                管理巡田、种植、任务和产出处理
-              </p>
+      </template>
+      <template v-if="!inRanch">
+        <section data-auto-card="farm" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+                <span class="i-carbon-sprout text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  日常农场
+                </h4>
+                <InfoTooltip text="管理巡田、种植、任务和产出处理" label="日常农场说明" />
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
@@ -360,17 +413,13 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_harvest_tiangong" label="自动收获天工作物" />
             </div>
-            <div class="automation-setting-item automation-switch-item">
+            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.auto_weed_bug" label="巡田时自动一键务农" />
-              <p class="automation-switch-hint">
-                巡田时自动浇水、除草、除虫；与放置道具清理互不影响，手动一键务农也不受此项限制。
-              </p>
+              <InfoTooltip text="巡田时自动浇水、除草、除虫；与放置道具清理互不影响，手动一键务农也不受此项限制。" label="开关说明" />
             </div>
-            <div class="automation-setting-item automation-switch-item">
+            <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.auto_clean_social_cleanup" label="自动清理农场放置道具" />
-              <p class="automation-switch-hint">
-                巡田时清理小兔子、烟花、大葱等放置道具并领奖；关闭则保留道具。
-              </p>
+              <InfoTooltip text="巡田时清理小兔子、烟花、大葱等放置道具并领奖；关闭则保留道具。" label="开关说明" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_push" label="推送触发巡田" />
@@ -402,10 +451,10 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <HourInput
                 v-model="settings.emailClaimHour"
-                class="w-full"
+                class="min-w-0 flex-1"
                 label="自动邮箱领取（时）"
-                help="默认 10 时，每天检查一次；0 时为午夜。"
               />
+              <InfoTooltip text="默认 10 时，每天检查一次；0 时为午夜。" label="自动邮箱领取说明" />
             </div>
           </div>
           <RuleNote label="狗粮投喂与购买规则">
@@ -417,373 +466,90 @@ const ranchFeedStages = [
           </RuleNote>
         </section>
 
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
-              <span class="i-carbon-calendar text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                节令活动
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                自动领取节令奖励与官方标注答案答题
-              </p>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.solar_calendar_claim_events" label="自动领节令直达奖励" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.solar_calendar_claim_seasons" label="自动领季度奖励" />
-            </div>
-            <div class="automation-setting-item automation-switch-item">
-              <BaseSwitch v-model="settings.automation.solar_calendar_answer_quiz" label="自动答题（仅官方标注答案）" />
-              <p class="automation-switch-hint">未标注答案、已答错或今天答过的题目会留给您手动作答。</p>
-            </div>
-          </div>
-        </section>
-
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-              <span class="i-carbon-chemistry text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                琼酿换万金
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                黑布林种子领取、三轮酿造出售与礼包补充
-              </p>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每天领黑布林种子" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_seed_priority" label="优先补种黑布林" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动酿造并在分享后出售" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="钻石买永久限购礼包" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="点券买每日限购礼包" />
-            </div>
-          </div>
-          <RuleNote label="琼酿换万金运行说明">
-            <ul>
-              <li>相关自动项默认关闭，开启后每 10 分钟检查一次。</li>
-              <li>领种子按天去重；开启「优先补种黑布林」时按背包种子优先策略补种黑布林。</li>
-              <li>有黑布林时自动全选投入，逐轮酿造至第 3 轮并分享，按 1.5 倍价格出售。</li>
-            </ul>
-          </RuleNote>
-        </section>
-
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-              <span class="i-carbon-chemistry text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                施肥管理
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                设置施肥策略、范围和化肥补充
-              </p>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_buy_organic" label="自动购买有机化肥" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_buy_normal" label="自动购买无机化肥" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_multi_season" label="多季补肥" :disabled="ripeningOnly" />
-            </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.show_manual_fertilizer" label="显示手动施肥按钮" />
-            </div>
-          </div>
-
-          <div
-            v-if="settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal"
-            class="mt-3 rounded-lg bg-success-soft p-3 text-sm space-y-3"
-          >
-            <div v-if="settings.automation.fertilizer_buy_organic" class="space-y-2">
-              <div class="text-success font-medium">
-                有机化肥设置
+        <section data-auto-card="friend" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+                <span class="i-carbon-user-multiple text-lg" />
               </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <BaseInput v-model.number="settings.fertilizerBuyOrganicCount" label="购买数量" type="number" min="1" max="10000" />
-                <BaseInput v-model.number="settings.fertilizerBuyOrganicThresholdHours" label="触发阈值 (小时)" type="number" min="1" max="990" />
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  好友互动
+                </h4>
+                <InfoTooltip text="随好友巡查执行偷菜、帮忙、捣乱与密友升级奖励领取" label="好友互动说明" />
               </div>
-            </div>
-            <div v-if="settings.automation.fertilizer_buy_normal" class="space-y-2">
-              <div class="text-success font-medium">
-                无机化肥设置
-              </div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <BaseInput v-model.number="settings.fertilizerBuyNormalCount" label="购买数量" type="number" min="1" max="10000" />
-                <BaseInput v-model.number="settings.fertilizerBuyNormalThresholdHours" label="触发阈值 (小时)" type="number" min="1" max="990" />
-              </div>
-            </div>
-            <BaseInput v-model.number="settings.fertilizerBuyCheckIntervalMinutes" label="检测间隔 (分钟)" type="number" min="1" max="1440" />
-            <p class="text-xs text-ink-3">
-              低于阈值时按设定数量自动购买；两种同时开启时优先购买有机化肥。
-            </p>
-          </div>
-
-          <div class="mt-3 border border-line rounded-lg bg-surface2 p-3">
-            <div class="mb-2 text-sm text-ink font-medium">
-              施肥范围
-            </div>
-            <NCheckboxGroup v-model:value="settings.automation.fertilizer_land_types">
-              <div class="grid grid-cols-2 gap-2 md:grid-cols-3">
-                <NCheckbox
-                  v-for="option in fertilizerLandTypeOptions"
-                  :key="option.value"
-                  :value="option.value"
-                >
-                  {{ option.label }}
-                </NCheckbox>
-              </div>
-            </NCheckboxGroup>
-            <p class="mt-2 text-xs text-ink-3">
-              仅对选中土地类型的地块执行施肥策略。
-            </p>
-          </div>
-
-          <div class="mt-3 space-y-3">
-            <BaseSelect v-model="settings.automation.fertilizer" label="施肥策略" :options="fertilizerOptions" />
-            <div
-              v-if="ripeningEnabled"
-              class="flex flex-wrap gap-4 rounded-lg bg-warning-soft p-3 text-sm"
-            >
-              <BaseInput
-                v-model.number="settings.automation.fertilizer_smart_seconds"
-                label="快成熟判定秒数"
-                type="number"
-                min="30"
-                max="3600"
-                class="w-40"
-              />
-              <p class="m-0 text-xs text-ink-3 leading-relaxed">
-                距离成熟 ≤ 此秒数时施{{ ripeningFertilizerLabel }}（默认 300 秒）。
-              </p>
-              <p v-if="ripeningOnly" class="w-full text-xs text-ink-3">
-                只在巡田时催熟，不在播种后提前施肥；每季独立判断，不受「多季补肥」开关影响。
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div v-if="!inRanch" class="automation-card-column">
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
-              <span class="i-carbon-user-multiple text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                好友互动
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                管理好友农场互动和好友申请
-              </p>
             </div>
           </div>
 
           <div class="automation-setting-item">
             <BaseSwitch v-model="settings.automation.friend" label="自动好友互动" />
           </div>
-          <div v-if="settings.automation.friend" class="mt-3 space-y-3 rounded-xl border border-line bg-surface2 p-3">
-            <div class="mb-2 text-xs text-ink font-medium">
-              互动行为
-            </div>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_steal" label="自动偷菜" />
-              </div>
-              <div v-if="settings.automation.friend_steal" class="flex items-end gap-2">
-                <BaseInput
-                  v-model.number="settings.stealMatureDelayMinutes"
-                  label="成熟后延迟（分钟）"
-                  type="number"
-                  min="0"
-                  max="1440"
-                  class="w-36"
-                />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_help" label="自动帮忙" />
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_bad" label="自动捣乱" />
-              </div>
-              <div class="automation-setting-item automation-switch-item">
-                <BaseSwitch v-model="settings.automation.friend_help_exp_limit" label="好友经验满后停止帮忙" />
-                <p class="automation-switch-hint">
-                  达到好友互动经验上限后不再帮忙；关闭则经验满仍继续帮忙。
-                </p>
-              </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" label="护主犬经验满仍帮忙" />
-              </div>
-            </div>
-
-            <p v-if="settings.automation.friend_steal" class="mt-2 text-xs text-ink-3">
-              好友的作物成熟后先等这么久再偷；填 0 表示成熟即偷。「不偷的好友」在好友页「不偷的好友」页签里维护。
-            </p>
-
-            <!-- 道具投放组：与下方奖励领取组分开，避免混淆作用场景 -->
+          <template v-if="settings.automation.friend">
             <div class="mt-3 border-t border-line pt-3">
-              <h5 class="text-xs text-ink font-semibold">
-                道具投放
-              </h5>
-              <div class="automation-setting-item automation-switch-item mt-2">
-                <BaseSwitch v-model="settings.automation.friend_item_auto_place" label="自动投放道具" />
-                <p class="automation-switch-hint">
-                  随好友巡查执行，只投给下方选定的好友；每轮每位好友投放一种。
-                </p>
+              <div class="mb-2 text-xs text-ink-2 font-medium">
+                互动行为
               </div>
-
-              <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2 border-t border-line pt-3">
-                <NSelect
-                  v-model:value="settings.friendItemAutoPlaceGids"
-                  multiple
-                  filterable
-                  clearable
-                  :options="friendItemOptions"
-                  :loading="friendStore.loading"
-                  placeholder="选择要投放的好友（可多选）"
-                />
-                <p v-if="friendStore.friendsError" class="text-xs text-danger">
-                  {{ friendStore.friendsError }} <button type="button" @click="loadPlacementOptions">
-                    重试
-                  </button>
-                </p>
-                <NSelect
-                  v-model:value="settings.friendItemAutoPlaceItemIds"
-                  multiple
-                  :options="friendItemItemOptions"
-                  :loading="friendStore.interactionItemsLoading"
-                  placeholder="留空自动选择可用道具，或指定投放道具"
-                />
-                <p v-if="friendStore.interactionItemsError" class="text-xs text-danger">
-                  {{ friendStore.interactionItemsError }} <button type="button" @click="loadPlacementOptions">
-                    重试
-                  </button>
-                </p>
-                <div class="flex items-center gap-2">
-                  <span class="text-xs text-ink-2">扫描间隔（分钟）</span>
-                  <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
+              <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.friend_steal" label="自动偷菜" />
                 </div>
-                <RuleNote label="道具投放规则">
-                    <ul>
-                      <li>只投给选中的好友（黑名单优先）；道具从自己的背包扣除，达到数量上限时跳过。</li>
-                      <li>不指定道具时自动选择背包里的可用互动道具。</li>
-                    </ul>
-                  </RuleNote>
+                <div v-if="settings.automation.friend_steal" class="flex items-end gap-1.5">
+                  <BaseInput
+                    v-model.number="settings.stealMatureDelayMinutes"
+                    label="成熟后延迟（分钟）"
+                    type="number"
+                    min="0"
+                    max="1440"
+                    class="w-36"
+                  />
+                  <InfoTooltip class="mb-2" text="好友的作物成熟后先等这么久再偷；填 0 表示成熟即偷。「不偷的好友」在好友页「不偷的好友」页签里维护。" label="成熟后延迟说明" />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.friend_help" label="自动帮忙" />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.friend_bad" label="自动捣乱" />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.friend_help_exp_limit" label="好友经验满后停止帮忙" />
+                  <InfoTooltip text="达到好友互动经验上限后不再帮忙；关闭则经验满仍继续帮忙。" label="好友经验满停止帮忙说明" />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" label="护主犬经验满仍帮忙" />
+                </div>
               </div>
             </div>
 
-            <!-- 奖励领取组：与上方投放组及下方密友玩法定时模块区分 -->
             <div class="mt-3 border-t border-line pt-3">
-              <h5 class="text-xs text-ink font-semibold">
+              <h5 class="mb-2 text-xs text-ink-2 font-medium">
                 密友奖励领取
               </h5>
-              <div class="automation-setting-item automation-switch-item mt-2">
+              <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.close_friend_auto_reward" label="自动领取密友升级奖励" />
-                <p class="automation-switch-hint">
-                  随好友巡查每 30 分钟检查一次，只领取密友升级类奖励。
-                </p>
+                <InfoTooltip text="随好友巡查每 30 分钟检查一次升级记录，只领取密友升级类奖励；结果不明确时不会自动重复尝试，请在密友页面核对。" label="密友升级奖励说明" />
               </div>
-              <p v-if="settings.automation.close_friend_auto_reward" class="mt-2 text-xs text-ink-3">
-                每 30 分钟检查一次升级记录；领取结果不明确时不会自动重复尝试，请在密友页面核对。
-              </p>
             </div>
+          </template>
 
-            <div class="mt-3 space-y-3 border-t border-line pt-3">
-              <div>
-                <h5 class="text-xs text-ink font-semibold">
-                  密友定时互动
-                </h5>
-                <p class="mt-1 text-xs text-ink-3">
-                  上方两项随好友巡查执行；此模块按独立间隔运行，投放与领奖可分别开关。
-                </p>
-              </div>
-              <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" label="好友互动自动化（密友玩法）" />
-              <template v-if="settings.automation.close_friend_auto_enabled">
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div class="automation-setting-item automation-switch-item">
-                    <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="对选定好友放互动道具" />
-                    <p class="automation-switch-hint">
-                      按本模块间隔给下方选定好友逐个投放互动道具。
-                    </p>
-                  </div>
-                  <div class="automation-setting-item automation-switch-item">
-                    <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" label="领取互动 / 等级提升奖励" />
-                    <p class="automation-switch-hint">
-                      领取互动记录中的各类密友奖励（不限于升级奖励）。
-                    </p>
-                  </div>
-                </div>
-                <BaseInput
-                  v-model.number="settings.automation.close_friend_auto_interval_minutes"
-                  label="执行间隔（分钟）"
-                  type="number"
-                  min="5"
-                  max="1440"
-                  class="w-40"
-                />
-                <div v-if="settings.automation.close_friend_auto_place_item" class="space-y-2">
-                  <NSelect
-                    v-model:value="settings.automation.close_friend_auto_gids"
-                    multiple
-                    filterable
-                    clearable
-                    :options="friendItemOptions"
-                    :loading="friendStore.loading"
-                    placeholder="选择投放目标好友（可多选）"
-                  />
-                  <p v-if="friendStore.friendsError" class="text-xs text-danger">
-                    {{ friendStore.friendsError }}
-                  </p>
-                  <RuleNote label="定时投放限额说明">
-                    <ul>
-                      <li>每轮每位好友每种道具最多放 1 个，单轮最多投放 8 个。</li>
-                      <li>投放前会核对好友的每周亲密度额度；额度为 0 或已达同时在场上限时自动跳过。</li>
-                    </ul>
-                  </RuleNote>
-                </div>
-              </template>
+          <div class="mt-3 space-y-2.5 border-t border-line pt-3">
+            <div class="flex items-center gap-1">
+              <h5 class="text-xs text-ink-2 font-medium">
+                好友申请
+              </h5>
+              <InfoTooltip text="最低等级为 0 表示不限；开启「不低于自己等级」时需同时满足。" label="好友申请说明" />
             </div>
-          </div>
-
-          <div class="mt-3 space-y-3 rounded-xl border border-line bg-surface2 p-3">
-            <BaseSwitch v-model="settings.automation.friend_auto_accept" label="自动通过好友申请" />
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.friend_auto_accept" label="自动通过好友申请" />
+            </div>
             <template v-if="settings.automation.friend_auto_accept">
               <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
                 <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" label="最低等级" type="number" min="0" max="200" />
                 <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" label="不低于自己等级" />
               </div>
-              <p class="text-xs text-ink-3">
-                最低等级为 0 表示不限；开启「不低于自己等级」时需同时满足。
-              </p>
               <div class="flex flex-wrap items-end gap-4">
-                <div class="pb-1.5">
+                <div class="pb-1.5 flex items-center gap-1">
                   <BaseSwitch v-model="settings.autoAcceptHarvestStealEnabled" label="收偷比过滤" />
+                  <InfoTooltip text="按收获 : 偷菜比例比较（默认 8:1），比例不达标的好友申请自动拒绝。" label="收偷比过滤说明" />
                 </div>
                 <div class="flex items-end gap-2">
                   <BaseInput
@@ -807,25 +573,22 @@ const ranchFeedStages = [
                   />
                 </div>
               </div>
-              <p class="text-xs text-ink-3">
-                按收获 : 偷菜比例比较（默认 8:1），比例不达标的好友申请自动拒绝。
-              </p>
             </template>
           </div>
         </section>
 
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
-              <span class="i-carbon-earth text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                宠物旅行自动化
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                自动选狗出游、缺货补粮与旅行奖励领取
-              </p>
+        <section data-auto-card="travel" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+                <span class="i-carbon-earth text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  宠物旅行自动化
+                </h4>
+                <InfoTooltip text="自动选狗出游、缺货补粮与旅行奖励领取" label="宠物旅行自动化说明" />
+              </div>
             </div>
           </div>
 
@@ -845,9 +608,6 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="自动领初始见面礼" />
             </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
-              </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.travel_auto_claim_card" label="自动收取好友赠送的明信片" />
             </div>
@@ -939,18 +699,263 @@ const ranchFeedStages = [
           </div>
         </section>
 
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
-              <span class="i-carbon-snow text-xl" />
+        <section data-auto-card="close-friend" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+                <span class="i-carbon-time text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  密友定时互动
+                </h4>
+                <InfoTooltip text="按独立间隔运行的密友玩法模块，与随好友巡查执行的道具投放和升级奖励不同" label="密友定时互动说明" />
+              </div>
             </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                雪乡围炉
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                每日免费祈愿券、有福同享领奖与自动单抽
+          </div>
+
+          <div class="automation-setting-item">
+            <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" label="好友互动自动化（密友玩法）" />
+            <InfoTooltip text="投放与领奖可分别开关；按下方设定的独立间隔运行。" label="密友玩法总开关说明" />
+          </div>
+
+          <div v-if="settings.automation.close_friend_auto_enabled" class="mt-3 space-y-3">
+            <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.close_friend_auto_place_item" label="对选定好友放互动道具" />
+                <InfoTooltip text="按本模块间隔给下方选定好友逐个投放互动道具。" label="密友投放道具说明" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.close_friend_auto_claim_reward" label="领取互动 / 等级提升奖励" />
+                <InfoTooltip text="领取互动记录中的各类密友奖励（不限于升级奖励）。" label="密友领奖说明" />
+              </div>
+            </div>
+            <BaseInput
+              v-model.number="settings.automation.close_friend_auto_interval_minutes"
+              label="执行间隔（分钟）"
+              type="number"
+              min="5"
+              max="1440"
+              class="w-40"
+            />
+            <div v-if="settings.automation.close_friend_auto_place_item" class="space-y-2">
+              <NSelect
+                v-model:value="settings.automation.close_friend_auto_gids"
+                multiple
+                filterable
+                clearable
+                :options="friendItemOptions"
+                :loading="friendStore.loading"
+                placeholder="选择投放目标好友（可多选）"
+              />
+              <p v-if="friendStore.friendsError" class="m-0 text-xs text-danger">
+                {{ friendStore.friendsError }}
               </p>
+              <RuleNote label="定时投放限额说明">
+                <ul>
+                  <li>每轮每位好友每种道具最多放 1 个，单轮最多投放 8 个。</li>
+                  <li>投放前会核对好友的每周亲密度额度；额度为 0 或已达同时在场上限时自动跳过。</li>
+                </ul>
+              </RuleNote>
+            </div>
+          </div>
+        </section>
+
+        <section data-auto-card="item-place" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+                <span class="i-carbon-gift text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  道具投放
+                </h4>
+                <InfoTooltip text="随好友巡查执行；只投给选定的好友，每轮每位好友投放一种。与「自动好友互动」开关分开控制" label="道具投放说明" />
+              </div>
+            </div>
+          </div>
+
+          <div class="automation-setting-item">
+            <BaseSwitch v-model="settings.automation.friend_item_auto_place" label="自动投放道具" />
+            <InfoTooltip text="只投给选中的好友（黑名单优先）；道具从自己的背包扣除，达到数量上限时跳过。" label="自动投放道具说明" />
+          </div>
+
+          <div v-if="settings.automation.friend_item_auto_place" class="mt-3 space-y-2.5">
+            <NSelect
+              v-model:value="settings.friendItemAutoPlaceGids"
+              multiple
+              filterable
+              clearable
+              :options="friendItemOptions"
+              :loading="friendStore.loading"
+              placeholder="选择要投放的好友（可多选）"
+            />
+            <p v-if="friendStore.friendsError" class="m-0 text-xs text-danger">
+              {{ friendStore.friendsError }} <button type="button" @click="loadPlacementOptions">
+                重试
+              </button>
+            </p>
+            <NSelect
+              v-model:value="settings.friendItemAutoPlaceItemIds"
+              multiple
+              :options="friendItemItemOptions"
+              :loading="friendStore.interactionItemsLoading"
+              placeholder="留空自动选择可用道具，或指定投放道具"
+            />
+            <p v-if="friendStore.interactionItemsError" class="m-0 text-xs text-danger">
+              {{ friendStore.interactionItemsError }} <button type="button" @click="loadPlacementOptions">
+                重试
+              </button>
+            </p>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-ink-2">扫描间隔（分钟）</span>
+              <BaseInput v-model.number="settings.friendItemAutoPlaceIntervalMinutes" type="number" min="1" max="1440" class="w-24" />
+            </div>
+            <RuleNote label="道具投放规则">
+              <ul>
+                <li>只投给选中的好友（黑名单优先）；道具从自己的背包扣除，达到数量上限时跳过。</li>
+                <li>不指定道具时自动选择背包里的可用互动道具。</li>
+              </ul>
+            </RuleNote>
+          </div>
+        </section>
+
+        <section data-auto-card="fertilizer" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+                <span class="i-carbon-chemistry text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  施肥管理
+                </h4>
+                <InfoTooltip text="设置施肥策略、范围和化肥补充" label="施肥管理说明" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.fertilizer_buy_organic" label="自动购买有机化肥" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.fertilizer_buy_normal" label="自动购买无机化肥" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.fertilizer_multi_season" label="多季补肥" :disabled="ripeningOnly" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.show_manual_fertilizer" label="显示手动施肥按钮" />
+            </div>
+          </div>
+
+          <div
+            v-if="settings.automation.fertilizer_buy_organic || settings.automation.fertilizer_buy_normal"
+            class="mt-3 space-y-3 rounded-lg border border-line bg-surface2 p-3 text-sm"
+          >
+            <div v-if="settings.automation.fertilizer_buy_organic" class="space-y-2">
+              <div class="text-ink font-medium">
+                有机化肥设置
+              </div>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <BaseInput v-model.number="settings.fertilizerBuyOrganicCount" label="购买数量" type="number" min="1" max="10000" />
+                <BaseInput v-model.number="settings.fertilizerBuyOrganicThresholdHours" label="触发阈值 (小时)" type="number" min="1" max="990" />
+              </div>
+            </div>
+            <div v-if="settings.automation.fertilizer_buy_normal" class="space-y-2">
+              <div class="text-ink font-medium">
+                无机化肥设置
+              </div>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <BaseInput v-model.number="settings.fertilizerBuyNormalCount" label="购买数量" type="number" min="1" max="10000" />
+                <BaseInput v-model.number="settings.fertilizerBuyNormalThresholdHours" label="触发阈值 (小时)" type="number" min="1" max="990" />
+              </div>
+            </div>
+            <div class="flex items-end gap-2">
+              <BaseInput v-model.number="settings.fertilizerBuyCheckIntervalMinutes" label="检测间隔 (分钟)" type="number" min="1" max="1440" class="flex-1" />
+              <InfoTooltip class="mb-2" text="低于阈值时按设定数量自动购买；两种同时开启时优先购买有机化肥。" label="化肥购买说明" />
+            </div>
+          </div>
+
+          <div class="mt-3 border border-line rounded-lg bg-surface2 p-3">
+            <div class="mb-2 flex items-center gap-1 text-sm text-ink font-medium">
+              施肥范围
+              <InfoTooltip text="仅对选中土地类型的地块执行施肥策略。" label="施肥范围说明" />
+            </div>
+            <NCheckboxGroup v-model:value="settings.automation.fertilizer_land_types">
+              <div class="grid grid-cols-2 gap-2 md:grid-cols-3">
+                <NCheckbox
+                  v-for="option in fertilizerLandTypeOptions"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </NCheckbox>
+              </div>
+            </NCheckboxGroup>
+          </div>
+
+          <div class="mt-3 space-y-3">
+            <BaseSelect v-model="settings.automation.fertilizer" label="施肥策略" :options="fertilizerOptions" />
+            <div
+              v-if="ripeningEnabled"
+              class="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-surface2 p-3 text-sm"
+            >
+              <BaseInput
+                v-model.number="settings.automation.fertilizer_smart_seconds"
+                label="快成熟判定秒数"
+                type="number"
+                min="30"
+                max="3600"
+                class="w-40"
+              />
+              <InfoTooltip class="mb-2" :text="ripeningHintText" label="快成熟判定说明" />
+            </div>
+          </div>
+        </section>
+
+        <section data-auto-card="solar" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+                <span class="i-carbon-calendar text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  节令活动
+                </h4>
+                <InfoTooltip text="自动领取节令奖励与官方标注答案答题" label="节令活动说明" />
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.solar_calendar_claim_events" label="自动领节令直达奖励" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.solar_calendar_claim_seasons" label="自动领季度奖励" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.solar_calendar_answer_quiz" label="自动答题（仅官方标注答案）" />
+              <InfoTooltip text="未标注答案、已答错或今天答过的题目会留给您手动作答。" label="开关说明" />
+            </div>
+          </div>
+        </section>
+
+        <section data-auto-card="snow" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-info-soft text-info">
+                <span class="i-carbon-snow text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  雪乡围炉
+                </h4>
+                <InfoTooltip text="每日免费祈愿券、有福同享领奖与自动单抽" label="雪乡围炉说明" />
+              </div>
             </div>
           </div>
           <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
@@ -973,20 +978,58 @@ const ranchFeedStages = [
           </RuleNote>
         </section>
 
-        
-
-        <section class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
-              <span class="i-carbon-store text-xl" />
+        <section data-auto-card="qingmei" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+                <span class="i-carbon-chemistry text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  琼酿换万金
+                </h4>
+                <InfoTooltip text="黑布林种子领取、三轮酿造出售与礼包补充" label="琼酿换万金说明" />
+              </div>
             </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                神秘商人
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                神秘商人货架自动购买与到货提醒
-              </p>
+          </div>
+          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_claim_seed" label="每天领黑布林种子" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_seed_priority" label="优先补种黑布林" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_brew_sell" label="自动酿造并在分享后出售" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_diamond" label="钻石买永久限购礼包" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.qingmei_auto_buy_coupon" label="点券买每日限购礼包" />
+            </div>
+          </div>
+          <RuleNote label="琼酿换万金运行说明">
+            <ul>
+              <li>相关自动项默认关闭，开启后每 10 分钟检查一次。</li>
+              <li>领种子按天去重；开启「优先补种黑布林」时按背包种子优先策略补种黑布林。</li>
+              <li>有黑布林时自动全选投入，逐轮酿造至第 3 轮并分享，按 1.5 倍价格出售。</li>
+            </ul>
+          </RuleNote>
+        </section>
+
+        <section data-auto-card="mystery" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+                <span class="i-carbon-store text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  神秘商人
+                </h4>
+                <InfoTooltip text="神秘商人货架自动购买与到货提醒" label="神秘商人说明" />
+              </div>
             </div>
           </div>
 
@@ -996,6 +1039,7 @@ const ranchFeedStages = [
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.mystery_shop_arrival_notify" label="到货提醒" />
+              <InfoTooltip text="到货提醒可单独开启；购买提醒需先打开自动购买。" label="到货提醒说明" />
             </div>
             <div class="automation-setting-item sm:col-span-2">
               <BaseSwitch
@@ -1007,8 +1051,9 @@ const ranchFeedStages = [
           </div>
 
           <div v-if="settings.automation.mystery_shop_auto_buy" class="mt-3 rounded-lg bg-surface2 p-3 space-y-3">
-            <div class="text-sm text-ink font-medium">
+            <div class="flex items-center gap-1 text-sm text-ink font-medium">
               允许使用的货币
+              <InfoTooltip text="按标价币种与余额筛选购买；提醒渠道沿用「系统设置 → 通知设置」。" label="神秘商人货币说明" />
             </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="automation-setting-item">
@@ -1020,31 +1065,22 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.mystery_shop_allow_gold_bean" label="金豆豆" />
               </div>
-              <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.mystery_shop_allow_diamond" label="钻石" />
-              </div>
             </div>
-            <p class="text-xs text-ink-3">
-              按标价币种与余额筛选购买；提醒渠道沿用「系统设置 → 通知设置」。
-            </p>
           </div>
-          <p v-else class="mt-3 text-xs text-ink-3">
-            到货提醒可单独开启；购买提醒需先打开自动购买。
-          </p>
         </section>
 
-        <section v-if="!inRanch" class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-              <span class="i-carbon-renew text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                被顶号重登策略
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                手机等端登录顶下线时的自动顶回策略（按当前账号生效）
-              </p>
+        <section data-auto-card="kickout" class="farm-card rounded-2xl p-4">
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
+                <span class="i-carbon-renew text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  被顶号重登策略
+                </h4>
+                <InfoTooltip text="手机等端登录顶下线时的自动顶回策略（按当前账号生效）" label="被顶号重登策略说明" />
+              </div>
             </div>
           </div>
 
@@ -1052,47 +1088,48 @@ const ranchFeedStages = [
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.kickoutRelogin" label="被顶号后自动顶回" />
             </div>
-            <p v-if="!settings.kickoutRelogin" class="text-xs text-ink-3">
-              已设置为手机优先：被顶下线后将把号让给手机端，不再自动抢回登录（网络断线仍按系统掉线重登规则处理）。
+            <p v-if="!settings.kickoutRelogin" class="m-0 text-xs text-ink-3">
+              当前手机优先：让给手机端不顶回（断线重登不受影响）。
             </p>
             <div v-else class="space-y-2">
-              <BaseInput
-                :model-value="settings.kickoutDelayMinutes ?? ''"
-                label="顶回延迟（分钟）"
-                type="number"
-                min="0"
-                max="120"
-                placeholder="留空跟随系统"
-                @update:model-value="(val: string | number | undefined) => {
-                  settings.kickoutDelayMinutes = val === '' || val === undefined ? null : val
-                }"
-              />
-              <p class="text-xs text-ink-3">
-                填 0 立即顶回；留空跟随系统重登秒数。需「系统设置 → 掉线自动重登」开启且账号具备免扫码凭证。
-              </p>
+              <div class="flex items-end gap-2">
+                <BaseInput
+                  :model-value="settings.kickoutDelayMinutes ?? ''"
+                  label="顶回延迟（分钟）"
+                  type="number"
+                  min="0"
+                  max="120"
+                  placeholder="留空跟随系统"
+                  class="min-w-0 flex-1"
+                  @update:model-value="(val: string | number | undefined) => {
+                    settings.kickoutDelayMinutes = val === '' || val === undefined ? null : val
+                  }"
+                />
+                <InfoTooltip class="mb-2" text="填 0 立即顶回；留空跟随系统重登秒数。需「系统设置 → 掉线自动重登」开启且账号具备免扫码凭证。" label="顶回延迟说明" />
+              </div>
             </div>
           </div>
         </section>
-      </div>
+      </template>
     </div>
 
     <section v-if="scope === 'restaurant'" class="farm-card rounded-2xl p-4">
-          <div class="mb-4 flex items-start gap-3">
-            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
-              <span class="i-carbon-restaurant text-xl" />
-            </div>
-            <div>
-              <h4 class="text-base text-ink font-bold">
-                餐厅经营自动化
-              </h4>
-              <p class="mt-0.5 text-xs text-ink-3">
-                后台按周期执行补货、结算与活动领奖；手动操作请前往餐厅概览
-              </p>
+          <div class="mb-3 flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2.5">
+              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
+                <span class="i-carbon-restaurant text-lg" />
+              </div>
+              <div class="flex items-center gap-1">
+                <h4 class="text-sm text-ink font-bold">
+                  餐厅经营自动化
+                </h4>
+                <InfoTooltip text="后台按周期执行补货、结算与活动领奖；手动操作请前往餐厅概览" label="餐厅经营自动化说明" />
+              </div>
             </div>
           </div>
-          <div class="rounded-lg bg-surface2 px-3 py-2.5">
+          <div class="automation-setting-item">
             <BaseSwitch v-model="settings.automation.restaurant_auto_enabled" label="开启餐厅经营自动化总开关" />
-            <p class="mt-1.5 pl-9 text-xs text-ink-3">总开关与下方至少一项子功能同时开启才会运行。</p>
+            <InfoTooltip text="总开关与下方至少一项子功能同时开启才会运行。" label="餐厅自动化总开关说明" />
           </div>
 
           <template v-if="settings.automation.restaurant_auto_enabled">
@@ -1103,10 +1140,10 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_create_orders" label="自动为空闲餐桌接单" />
               </div>
-              <div class="automation-setting-item automation-switch-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_restock" label="自动补货" />
-                <p class="automation-switch-hint">消耗餐厅金币补满菜品库存，会遵守下方保底金币。</p>
-              </div>
+              <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.restaurant_auto_restock" label="自动补货" />
+              <InfoTooltip text="消耗餐厅金币补满菜品库存，会遵守下方保底金币。" label="开关说明" />
+            </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_clean_self_trash" label="自动清理自家垃圾" />
               </div>
@@ -1128,10 +1165,10 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_replace_dish" label="自动换架更高品质菜品" />
               </div>
-              <div class="automation-setting-item automation-switch-item">
-                <BaseSwitch v-model="settings.automation.restaurant_auto_research" label="自动研发新菜谱" />
-                <p class="automation-switch-hint">先试菜再研发，会消耗候选食材与餐厅金币。</p>
-              </div>
+              <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.restaurant_auto_research" label="自动研发新菜谱" />
+              <InfoTooltip text="先试菜再研发，会消耗候选食材与餐厅金币。" label="开关说明" />
+            </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_use_takeout" label="自动使用小份外卖" />
               </div>
@@ -1203,63 +1240,95 @@ const ranchFeedStages = [
 <style scoped>
 .automation-setting-item {
   display: flex;
-  min-height: 42px;
+  min-height: 40px;
   align-items: center;
-  padding: 9px 11px;
+  padding: 7px 10px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-control);
   background: color-mix(in srgb, var(--ui-surface-strong) 58%, transparent);
 }
 
-.automation-card-layout {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 1rem;
+.automation-setting-item > .info-tooltip {
+  margin-left: auto;
 }
 
-.automation-card-column {
+.auto-jump-bar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
   display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 1rem;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 7px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-solid);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.04);
+  scrollbar-width: none;
 }
 
-
-
-.ranch-feed-setting {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.5rem;
+.auto-jump-bar::-webkit-scrollbar {
+  display: none;
 }
 
-.automation-switch-item {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.automation-switch-hint {
-  margin: 0;
+.auto-jump-bar__label {
+  flex: none;
+  margin-right: 4px;
+  color: var(--ui-subtle);
   font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-muted);
+  white-space: nowrap;
+}
+
+.auto-jump-bar__chip {
+  flex: none;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-surface-soft);
+  color: var(--ui-text-2, var(--ui-ink));
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.auto-jump-bar__chip:hover {
+  border-color: var(--ui-primary);
+  color: var(--ui-primary);
+}
+
+.auto-jump-bar__chip:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
+
+.automation-card-layout {
+  column-count: 2;
+  column-gap: 1rem;
+}
+
+.automation-card-layout > section {
+  break-inside: avoid;
+  margin-bottom: 1rem;
+}
+
+.automation-card-layout--single {
+  column-count: 1;
 }
 
 @media (max-width: 1279px) {
   .automation-card-layout {
-    display: block;
+    column-count: 1;
   }
 
-  .automation-card-column {
-    display: contents;
-  }
-
-  .automation-card-layout section {
-    margin-bottom: 1rem;
-  }
 }
-.automation-card-layout--single {
-  display: block;
+
+@media (prefers-reduced-motion: reduce) {
+  .auto-jump-bar__chip {
+    transition: none;
+  }
 }
 </style>
