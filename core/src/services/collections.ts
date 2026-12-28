@@ -210,6 +210,31 @@ async function bagBalance(itemId: number): Promise<any> {
     return { resourceKey: `item:${itemId}`, state: 'known', total: balance.total, locked: balance.locked };
 }
 
+function mapRewardItems(list: any): any[] {
+    return (Array.isArray(list) ? list : []).map((item: any) => ({
+        id: Number(item.id),
+        name: getItemById(Number(item.id))?.name || `物品${item.id}`,
+        count: quantity(item.count),
+    }));
+}
+
+async function prepareCollectionMutation(input: any): Promise<any> {
+    const id = collectionId(input.collectionId);
+    const level = input.expectedStarLevel;
+    if (!Number.isInteger(level) || level < 0 || level >= 5) throw collectionError('INVALID_ARGUMENT', '请提供当前藏品星级（0–4）');
+    const raw = await readCollectionsReply();
+    const snapshot = normalizeCollections(raw);
+    const item = snapshot.series.flatMap((series: any) => series.items).find((item: any) => item.id === id);
+    if (item.starLevel !== level) throw collectionError('COLLECTION_STATE_CHANGED', '藏品星级已变化，请刷新后重新确认');
+    if (!item.unlocked) throw collectionError('COLLECTION_LOCKED', '尚未满足藏品解锁条件');
+    if (!item.nextStarCosts.length) throw collectionError('COLLECTION_COST_UNKNOWN', '升星材料无法确认');
+    if (input.expectedCosts !== undefined && (!Array.isArray(input.expectedCosts) || costSignature(input.expectedCosts) !== costSignature(item.nextStarCosts))) {
+        throw collectionError('PRICE_CHANGED', '激活或升星材料已变化，请重新确认');
+    }
+    // 写路径不本地预判金币/背包余额、不事后核对背包差额：以服务端回包为准并回读权威状态。
+    return { raw, snapshot, item, costs: item.nextStarCosts.map((cost: any) => ({ resourceKey: `item:${cost.itemId}`, amount: cost.count })) };
+}
+
 async function prepareCollectionUpgrade(input: any): Promise<any> {
     const id = collectionId(input.collectionId);
     const level = input.expectedStarLevel;
@@ -256,38 +281,62 @@ function serializeMutation<T>(operation: () => Promise<T>): Promise<T> {
 
 async function upgradeCollection(input: any): Promise<any> {
     return serializeMutation(async () => {
-        const plan = await prepareCollectionUpgrade(input);
+        const plan = await prepareCollectionMutation(input);
         const reply = await sendCollectionMutation('UpgradeCollection', { category: CATEGORY, collection_id: plan.item.id });
-        const copies = plan.item.nextStarCosts.find((cost: any) => cost.itemId === plan.item.id);
-        const expectedCount = BigInt(plan.item.ownCount) - BigInt(copies.count);
-        if (reply.category !== CATEGORY || Number(reply.collection_id) !== plan.item.id || reply.star_level !== plan.item.starLevel + 1 || BigInt(quantity(reply.own_count)) !== expectedCount) unconfirmed();
-        const series = plan.snapshot.series.find((series: any) => series.items.some((item: any) => item.id === plan.item.id));
-        const score = scoreConfig.find((row: any) => Number(row.category) === CATEGORY && row.star_level === reply.star_level);
-        if (!score || reply.current_score !== plan.snapshot.score - plan.item.score + Number(score.score.split(';')[series.rarity - 1])) unconfirmed();
-        for (const cost of plan.item.nextStarCosts.filter((cost: any) => cost.itemId !== plan.item.id)) {
-            const before = plan.balances.find((balance: any) => balance.resourceKey === `item:${cost.itemId}`);
-            const after = await bagBalance(cost.itemId);
-            if (BigInt(after.total) !== BigInt(before.total) - BigInt(cost.count)) unconfirmed();
+        if (Number(reply.category) !== CATEGORY || Number(reply.collection_id) !== plan.item.id || Number(reply.star_level) !== plan.item.starLevel + 1) unconfirmed();
+
+        // proto3 省略 own_count 默认值（为 0 时不下发），不在本地强校验余额/金币差额。
+        let fresh: any = null;
+        try {
+            fresh = normalizeCollections(await readCollectionsReply());
         }
+        catch {
+            fresh = null;
+        }
+        if (fresh) {
+            const freshItem = fresh.series.flatMap((series: any) => series.items).find((item: any) => Number(item.id) === plan.item.id);
+            if (Number(freshItem?.starLevel) === Number(reply.star_level)) return { snapshot: fresh, costs: plan.costs };
+        }
+
         const detail = plan.raw.details.find((detail: any) => detail.category === CATEGORY);
-        const owned = detail.collections.find((item: any) => Number(item.collection_id) === plan.item.id);
-        Object.assign(owned, { star_level: reply.star_level, own_count: reply.own_count });
-        detail.current_score = reply.current_score;
-        return { snapshot: await buildCollectionsSnapshot(plan.raw), costs: plan.costs };
+        const owned = detail && (detail.collections || []).find((item: any) => Number(item.collection_id) === plan.item.id);
+        if (owned) {
+            const copies = plan.item.nextStarCosts.find((cost: any) => cost.itemId === plan.item.id);
+            const fallbackOwn = copies ? BigInt(plan.item.ownCount) - BigInt(copies.count) : null;
+            const own = reply.own_count !== undefined && reply.own_count !== null ? BigInt(quantity(reply.own_count)) : fallbackOwn;
+            Object.assign(owned, { star_level: reply.star_level });
+            if (own !== null) owned.own_count = String(own);
+        }
+        if (detail && reply.current_score !== undefined && reply.current_score !== null) detail.current_score = Number(reply.current_score);
+        return { snapshot: normalizeCollections(plan.raw), costs: plan.costs };
     });
 }
 
 async function claimCollectionRewards(): Promise<any> {
     return serializeMutation(async () => {
         const raw = await readCollectionsReply();
-        const snapshot = await buildCollectionsSnapshot(raw);
+        const snapshot = normalizeCollections(raw);
         const eligible = snapshot.milestones.filter((row: any) => row.reached && !row.claimed);
         if (!eligible.length) return { snapshot, skipped: true };
         const reply = await sendCollectionMutation('ClaimCollectionReward', { category: CATEGORY });
-        if (reply.current_score < snapshot.score || reply.claimed_reward_score < eligible.at(-1).score || reply.claimed_reward_score > reply.current_score) unconfirmed();
+        const currentScore = reply.current_score !== undefined && reply.current_score !== null ? Number(reply.current_score) : snapshot.score;
+        const claimedScore = reply.claimed_reward_score !== undefined && reply.claimed_reward_score !== null
+            ? Number(reply.claimed_reward_score)
+            : Number(eligible[eligible.length - 1].score);
+
+        let fresh: any = null;
+        try {
+            fresh = normalizeCollections(await readCollectionsReply());
+        }
+        catch {
+            fresh = null;
+        }
+        if (fresh && fresh.claimedScore >= claimedScore) {
+            return { snapshot: fresh, claimedScores: reply.claimed_scores, rewards: mapRewardItems(reply.total_rewards) };
+        }
         const detail = raw.details.find((detail: any) => detail.category === CATEGORY);
-        Object.assign(detail, { current_score: reply.current_score, claimed_reward_score: reply.claimed_reward_score });
-        return { snapshot: await buildCollectionsSnapshot(raw), claimedScores: reply.claimed_scores, rewards: (reply.total_rewards || []).map((item: any) => ({ id: Number(item.id), name: getItemById(Number(item.id))?.name || `物品${item.id}`, count: quantity(item.count) })) };
+        Object.assign(detail, { current_score: currentScore, claimed_reward_score: claimedScore });
+        return { snapshot: normalizeCollections(raw), claimedScores: reply.claimed_scores, rewards: mapRewardItems(reply.total_rewards) };
     });
 }
 

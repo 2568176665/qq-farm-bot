@@ -1323,6 +1323,7 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
     'getLands',
     'getIllustratedSnapshot',
     'getCollectionsSnapshot',
+    'getMsgBoardSnapshot',
     'getSolarCalendar',
     'getFriends',
     'getFriendsCache',
@@ -1506,6 +1507,12 @@ async function handleApiCall(msg: any): Promise<void> {
                     result = await require('../services/friend-interaction-items').cleanOwnFarmPlacementItems(args[0]);
                     break;
                 // 密友（CloseFriendService）：读走 30s 缓存概览，写各自串行。
+                case 'getMsgBoardSnapshot':
+                    result = await require('../services/msgboard').getMsgBoardSnapshot(args[0] || {});
+                    break;
+                case 'operateMsgBoard':
+                    result = await require('../services/msgboard').operateMsgBoard(args[0], args[1] || {});
+                    break;
                 case 'getCloseFriendOverview':
                     result = await require('../services/close-friend').getCloseFriendOverview({ force: args[0] === true });
                     break;

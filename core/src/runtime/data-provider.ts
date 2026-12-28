@@ -192,6 +192,12 @@ function createDataProvider(options: DataProviderOptions) {
         getCloseFriendOverview: (accountRef: string, force = false) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getCloseFriendOverview', force)
         ),
+        getMsgBoardSnapshot: (accountRef: string, options?: Record<string, unknown>) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getMsgBoardSnapshot', options || {})
+        ),
+        operateMsgBoard: (accountRef: string, action: string, input?: Record<string, unknown>) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'operateMsgBoard', action, input || {})
+        ),
         applyCloseFriend: (accountRef: string, gid: unknown, relationType: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'applyCloseFriend', gid, relationType)
         ),

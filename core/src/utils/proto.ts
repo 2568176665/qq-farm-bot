@@ -480,6 +480,23 @@ async function loadProto(): Promise<void> {
     types.GetMsgBoardProfileReply = root.lookupType('gamepb.msgboardpb.GetMsgBoardProfileReply');
     types.MsgBoardProfile = root.lookupType('gamepb.msgboardpb.MsgBoardProfile');
     types.MsgBoardWelcome = root.lookupType('gamepb.msgboardpb.MsgBoardWelcome');
+    types.MsgBoardProfileRequest = root.lookupType('gamepb.msgboardpb.GetMsgBoardProfileRequest');
+    types.MsgBoardProfileResponse = root.lookupType('gamepb.msgboardpb.GetMsgBoardProfileReply');
+    types.MsgBoardListRequest = root.lookupType('gamepb.msgboardpb.GetMessageListRequest');
+    types.MsgBoardListResponse = root.lookupType('gamepb.msgboardpb.GetMessageListResponse');
+    types.MsgBoardMessageInfo = root.lookupType('gamepb.msgboardpb.MessageInfo');
+    types.MsgBoardReplyInfo = root.lookupType('gamepb.msgboardpb.ReplyInfo');
+    types.MsgBoardIntimacyRelation = root.lookupType('gamepb.msgboardpb.IntimacyRelation');
+    types.MsgBoardPostMessageRequest = root.lookupType('gamepb.msgboardpb.PostMessageRequest');
+    types.MsgBoardPostMessageResponse = root.lookupType('gamepb.msgboardpb.PostMessageResponse');
+    types.MsgBoardPostReplyRequest = root.lookupType('gamepb.msgboardpb.PostReplyRequest');
+    types.MsgBoardPostReplyResponse = root.lookupType('gamepb.msgboardpb.PostReplyResponse');
+    types.MsgBoardLikeEntryRequest = root.lookupType('gamepb.msgboardpb.LikeEntryRequest');
+    types.MsgBoardLikeEntryResponse = root.lookupType('gamepb.msgboardpb.LikeEntryResponse');
+    types.MsgBoardDeleteEntryRequest = root.lookupType('gamepb.msgboardpb.DeleteEntryRequest');
+    types.MsgBoardDeleteEntryResponse = root.lookupType('gamepb.msgboardpb.DeleteEntryResponse');
+    types.MsgBoardPinEntryRequest = root.lookupType('gamepb.msgboardpb.PinEntryRequest');
+    types.MsgBoardPinEntryResponse = root.lookupType('gamepb.msgboardpb.PinEntryResponse');
 
     // 跑马灯
     types.GetMarqueeRequest = root.lookupType('gamepb.marqueepb.GetMarqueeRequest');
