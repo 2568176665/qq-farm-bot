@@ -11,7 +11,13 @@ const items = computed(() => {
   const space = route.meta.gameSpace === 'ranch' ? 'ranch' : (route.meta.gameSpace === 'restaurant' ? 'restaurant' : 'farm')
   const menu = getSpaceMenu(space)
   if (space === 'restaurant') {
-    const wanted: Array<[string, string?]> = [['restaurant-dashboard', '餐厅'], ['restaurant-Settings', '设置']]
+    const wanted: Array<[string, string?]> = [
+      ['restaurant-dashboard'],
+      ['restaurant-personal'],
+      ['restaurant-illustrated'],
+      ['restaurant-activity-center'],
+      ['restaurant-Settings'],
+    ]
     return wanted.flatMap(([name, shortLabel]) => {
       const item = menu.find(entry => entry.name === name)
       return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []

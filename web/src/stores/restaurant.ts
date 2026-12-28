@@ -17,8 +17,10 @@ export const useRestaurantStore = defineStore('restaurant', () => {
   const overview = ref<any>(null)
   const activity = ref<any>(null)
   const recipes = ref<any>(null)
+  const dishCatalog = ref<any>(null)
   const loading = ref(false)
   const activityLoading = ref(false)
+  const dishCatalogLoading = ref(false)
   const actionLoading = ref('')
   const error = ref('')
   const actionError = ref('')
@@ -31,6 +33,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     overview.value = null
     activity.value = null
     recipes.value = null
+    dishCatalog.value = null
     error.value = ''
     actionError.value = ''
   }
@@ -89,6 +92,24 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     }
   }
 
+  async function fetchDishCatalog(account?: string) {
+    const acc = String(account || accountId.value || '').trim()
+    if (!acc)
+      return
+    dishCatalogLoading.value = true
+    try {
+      const { data } = await api.get('/api/restaurant/dish-catalog', { ...accountHeaders(acc), skipErrorToast: true })
+      if (data?.ok)
+        dishCatalog.value = data.data
+    }
+    catch {
+      // 目录读取失败不阻断其它页面
+    }
+    finally {
+      dishCatalogLoading.value = false
+    }
+  }
+
   async function refreshAll(account?: string) {
     await fetchOverview(account)
     if (overview.value?.available) {
@@ -123,8 +144,10 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     overview,
     activity,
     recipes,
+    dishCatalog,
     loading,
     activityLoading,
+    dishCatalogLoading,
     actionLoading,
     error,
     actionError,
@@ -133,6 +156,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     fetchOverview,
     fetchActivity,
     fetchRecipes,
+    fetchDishCatalog,
     refreshAll,
     runAction,
   }
