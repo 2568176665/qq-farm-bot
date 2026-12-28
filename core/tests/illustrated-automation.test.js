@@ -169,6 +169,7 @@ test('the online worker schedules due claims once and invalidates a disconnected
         '../services/status': { setRecordGoldExpHook: noop },
         '../services/email': { getEmailDailyState: () => ({ doneToday: true }) },
         '../services/automation-lock': localRequire('../services/automation-lock'),
+        '../services/daily-stagger': { getDailyStaggerUntilMs: () => 0, getDailyStaggerOffsetMs: () => 0, formatStaggerDuration: () => '0秒' },
         '../services/illustrated-automation': {
             isDue: () => due,
             run: async (options) => { runs++; allowed = options.canContinue; await new Promise(resolve => { release = resolve; }); },
