@@ -3,7 +3,7 @@ import type { RanchItem } from '@/stores/ranch'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { formatCount, formatDuration, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
+import { canBucketFillMax, formatCount, formatDuration, shineColorClass, shineScoreLabel, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -105,6 +105,8 @@ const activeMax = computed(() => {
   if (!item)
     return 1
   const owned = Math.min(2147483647, Number(item.count) || 1)
+  if (activeAction.value?.key === 'useCan')
+    return canBucketFillMax(item, state.value?.buckets)
   if (activeAction.value?.key !== 'place')
     return owned
   const pen = pens.value.find(f => f.id === destination.value)
@@ -226,6 +228,14 @@ watch(currentAccountId, () => {
             <div class="bag-item__meta">
               <span class="bag-type" :class="`bag-type--${categoryOf(item)}`">{{ SHORT[categoryOf(item)] }}</span>
               <span v-if="item.giantCub" class="is-giant">巨大</span>
+              <span
+                v-if="item.shine"
+                class="is-shine"
+                :title="`闪耀成色：${shineScoreLabel(item.shine)}（颜色 ${item.shine.colorName}，档位 ${item.shine.tierName}）`"
+              >
+                <span class="is-shine__dot" :class="shineColorClass(item.shine.colorId)" />
+                成色 {{ shineScoreLabel(item.shine) }}
+              </span>
               <span v-if="item.product?.weightX10">{{ (item.product.weightX10 / 100).toFixed(2).replace(/\.?0+$/, '') }}kg</span>
               <span v-if="item.sellPrices?.[0]" title="单价">{{ formatCount(item.sellPrices[0].count) }}{{ item.sellPrices[0].name }}</span>
               <span v-if="item.locked" class="is-locked">已锁定</span>
@@ -281,7 +291,9 @@ watch(currentAccountId, () => {
       :image="activeItem?.image"
       :caption="caption(activeItem)"
       :max="activeMax"
+      :default-count="activeMax"
       :ready="activeAction?.key !== 'place' || !!destination"
+      :label="activeAction?.key === 'useCan' ? '添加数量' : '数量'"
       :submit-text="activeAction?.submit"
       @close="active = null"
       @submit="submit"
@@ -427,6 +439,23 @@ watch(currentAccountId, () => {
 .bag-item__meta .is-locked {
   color: var(--ui-warning);
   font-weight: var(--fw-600);
+}
+
+.bag-item__meta .is-shine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #7c3aed;
+  font-weight: var(--fw-650);
+}
+
+.bag-item__meta .is-shine__dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-border) 80%, transparent);
 }
 
 .bag-type {

@@ -290,6 +290,41 @@ export function formatCount(value: unknown) {
   }
 }
 
+/** 罐头桶容量上限（秒），对齐物品配置 7003/7004 的 max_count。 */
+export const CAN_BUCKET_CAPACITY = 3_599_999
+
+/** 罐头桶可填数量：按桶剩余可填秒数 ÷ 单罐加速秒数向下取整，再与持有量取小。 */
+export function canBucketFillMax(item: any, buckets?: any[]): number {
+  const owned = Math.min(2147483647, Number(item?.count) || 1)
+  const per = Number(item?.can?.speed_up_secs) || 1
+  const bucketId = item?.can?.feed_type === '有机罐头' ? 7004 : 7003
+  const bucket = (buckets || []).find((b: any) => Number(b.id) === bucketId)
+  const current = Math.max(0, Number(bucket?.seconds ?? 0) || 0)
+  const room = Math.max(0, CAN_BUCKET_CAPACITY - current)
+  return Math.min(owned, Math.floor(room / per))
+}
+
+/** 闪耀成色的色系圆点：1 黄金 / 2 紫晶 / 3 蓝晶 / 4 白晶 / 5 黑晶。 */
+export function shineColorClass(colorId: number): string {
+  switch (Number(colorId) || 0) {
+    case 1: return 'bg-amber-400'
+    case 2: return 'bg-purple-500'
+    case 3: return 'bg-sky-500'
+    case 4: return 'bg-gray-200'
+    case 5: return 'bg-gray-800'
+    default: return 'bg-gray-400'
+  }
+}
+
+/** 背包卡片上的一句话成色：「黄金·流光 320」；没有成色返回空串。 */
+export function shineScoreLabel(shine: { colorName?: string, tierName?: string, score?: number } | null | undefined): string {
+  if (!shine)
+    return ''
+  const name = [shine.colorName, shine.tierName].filter(Boolean).join('·')
+  const score = Number(shine.score) || 0
+  return [name, score > 0 ? String(score) : ''].filter(Boolean).join(' ')
+}
+
 export function useRanchUnmountReset() {
   const ranch = useRanchStore()
   onBeforeUnmount(() => ranch.reset())

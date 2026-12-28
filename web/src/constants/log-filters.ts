@@ -278,6 +278,10 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['ranch_giant_book_read'],
   ['ranch_scene_restore_retry'],
   ['heartbeat_recovered'],
+  ['帮种读取种子'],
+  ['查询帮收帮种资格'],
+  ['帮种'],
+  ['open_companion_gift', '开启同气连枝礼包'],
 ]
 
 export const LOG_EVENTS: LogFilterOption[] = [

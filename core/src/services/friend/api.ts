@@ -293,6 +293,80 @@ export async function stealHarvest(friendGid: number, landIds: number[]): Promis
     }
 }
 
+export interface CloseHelpLandResult {
+    /** 本次帮收/帮种确认处理的地块 ID。 */
+    landIds: number[];
+    count: number;
+    /** 回包 mode（HarvestMode / PlantMode）；空操作或全被抢走时为 0。 */
+    mode: number;
+    code?: number;
+}
+
+function resolveCloseHelpConfirmedLandIds(reply: any, requestedIds: number[]): number[] {
+    const replyLands: any[] = Array.isArray(reply?.land) ? reply.land : [];
+    if (replyLands.length === 0) return [...requestedIds];
+    const requested: Set<number> = new Set(requestedIds);
+    return [...new Set(replyLands
+        .map((land: any) => toNum(land && land.id))
+        .filter((id: number) => id > 0 && requested.has(id)))];
+}
+
+/**
+ * 密友帮收：与偷取共用 Harvest，mode = HARVEST_MODE_HELP(3)、host_type = REAL(0)、reason = FRIEND(2)。
+ * 地块已被摘走（1001040）属正常并发竞态，返回 count=0 而不作为异常上抛。
+ */
+export async function helpHarvest(friendGid: number, landIds: number[]): Promise<CloseHelpLandResult> {
+    const ids: number[] = [...new Set<number>((Array.isArray(landIds) ? landIds : [])
+        .map((id: any) => toNum(id))
+        .filter((id: number) => id > 0))];
+    if (ids.length === 0 || !toNum(friendGid)) return { landIds: [], count: 0, mode: 0 };
+    const body: Uint8Array = types.HarvestRequest.encode(types.HarvestRequest.create({
+        land_ids: ids.map((id: number) => toLong(id)),
+        host_gid: toLong(friendGid),
+        is_all: false,
+        host_type: 0,
+        reason: 2,
+        mode: 3,
+    })).finish();
+    try {
+        const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
+            expectedErrorCodes: [STEAL_GONE_CODE],
+        });
+        const reply: any = types.HarvestReply.decode(replyBody);
+        schedulerRef().updateOperationLimits(reply.operation_limits);
+        const confirmed = resolveCloseHelpConfirmedLandIds(reply, ids);
+        return { landIds: confirmed, count: confirmed.length, mode: toNum(reply.mode) };
+    } catch (e: any) {
+        if (e instanceof GatewayError && e.code === STEAL_GONE_CODE) {
+            return { landIds: [], count: 0, mode: 0, code: e.code };
+        }
+        throw e;
+    }
+}
+
+/** 密友帮种：消耗自己背包种子，mode = PLANT_MODE_HELP(2)、host_gid = 好友、reason = FRIEND(2)。 */
+export async function helpPlant(friendGid: number, seedId: number, landIds: number[]): Promise<CloseHelpLandResult> {
+    const ids: number[] = [...new Set<number>((Array.isArray(landIds) ? landIds : [])
+        .map((id: any) => toNum(id))
+        .filter((id: number) => id > 0))];
+    const seed: number = toNum(seedId);
+    if (ids.length === 0 || seed <= 0 || !toNum(friendGid)) return { landIds: [], count: 0, mode: 0 };
+    const body: Uint8Array = types.PlantRequest.encode(types.PlantRequest.create({
+        items: [{
+            seed_id: toLong(seed),
+            land_ids: ids.map((id: number) => toLong(id)),
+        }],
+        mode: 2,
+        host_gid: toLong(friendGid),
+        reason: 2,
+    })).finish();
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Plant', body);
+    const reply: any = types.PlantReply.decode(replyBody);
+    schedulerRef().updateOperationLimits(reply.operation_limits);
+    const confirmed = resolveCloseHelpConfirmedLandIds(reply, ids);
+    return { landIds: confirmed, count: confirmed.length, mode: toNum(reply.mode) };
+}
+
 export async function putPlantItems(friendGid: number, landIds: number[], RequestType: any, ReplyType: any, method: string, propagateErrors: boolean = false): Promise<number> {
     const result = await putPlantItemsDetailed(friendGid, landIds, RequestType, ReplyType, method, propagateErrors);
     if (result.failed.length > 0 && !result.limitReached) {

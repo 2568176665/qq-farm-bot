@@ -20,6 +20,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_market_organic: true,
     ranch_market_organic_poop: true,
     ranch_market_organic_pinecone: true,
+    // 松果换金券（牧场好物货架）消耗高级货币，默认关闭，必须由用户显式开启。
+    ranch_market_pinecone_gold: false,
     // 只买折扣松果化肥：默认关；只在限时折扣期内用松果兑换化肥，原价与旧总开关不推导开启它。
     ranch_market_discount_pinecone: false,
     // 集市自动兑换资源保护：0 表示不额外限制（向后兼容）。
@@ -50,7 +52,10 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_lab_auto: false,
     ranch_decor_place: false,
     ranch_decor_gift: false,
+    ranch_open_shiny_gift: true,
     ranch_check_minutes: 5,
+    // 0 或等于 ranch_check_minutes 表示固定间隔；大于 min 时在 [min, max] 内随机取整分钟。
+    ranch_check_max_minutes: 0,
     ranch_strategy: 'level' as RanchStrategy,
     ranch_bag_fallback: 'level' as RanchFallbackStrategy,
     // 自动点亮巨大图鉴没有当前可购买目标时使用的回退策略，独立于背包缺货回退。
@@ -122,6 +127,13 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
         }
         return number;
     }
+    if (key === 'ranch_check_max_minutes') {
+        const number = Number(value);
+        if (!Number.isInteger(number) || number < 0 || number > 60) {
+            throw Object.assign(new Error('牧场巡查间隔上限必须是 0–60 的整数分钟'), { code: 'INVALID_CONFIG' });
+        }
+        return number;
+    }
     if (key === 'ranch_grass_threshold_percent') {
         const number = Number(value);
         if (!Number.isInteger(number) || number < 1 || number > 100) {
@@ -141,34 +153,52 @@ export function normalizeRanchSetting(key: string, value: unknown): boolean | nu
     return value;
 }
 
+/** 集市开关按「货币 + 货架」拆分：1008 松果同时对应化肥与金券两个独立货架。 */
 export const RANCH_MARKET_SWITCH_BY_CURRENCY = {
-    7002: 'ranch_market_organic_poop',
-    1008: 'ranch_market_organic_pinecone',
+    7002: ['ranch_market_organic_poop'],
+    1008: ['ranch_market_organic_pinecone', 'ranch_market_pinecone_gold'],
 } as const;
-export const RANCH_MARKET_SWITCH_KEYS = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY);
+export const RANCH_MARKET_SWITCH_KEYS: string[] = Object.values(RANCH_MARKET_SWITCH_BY_CURRENCY).flat();
+/** 旧总开关只迁移两个化肥开关；松果换金券不能由旧开关隐式开启。 */
+const LEGACY_MARKET_SWITCH_KEYS = ['ranch_market_organic_poop', 'ranch_market_organic_pinecone'] as const;
 
 /** 折扣松果通行开关：开启后也参与集市巡查与松果到账唤醒，与原价松果档共用同一天预算。 */
 export const RANCH_MARKET_DISCOUNT_KEY = 'ranch_market_discount_pinecone' as const;
 
-/** 旧配置的总开关只填充缺失的新字段，已明确设置的独立开关优先。 */
+/** 旧配置的总开关只填充缺失的化肥字段，已明确设置的独立开关优先。 */
 export function migrateRanchMarketAutomation(input: Record<string, any>): Record<string, any> {
     const result = { ...input };
     if (typeof result.ranch_market_organic === 'boolean') {
-        for (const key of RANCH_MARKET_SWITCH_KEYS) {
+        for (const key of LEGACY_MARKET_SWITCH_KEYS) {
             if (result[key] === undefined) result[key] = result.ranch_market_organic;
         }
     }
     return result;
 }
 
+function marketSwitchOn(key: string, input: Partial<RanchAutomationConfig>): boolean {
+    // 金券开关永不回退旧总开关，避免升级或局部配置测试时误烧松果。
+    if (key === 'ranch_market_pinecone_gold') return input.ranch_market_pinecone_gold === true;
+    return (input[key as keyof RanchAutomationConfig] ?? input.ranch_market_organic) === true;
+}
+
 export function isRanchMarketEnabled(input: Partial<RanchAutomationConfig>): boolean {
-    return RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true)
+    return RANCH_MARKET_SWITCH_KEYS.some(key => marketSwitchOn(key, input))
         || input[RANCH_MARKET_DISCOUNT_KEY] === true;
 }
 
-/** 松果到账是否需要唤醒集市巡查：原价松果档或折扣开关任一开启即可。 */
+/** 松果到账是否需要唤醒集市巡查：原价化肥、金券或折扣开关任一开启即可。 */
 export function isRanchMarketCurrencyEnabled(currencyId: number, input: Partial<RanchAutomationConfig>): boolean {
     if (currencyId === 1008 && input[RANCH_MARKET_DISCOUNT_KEY] === true) return true;
-    const key = RANCH_MARKET_SWITCH_BY_CURRENCY[currencyId as keyof typeof RANCH_MARKET_SWITCH_BY_CURRENCY];
-    return !!key && (input[key] ?? input.ranch_market_organic) === true;
+    const keys = RANCH_MARKET_SWITCH_BY_CURRENCY[currencyId as keyof typeof RANCH_MARKET_SWITCH_BY_CURRENCY];
+    return !!keys && keys.some(key => marketSwitchOn(key, input));
+}
+
+/** 牧场巡查间隔（毫秒）：只设 min 或 max<=min 时固定为 min，否则在 [min, max] 闭区间随机整分钟。 */
+export function ranchCheckIntervalMs(input: { ranch_check_minutes?: number; ranch_check_max_minutes?: number }, random: () => number = Math.random): number {
+    const min = Number.isInteger(Number(input.ranch_check_minutes)) && Number(input.ranch_check_minutes) >= 1
+        ? Math.min(60, Number(input.ranch_check_minutes)) : RANCH_AUTOMATION_DEFAULTS.ranch_check_minutes;
+    const max = Number.isInteger(Number(input.ranch_check_max_minutes)) ? Number(input.ranch_check_max_minutes) : 0;
+    const minutes = max > min ? min + Math.floor(Math.max(0, Math.min(0.999999999999, random())) * (max - min + 1)) : min;
+    return minutes * 60_000;
 }

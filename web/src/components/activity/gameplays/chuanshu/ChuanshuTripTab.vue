@@ -1095,7 +1095,7 @@ function submitInvite() {
             {{ running ? `${runningDogName}旅途中，等待归家` : settlePending ? '先领取游历结算' : busy.place ? '出发中…' : '出发旅行' }}
           </button>
         </div>
-      </div>      </div>
+      </div>
     </section>
 
     <section v-if="section === 'coop'" class="company">

@@ -460,8 +460,14 @@ async function reloadList() {
           :toggle-aria-label="`${entry.friend.name}${entry.blacklisted ? '（已拉黑）' : ''}，查看牧场`"
           @toggle="toggle(entry.friend, $event)"
         >
-          <template v-if="entry.blacklisted" #name-extra>
-            <span class="f-tag f-tag--blocked">已拉黑</span>
+          <template #name-extra>
+            <span v-if="entry.blacklisted" class="f-tag f-tag--blocked">已拉黑</span>
+            <span
+              v-if="Number(entry.friend.bigFarmLevel) > 0"
+              class="shrink-0 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+            >
+              牧场 Lv.{{ entry.friend.bigFarmLevel }}
+            </span>
           </template>
 
           <template v-if="entry.hasActionTags" #tags>

@@ -1,8 +1,32 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { createRequire } = require('node:module');
+const path = require('node:path');
 const test = require('node:test');
+const ts = require('typescript');
 const vm = require('node:vm');
+
+const TS_COMPILER_OPTIONS = { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true };
+if (!require.extensions['.ts']) {
+    require.extensions['.ts'] = (mod, filename) => {
+        const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: TS_COMPILER_OPTIONS }).outputText;
+        mod._compile(output, filename);
+    };
+}
+
+// 直接从 src 加载 TS，避免测试写入 core/dist。
+function loadSrc(relativePath, overrides = {}) {
+    const filepath = path.resolve(__dirname, '..', relativePath);
+    const output = ts.transpileModule(fs.readFileSync(filepath, 'utf8'), { compilerOptions: TS_COMPILER_OPTIONS }).outputText;
+    const localRequire = createRequire(filepath);
+    const mod = { exports: {} };
+    new Function('require', 'module', 'exports', output)(
+        name => Object.hasOwn(overrides, name) ? overrides[name] : localRequire(name),
+        mod,
+        mod.exports,
+    );
+    return mod.exports;
+}
 
 const { PlantPhase } = require('../dist/config/config');
 const { getServerTimeSec } = require('../dist/utils/utils');
@@ -74,14 +98,14 @@ test('new accounts default to no fertilizer and existing strategies round-trip u
 
 test('ripening selects only configured land types and sends one batch of the chosen fertilizer', async () => {
     const calls = [];
-    const { runRipeningFertilizer } = load('../dist/services/farm/ripening', {
+    const { runRipeningFertilizer } = loadSrc('src/services/farm/ripening.ts', {
         './api': {
             getAllLands: async () => assert.fail('reuse supplied snapshot'),
             fertilizeBatch: async (ids, fertilizer) => {
                 calls.push([fertilizer, ...ids]);
-                return { land: [{ id: ids[0] }, { id: 99 }] };
+                return { land: [...ids.map(id => ({ id })), { id: 99 }] };
             },
-            fertilizeOrganicLoop: async ids => { calls.push(['legacy', ...ids]); return ids.length; },
+            fertilizeOrganicLoop: async () => assert.fail('smart ripening must batch once, not loop'),
         },
         '../stats': { recordOperation() {} },
         '../../utils/utils': { toNum: value => Number(value) || 0, log() {} },
@@ -93,10 +117,25 @@ test('ripening selects only configured land types and sends one batch of the cho
     const config = { fertilizer_land_types: ['normal'], fertilizer_smart_seconds: 300 };
     assert.equal(await runRipeningFertilizer({ ...config, fertilizer: 'none' }, lands), 0);
     assert.equal(await runRipeningFertilizer({ ...config, fertilizer: 'normal_ripen' }, lands), 1);
-    assert.equal(await runRipeningFertilizer({ ...config, fertilizer: 'organic_ripen' }, lands), 1);
+    assert.equal(await runRipeningFertilizer({ ...config, fertilizer: 'organic_ripen' }, lands), 2);
     assert.equal(await runRipeningFertilizer({ ...config, fertilizer: 'smart' }, lands), 2);
     assert.equal(await runRipeningFertilizer({ ...config, fertilizer: 'organic_ripen', fertilizer_land_types: [] }, lands), 0);
-    assert.deepEqual(calls, [[1011, 1], [1012, 1, 2], ['legacy', 1, 2]]);
+    assert.deepEqual(calls, [[1011, 1], [1012, 1, 2], [1012, 1, 2]]);
+});
+
+test('smart mode no longer ripens immediately on setting-save / skipNormal path', async () => {
+    const { runFertilizerByConfig } = loadSrc('src/services/farm/planting.ts', {
+        '../../models/store': { getAutomation: () => ({ fertilizer: 'smart' }) },
+        './api': {
+            fertilize: async () => assert.fail('skipNormal must not fertilize normal'),
+            fertilizeBatchAuto: async () => assert.fail('skipNormal must not fertilize normal'),
+            fertilizeOrganicLoop: async () => assert.fail('skipNormal must not trigger ripening'),
+        },
+        './ripening': { isRipeningOnlyMode: mode => mode === 'normal_ripen' || mode === 'organic_ripen' },
+    });
+    const result = await runFertilizerByConfig([], { skipNormal: true });
+    assert.equal(result.normal, 0);
+    assert.equal(result.organic, 0);
 });
 
 test('ripening-only modes do not spend fertilizer in sowing or multi-season top-up', async () => {

@@ -50,5 +50,5 @@ test('自动投放道具：后端按白名单 + 库存清单 + 上限约束执�
     assert.ok(scheduler.includes('result?.limitReached'))
 
     // 偷菜/帮忙/捣乱全关时，投放开关仍能让巡查循环启动。
-    assert.ok(scheduler.includes('effectiveBadEnabled || itemPlaceEnabled'))
+    assert.ok(scheduler.includes('|| itemPlaceEnabled') && scheduler.includes('!hasAnyFriendOp'))
 })

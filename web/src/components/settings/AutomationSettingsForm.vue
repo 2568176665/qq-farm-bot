@@ -52,6 +52,8 @@ const emit = defineEmits<{
 }>()
 
 const settings = defineModel<AutomationSettingsFormModel>({ required: true })
+// 后端新增开关由运行时下发；setting store 的接口不在本批修改白名单内，这里用宽松视图绑定同一响应式对象。
+const extraAutomation = computed(() => settings.value.automation as unknown as Record<string, any>)
 
 const friendStore = useFriendStore()
 const friendItemOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
@@ -131,6 +133,7 @@ const ranchSwitches = [
   ['ranch_sell', '自动出售产物'],
   ['ranch_market_organic_poop', '集市粑粑兑换有机化肥'],
   ['ranch_market_organic_pinecone', '集市松果兑换有机化肥'],
+  ['ranch_market_pinecone_gold', '集市松果兑换金券'],
   ['ranch_market_discount_pinecone', '集市只买折扣松果化肥'],
   ['ranch_clean', '自动清理'],
   ['ranch_grass', '自动补充牧草'],
@@ -145,6 +148,7 @@ const ranchSwitches = [
   ['ranch_lab_auto', '自动培育闪耀动物（消耗松果或点券，余额不足时下次巡查继续）'],
   ['ranch_decor_place', '自动放置闪耀动物'],
   ['ranch_decor_gift', '自动领取闪耀礼包'],
+  ['ranch_open_shiny_gift', '自动打开闪耀礼包'],
 ] as const
 const ranchFriendSwitches = [
   ['ranch_friend_steal', '自动偷取产物'],
@@ -207,25 +211,28 @@ const ranchFeedStages = [
               class="automation-setting-item"
               :class="{ 'ranch-feed-setting': stageKey }"
             >
-              <BaseSwitch v-model="settings.automation[key]" :label="stageKey ? `${label}喂养` : label" :disabled="key === 'ranch_grass_buy' && !settings.automation.ranch_grass" />
+              <BaseSwitch v-model="extraAutomation[key]" :label="stageKey ? `${label}喂养` : label" :disabled="key === 'ranch_grass_buy' && !settings.automation.ranch_grass" />
               <BaseSelect
                 v-if="stageKey"
-                v-model="settings.automation[stageKey]"
+                v-model="extraAutomation[stageKey]"
                 :label="`${label}使用时机`"
                 :aria-label="`${label}使用时机`"
                 size="small"
                 :options="ranchFeedStages"
-                :disabled="!settings.automation[key]"
+                :disabled="!extraAutomation[key]"
               />
             </div>
             <div class="col-span-full text-xs text-ink-3">
-              两种兑换可独立开启；松果按 8 小时、4 小时、1 小时兑换，粑粑按 4 小时、1 小时兑换。到访或货币到账后排队，登录、重连和日常巡查时核对集市状态。
+              三种兑换可独立开启；松果按 8 小时、4 小时、1 小时兑换化肥，粑粑按 4 小时、1 小时兑换化肥；「牧场好物」货架用 80 松果换 4 万金券。松果换化肥与松果换金券共用松果，同时开启时先换化肥，剩下的松果才换金券。
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_grass_threshold_percent" class="w-full" label="牧草余量不超过（%）时补充" type="number" min="1" max="100" step="1" :disabled="!settings.automation.ranch_grass" />
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_check_minutes" class="w-full" label="巡查间隔（分钟）" type="number" min="1" max="60" step="1" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseInput v-model.number="extraAutomation.ranch_check_max_minutes" class="w-full" label="巡查间隔上限（分钟，0 或不超过下限为固定）" type="number" min="0" max="60" step="1" />
             </div>
             <div class="automation-setting-item">
               <BaseInput v-model.number="settings.automation.ranch_market_poop_reserve" class="w-full" label="粑粑保留量（0 不限）" type="number" min="0" step="1" />
@@ -253,7 +260,7 @@ const ranchFeedStages = [
               </div>
             </div>
             <p class="mt-2 text-xs text-ink-3">
-              总开关只控制是否拜访好友牧场，关闭后会保留下方各项勾选，重新打开即可恢复。
+              总开关只控制是否拜访好友牧场，关闭后会保留下方各项勾选，重新打开即可恢复。每日抚摸按好友牧场等级从高到低进行，前一位没有可抚摸动物或次数用完后顺延；北京时间每日零点重置顺序，从最高等级好友重新开始。
             </p>
           </div>
           <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -340,6 +347,9 @@ const ranchFeedStages = [
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.fertilizer_gift" class="automation-setting-item" label="自动填充化肥" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="extraAutomation.open_companion_gift" label="自动打开同气连枝礼包" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.pet_food_auto_feed" class="automation-setting-item" label="自动投喂狗粮" />

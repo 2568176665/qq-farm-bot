@@ -12,6 +12,7 @@ const {
     getStealBlacklist,
     getPlantBlacklist,
     getFriendsListCacheTtlSec,
+    getBagSeedPriority,
 } = require('../../models/store');
 const { getUserState, networkEvents } = require('../../utils/network');
 const { isGatewayYieldError } = require('../../utils/low-priority-gate');
@@ -34,6 +35,9 @@ const {
     leaveFriendFarm,
     helpFarming,
     stealHarvest,
+    checkCanHelp,
+    helpHarvest,
+    helpPlant,
     putInsects,
     putWeeds,
     putInsectsDetailed,
@@ -376,9 +380,47 @@ export function buildFriendPetView(friendGid: any): { petState: FriendPetState; 
     };
 }
 
+// 延迟引用密友服务，避免和好友列表工具循环依赖
+let _closeFriendService: any = null;
+function closeFriendRef(): any {
+    if (!_closeFriendService) _closeFriendService = require('../close-friend');
+    return _closeFriendService;
+}
+
 // 宠物结论随时会被 Enter 回包刷新，所以不写进好友列表缓存，只在返回前附加
 function withFriendPetView(list: any[]): any[] {
     return (Array.isArray(list) ? list : []).map((friend: any) => ({ ...friend, ...buildFriendPetView(friend.gid) }));
+}
+
+/** 好友列表附带密友等级（来自最近一次 GetCloseFriends 缓存，不额外发请求）。 */
+function withCloseFriendView(list: any[]): any[] {
+    let map: Map<number, any> = new Map();
+    try {
+        const svc: any = closeFriendRef();
+        if (typeof svc.getCachedCloseFriendMap === 'function') map = svc.getCachedCloseFriendMap();
+    } catch {
+        map = new Map();
+    }
+    return (Array.isArray(list) ? list : []).map((friend: any) => {
+        const info: any = map.get(toNum(friend && friend.gid));
+        const level: number = info ? toNum(info.relationLevel) : 0;
+        const isClose: boolean = !!info && toNum(info.relationType) > 0 && level > 0;
+        return {
+            ...friend,
+            closeFriend: isClose ? {
+                relationType: toNum(info.relationType),
+                relationTypeName: String(info.relationTypeName || ''),
+                relationLevel: level,
+                remark: String(info.remark || ''),
+            } : null,
+            closeFriendLevel: isClose ? level : 0,
+            closeFriendType: isClose ? toNum(info.relationType) : 0,
+            closeFriendTypeName: isClose ? String(info.relationTypeName || '') : '',
+            closeFriendRemark: isClose ? String(info.remark || '') : '',
+            closeFriendCanHelpHarvest: isClose && level >= 4,
+            closeFriendCanHelpPlant: isClose && level >= 4,
+        };
+    });
 }
 
 /**
@@ -444,10 +486,14 @@ export function cacheFriendsListFromReply(reply: any): any[] {
 export async function getFriendsList(forceSync: boolean = false, priority: 'low' | 'normal' = 'normal', propagateErrors: boolean = false): Promise<any[]> {
     const generation = friendsListGeneration;
     try {
+        try {
+            const svc: any = closeFriendRef();
+            if (typeof svc.ensureCloseFriendViewMap === 'function') await svc.ensureCloseFriendViewMap(forceSync);
+        } catch { /* 密友读取失败不影响好友列表 */ }
         // 检查缓存
         const now: number = Date.now();
         if (!forceSync && friendsListCache && (now - friendsListCacheTime) < getFriendsListCacheTtlMs() && !hasDueFriendSummary()) {
-            return withFriendPetView(friendsListCache);
+            return withCloseFriendView(withFriendPetView(friendsListCache));
         }
 
         log('好友', '开始获取好友列表', {
@@ -464,7 +510,7 @@ export async function getFriendsList(forceSync: boolean = false, priority: 'low'
             result: 'ok',
             count: result.length,
         });
-        return withFriendPetView(result);
+        return withCloseFriendView(withFriendPetView(result));
     } catch (e: any) {
         log('好友', `获取好友列表失败: ${e.message}`, {
             module: 'friend',
@@ -479,7 +525,7 @@ export async function getFriendsList(forceSync: boolean = false, priority: 'low'
 
 export function getFriendsListCacheOnly(): any[] {
     if (!Array.isArray(friendsListCache)) return [];
-    return withFriendPetView(friendsListCache);
+    return withCloseFriendView(withFriendPetView(friendsListCache));
 }
 
 export function isFriendsListPartial(): boolean { return friendsListPartial; }
@@ -755,6 +801,47 @@ export async function doFriendOperation(friendGid: any, opType: string, propagat
             };
         }
 
+        if (opType === 'helpHarvest' || opType === 'helpPlant') {
+            // 本地缓存已确认是密友但等级 < 4 时直接拒绝；缓存未加载时不猜测，交由 CheckCanHelp 判定。
+            try {
+                const cachedInfo: any = closeFriendRef().getCachedCloseFriendMap().get(gid);
+                if (cachedInfo && toNum(cachedInfo.relationLevel) < 4) {
+                    return { ok: false, opType, count: 0, message: '密友关系等级未达 4 级' };
+                }
+            } catch { /* 忽略本地缓存读取异常 */ }
+
+            let canHelp: { canHelpPlant: boolean; canHelpHarvest: boolean };
+            try {
+                canHelp = resolveCheckCanHelpFlags(await checkCanHelp(gid));
+            } catch (e: any) {
+                if (propagateErrors || isInvalidFriendAccessError(e, true)) throw e;
+                return { ok: false, opType, count: 0, message: `查询帮收/帮种资格失败: ${e.message}` };
+            }
+            if (opType === 'helpHarvest') {
+                if (!canHelp.canHelpHarvest) {
+                    return { ok: true, opType, count: 0, message: '服务端未允许密友帮收（等级未达 4 级或对方已关闭权限）' };
+                }
+                const target: number[] = collectHelpHarvestLandIds(lands);
+                if (target.length === 0) return { ok: true, opType, count: 0, message: '没有可帮收的成熟作物' };
+                const harvestedIds: number[] = await runHelpHarvestWithFallback(gid, target, propagateErrors);
+                count = harvestedIds.length;
+                return { ok: true, opType, count, message: count > 0 ? `帮收完成 ${count} 块` : '没有帮收到作物' };
+            }
+            if (!canHelp.canHelpPlant) {
+                return { ok: true, opType, count: 0, message: '服务端未允许密友帮种（等级未达 4 级或对方已关闭权限）' };
+            }
+            const emptyIds: number[] = collectHelpPlantLandIds(lands);
+            if (emptyIds.length === 0) return { ok: true, opType, count: 0, message: '没有可帮种空地' };
+            const plantPlans: Array<{ seedId: number; landIds: number[] }> = await buildHelpPlantLayouts(emptyIds);
+            if (plantPlans.length === 0) return { ok: true, opType, count: 0, message: '背包没有可用种子' };
+            for (const plan of plantPlans) {
+                const result: { landIds: number[]; count: number } = await helpPlant(gid, plan.seedId, plan.landIds);
+                count += result.count;
+                await randomDelay(220, 380);
+            }
+            return { ok: true, opType, count, message: count > 0 ? `帮种完成 ${count} 块` : '没有帮种到空地' };
+        }
+
         if (opType === 'bad') {
             let bugCount: number = 0;
             let weedCount: number = 0;
@@ -812,6 +899,133 @@ export async function doFriendOperation(friendGid: any, opType: string, propagat
     }
 }
 
+// ============ 密友 4 级帮收 / 帮种 ============
+
+const MAX_CLOSE_HELP_PLANT_LAYOUTS = 12;
+
+/**
+ * 解析 CheckCanHelp 回包资格。
+ * 本地 2026-12-24 抓包的可帮助回包为空 body（不可帮助走网关错误码），此时按两项均允许处理；
+ * 若回包显式携带 can_help_plant / can_help_harvest 字段，则按回包布尔值收敛。
+ */
+export function resolveCheckCanHelpFlags(reply: any): { canHelpPlant: boolean; canHelpHarvest: boolean } {
+    const keys: string[] = reply && typeof reply === 'object' ? Object.keys(reply) : [];
+    const hasExplicitFlags: boolean = keys.includes('can_help_plant') || keys.includes('can_help_harvest');
+    return {
+        canHelpPlant: hasExplicitFlags ? !!reply.can_help_plant : true,
+        canHelpHarvest: hasExplicitFlags ? !!reply.can_help_harvest : true,
+    };
+}
+
+function isCloseHelpBlacklistedNow(gid: number, accountId: string): boolean {
+    try {
+        return getStealBlacklist(accountId).includes(gid) || getFriendBlacklist(accountId).includes(gid);
+    } catch {
+        return true;
+    }
+}
+
+/** 密友帮收：好友农场里所有已成熟、非副产占地的作物都可帮收（不只限可偷的）。 */
+function collectHelpHarvestLandIds(lands: any[]): number[] {
+    const landMap: any = buildLandMap(lands);
+    const ids: number[] = [];
+    for (const land of Array.isArray(lands) ? lands : []) {
+        const id: number = toNum(land && land.id);
+        if (id <= 0 || !land.unlocked || isOccupiedSlaveLand(land, landMap)) continue;
+        const plant: any = land.plant;
+        if (!plant || !Array.isArray(plant.phases) || plant.phases.length === 0) continue;
+        const phase: any = getCurrentPhase(plant.phases, false, '', toNum(plant.id));
+        if (!phase || toNum(phase.phase) !== toNum(PlantPhase.MATURE)) continue;
+        ids.push(id);
+    }
+    return [...new Set<number>(ids)];
+}
+
+/** 密友帮种：只挑已解锁、没有作物、也不是多格作物副产占地的空地。 */
+function collectHelpPlantLandIds(lands: any[]): number[] {
+    const landMap: any = buildLandMap(lands);
+    const ids: number[] = [];
+    for (const land of Array.isArray(lands) ? lands : []) {
+        const id: number = toNum(land && land.id);
+        if (id <= 0 || !land.unlocked || land.is_shared || isOccupiedSlaveLand(land, landMap)) continue;
+        if (land.plant && toNum(land.plant.id) > 0) continue;
+        ids.push(id);
+    }
+    return [...new Set<number>(ids)].sort((a, b) => a - b);
+}
+
+async function runHelpHarvestWithFallback(
+    gid: number,
+    target: number[],
+    propagateErrors: boolean = false,
+): Promise<number[]> {
+    try {
+        const result: any = await helpHarvest(gid, target);
+        return Array.isArray(result?.landIds) ? result.landIds : [];
+    } catch (error: any) {
+        if (isGatewayYieldError(error) || String(error?.message || '').includes('stage=pending')) throw error;
+        if (propagateErrors || isInvalidFriendAccessError(error, true)) throw error;
+        const harvested: number[] = [];
+        for (const landId of target) {
+            try {
+                const one: any = await helpHarvest(gid, [landId]);
+                if (Array.isArray(one?.landIds) && one.landIds.length > 0) harvested.push(landId);
+            } catch (singleError: any) {
+                if (isGatewayYieldError(singleError) || String(singleError?.message || '').includes('stage=pending')) throw singleError;
+                if (propagateErrors || isInvalidFriendAccessError(singleError, true)) throw singleError;
+            }
+            await randomDelay(150, 260);
+        }
+        return harvested;
+    }
+}
+
+/**
+ * 帮种使用自己背包里的种子：优先按「背包种子优先顺序」选，其次等级降序。
+ * 多格作物复用自有农田的落位算法，尽量把空地排满。
+ */
+async function buildHelpPlantLayouts(emptyLandIds: number[]): Promise<Array<{ seedId: number; landIds: number[] }>> {
+    if (!Array.isArray(emptyLandIds) || emptyLandIds.length === 0) return [];
+    try {
+        const { getBagSeeds } = require('../warehouse');
+        const { sortBagSeedsForPlanting } = require('../farm/planting');
+        const { buildPlantingLayouts, selectNonOverlappingLayouts } = require('../farm/land-analysis');
+        const bagSeeds: any[] = await getBagSeeds();
+        const sortedSeeds: any[] = sortBagSeedsForPlanting(
+            (Array.isArray(bagSeeds) ? bagSeeds : []).filter((seed: any) => toNum(seed && seed.count) > 0),
+            typeof getBagSeedPriority === 'function' ? getBagSeedPriority() : [],
+        );
+        const remaining: number[] = [...new Set<number>(emptyLandIds)];
+        const plans: Array<{ seedId: number; landIds: number[] }> = [];
+        for (const seed of sortedSeeds) {
+            if (remaining.length === 0 || plans.length >= MAX_CLOSE_HELP_PLANT_LAYOUTS) break;
+            const seedId: number = toNum(seed && seed.seedId);
+            const count: number = toNum(seed && seed.count);
+            if (seedId <= 0 || count <= 0) continue;
+            const plantSize: number = Math.max(1, toNum(seed && seed.plantSize) || 1);
+            const layouts: any[] = selectNonOverlappingLayouts(
+                buildPlantingLayouts(remaining, plantSize),
+                Math.min(count, MAX_CLOSE_HELP_PLANT_LAYOUTS - plans.length),
+            );
+            for (const layout of layouts) {
+                const landIds: number[] = (layout.landIds || []).map((id: any) => toNum(id)).filter((id: number) => id > 0);
+                if (landIds.length === 0) continue;
+                plans.push({ seedId, landIds });
+                const used: Set<number> = new Set(landIds);
+                for (let index = remaining.length - 1; index >= 0; index--) {
+                    if (used.has(remaining[index])) remaining.splice(index, 1);
+                }
+            }
+        }
+        return plans;
+    } catch (e: any) {
+        logWarn('密友', `读取背包种子准备帮种失败: ${e && e.message ? e.message : e}`, {
+            module: 'close-friend', event: '帮种读取种子', result: 'error',
+        });
+        return [];
+    }
+}
+
 // ============ 拜访好友 ============
 
 interface VisitResult {
@@ -828,6 +1042,8 @@ export interface VisitFriendOptions {
     allowBad?: boolean;
     ignoreExpLimit?: boolean;
     ignoreQuietHours?: boolean;
+    allowCloseHelpHarvest?: boolean;
+    allowCloseHelpPlant?: boolean;
 }
 
 /**
@@ -862,8 +1078,17 @@ export async function visitFriend(
     const helpEnabled: boolean = options.allowHelp !== false
         && !!isAutomationOn('friend_help')
         && !helpBlockedByExpLimit;
+    const closeHelpAllowedByList: boolean = !isCloseHelpBlacklistedNow(toNum(gid), accountId);
+    const closeHelpHarvestEnabled: boolean = closeHelpAllowedByList
+        && !!options.allowCloseHelpHarvest
+        && !!isAutomationOn('friend_close_help_harvest')
+        && !inFriendQuietHours();
+    const closeHelpPlantEnabled: boolean = closeHelpAllowedByList
+        && !!options.allowCloseHelpPlant
+        && !!isAutomationOn('friend_close_help_plant')
+        && !inFriendQuietHours();
 
-    if (!effectiveStealEnabled && !badEnabled && !helpEnabled) {
+    if (!effectiveStealEnabled && !badEnabled && !helpEnabled && !closeHelpHarvestEnabled && !closeHelpPlantEnabled) {
         // 这一轮对这位好友无事可做：一个请求都不发
         return {
             acted: false,
@@ -926,6 +1151,35 @@ export async function visitFriend(
             }
         }
 
+        // 1.5 密友 4 级特权：进入好友农场后先确认服务端资格，再帮收。
+        let closeHelpPermission: { canHelpPlant: boolean; canHelpHarvest: boolean } | null = null;
+        if (closeHelpHarvestEnabled || closeHelpPlantEnabled) {
+            try {
+                closeHelpPermission = resolveCheckCanHelpFlags(await checkCanHelp(toNum(gid)));
+            } catch (error: any) {
+                if (isGatewayYieldError(error) || String(error.message).includes('stage=pending')) throw error;
+                if (isInvalidFriendAccessError(error, true)) throw error;
+                logWarn('密友', `查询帮收/帮种资格失败: ${name}: ${error && error.message ? error.message : error}`, {
+                    module: 'close-friend', event: '查询帮收帮种资格', result: 'error', friendName: name, friendGid: gid,
+                });
+            }
+        }
+
+        if (closeHelpHarvestEnabled && closeHelpPermission?.canHelpHarvest) {
+            const harvestLandIds: number[] = collectHelpHarvestLandIds(lands);
+            if (harvestLandIds.length > 0) {
+                const harvestedIds: number[] = await runHelpHarvestWithFallback(toNum(gid), harvestLandIds);
+                if (harvestedIds.length > 0) {
+                    const done: Set<number> = new Set(harvestedIds);
+                    status.stealable = status.stealable.filter((id: number) => !done.has(id));
+                    status.stealableInfo = status.stealableInfo.filter((item: any) => !done.has(toNum(item && item.landId)));
+                    actions.push(`密友帮收${harvestedIds.length}块`);
+                    totalActions.closeHarvest = toNum(totalActions.closeHarvest) + harvestedIds.length;
+                    await randomDelay(200, 350);
+                }
+            }
+        }
+
         // 2. 偷菜操作
         // 名单新鲜度复核（复核点二）：进农场之后还 await 过一次帮忙，worker 可能已同步新配置，
     // 而 stealEnabled 是进农场前捕获的局部量、不会跟着变。命中即不偷，帮忙与捣乱照旧。
@@ -972,6 +1226,31 @@ export async function visitFriend(
                         count: outcome.gone,
                     });
                 }
+            }
+        }
+
+        // 2.5 密友帮种：用自己背包里的种子给密友的空地播种
+        if (closeHelpPlantEnabled && closeHelpPermission?.canHelpPlant && !isCloseHelpBlacklistedNow(toNum(gid), accountId)) {
+            const emptyLandIds: number[] = collectHelpPlantLandIds(lands);
+            const plantPlans: Array<{ seedId: number; landIds: number[] }> = await buildHelpPlantLayouts(emptyLandIds);
+            let plantedLandCount: number = 0;
+            for (const plan of plantPlans) {
+                try {
+                    const result: { count: number } = await helpPlant(toNum(gid), plan.seedId, plan.landIds);
+                    plantedLandCount += result.count;
+                } catch (error: any) {
+                    if (isGatewayYieldError(error) || String(error.message).includes('stage=pending')) throw error;
+                    if (isInvalidFriendAccessError(error, true)) throw error;
+                    logWarn('密友', `帮种失败: ${name}: ${error && error.message ? error.message : error}`, {
+                        module: 'close-friend', event: '帮种', result: 'error', friendName: name, friendGid: gid,
+                    });
+                    break;
+                }
+                await randomDelay(220, 380);
+            }
+            if (plantedLandCount > 0) {
+                actions.push(`密友帮种${plantedLandCount}块`);
+                totalActions.closePlant = toNum(totalActions.closePlant) + plantedLandCount;
             }
         }
 

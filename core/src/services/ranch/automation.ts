@@ -5,11 +5,11 @@ import { getRanchFriendList, refreshRanchFriendStatus } from './friend-roster';
 import { postToMaster } from '../friend/gid-manager';
 export {};
 
-const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_MARKET_DISCOUNT_KEY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, isRanchMarketCurrencyEnabled } = require('../../config/ranch-automation');
+const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_DISCOUNT_KEY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled, ranchCheckIntervalMs } = require('../../config/ranch-automation');
 const { getAutomation, getRanchFriendBlacklist } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
-const { cubMap, quantity } = require('./model');
+const { cubMap, canMap, quantity } = require('./model');
 const { prepareAction, operate } = require('./actions');
 const { getGiantBookEntries } = require('./book');
 const { selectGiantBookTarget, resolveRanchAnimalStrategy } = require('./giant-book-target');
@@ -39,6 +39,16 @@ let ownRecheckUsed = false;
 const completedPhases = new Set<string>();
 const completedSteps = new Set<string>();
 const pendingBookKinds = new Set<'normal' | 'giant'>();
+/** 罐头桶满记忆：桶 ID（7003/7004）-> 记满时桶内剩余秒数；喂养消耗后自动解除，避免跨轮空打 1003002。 */
+const canBucketFullAt = new Map<number, bigint>();
+function canBucketId(itemId: number): number {
+    return canMap.get(Number(itemId))?.feed_type === '有机罐头' ? 7004 : 7003;
+}
+/** 闪耀礼包（牧场背包道具，开箱得闪耀幼崽/动物）。 */
+const SHINY_GIFT_PACK_ID = 300001;
+const DAY_SECONDS = 86_400;
+const SHANGHAI_OFFSET_SECONDS = 8 * 3600;
+let friendOrderDay = 0;
 let shedCheckPending = true;
 let shedNotifyRevision = 0;
 const PATROL_SLICE_MS = 5000;
@@ -46,9 +56,11 @@ const SCENE_REENTRY_MS = 20_000;
 const FRIEND_STATUS_FRESH_MS = 10_000;
 const FRIEND_ENTRY_RETRY_MS = 30 * 60_000;
 const MARKET_EXCHANGES = [
-    { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n, reserveKey: 'ranch_market_poop_reserve', dailyKey: 'ranch_market_poop_daily' },
-    { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n, reserveKey: 'ranch_market_pinecone_reserve', dailyKey: 'ranch_market_pinecone_daily' },
-].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId], discountOnly: false as boolean }));
+    { key: 'ranch_market_organic_poop', currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n, reserveKey: 'ranch_market_poop_reserve', dailyKey: 'ranch_market_poop_daily' },
+    { key: 'ranch_market_organic_pinecone', currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n, reserveKey: 'ranch_market_pinecone_reserve', dailyKey: 'ranch_market_pinecone_daily' },
+    // 牧场好物货架：80 松果换 4 万金券，排在化肥之后，共用松果保留量与预算。
+    { key: 'ranch_market_pinecone_gold', currencyId: 1008, rewardPriority: [1007], minBalance: 80n, reserveKey: 'ranch_market_pinecone_reserve', dailyKey: 'ranch_market_pinecone_daily' },
+].map(exchange => ({ ...exchange, discountOnly: false as boolean }));
 // 折扣档与松果原价档共用同一保留量与每日预算（budget key 同为 ranch_exchange:1008），只放行 discounted 商品。
 const MARKET_DISCOUNT_EXCHANGE = {
     key: RANCH_MARKET_DISCOUNT_KEY,
@@ -61,8 +73,20 @@ type MarketRotation = { periodDay: string; roundIndex: number; startsAt: number;
 let marketCheckPending = true;
 let marketRunId = 0;
 let lastMarketRotation: MarketRotation | null = null;
-const lastMarketBalances = new Map<number, bigint>();
+const lastMarketBalances = new Map<string, bigint>();
 let friendQuietLogged = false;
+
+/** 换北京日期时重置好友拜访顺序与断点，新一天从牧场等级最高的好友重新开始。 */
+function syncFriendOrderDay(): void {
+    const day = Math.floor((getServerTimeSec() + SHANGHAI_OFFSET_SECONDS) / DAY_SECONDS);
+    if (day === friendOrderDay) return;
+    friendOrderDay = day;
+    nextFriendIndex = 0;
+    friendVisits = 0;
+    pendingFriend = null;
+    patrolFriends = null;
+    patrolStatusRefresh = { attempted: new Set<number>(), lastAt: 0, rejected: false };
+}
 
 function resetCycle(keepFriendProgress = false): void {
     completedPhases.clear();
@@ -206,7 +230,7 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
     }
     const auto: RanchAutomationConfig = getAutomation();
     if (!cycleStartedAt) cycleStartedAt = Date.now();
-    nextCheckAt = cycleStartedAt + auto.ranch_check_minutes * 60_000;
+    nextCheckAt = cycleStartedAt + ranchCheckIntervalMs(auto);
     const shedNotifyAtStart = shedNotifyRevision;
     try {
         if (options.canContinue?.() === false || Date.now() >= (options.farmDeadline?.() ?? Infinity)) {
@@ -335,6 +359,10 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                     const canBucketFull = action === 'useCan' && error.code === 1003002
                         && /罐头容器已(?:达到上限|满)/.test(error.errorMessage ?? error.message);
                     if (canBucketFull || ['INSUFFICIENT_BALANCE', 'RESERVE_PROTECTED', 'PENDING_CONFIRMATION', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED', 'RANCH_DECOR_FULL', 'RANCH_DECOR_NOT_FOUND', 'RANCH_DECOR_NO_GIFT', 'RANCH_LAB_LOCKED', 'RANCH_LAB_EXHAUSTED'].includes(error.code)) {
+                        if (canBucketFull) {
+                            const itemId = Number(input.itemId);
+                            if (canMap.has(itemId)) canBucketFullAt.set(canBucketId(itemId), available(canBucketId(itemId)));
+                        }
                         if (action === 'claimIllustrated' && error.code === 'RANCH_OFFER_CHANGED') pendingBookKinds.add(input.kind);
                         completedSteps.add(step);
                         markStep(action);
@@ -356,11 +384,10 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
             if (isRanchMarketEnabled(auto) && marketCheckPending) completedPhases.delete('market-organic');
             await phase('market-organic', async () => {
                 if (!isRanchMarketEnabled(getAutomation())) return;
-                const stockReady = isRanchMarketCurrencyEnabled(1008, getAutomation()) && available(1008) > (lastMarketBalances.get(1008) ?? 0n)
-                    || MARKET_EXCHANGES.some(({ key, currencyId, minBalance }) => {
-                        const stock = available(currencyId);
-                        return enabled(key) && stock >= minBalance && stock > (lastMarketBalances.get(currencyId) ?? 0n);
-                    });
+                const stockReady = MARKET_EXCHANGES.some(({ key, currencyId, minBalance }) => {
+                    const stock = available(currencyId);
+                    return enabled(key) && stock >= minBalance && stock > (lastMarketBalances.get(key) ?? 0n);
+                }) || (enabled(RANCH_MARKET_DISCOUNT_KEY) && available(1008) > (lastMarketBalances.get(RANCH_MARKET_DISCOUNT_KEY) ?? 0n));
                 if (!marketCheckPending && !stockReady && marketIsOpen(lastMarketRotation)) return;
                 checkpoint(true);
                 const runId = marketRunId;
@@ -372,9 +399,14 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                     current = await market(raw);
                 }
                 if (current && marketIsOpen(rotation) && current.opened && current.present && sameMarketRound(current, rotation)) {
-                    const exchanges = enabled(MARKET_DISCOUNT_EXCHANGE.key)
-                        ? [...MARKET_EXCHANGES, { ...MARKET_DISCOUNT_EXCHANGE, discountOnly: true }]
-                        : MARKET_EXCHANGES;
+                    const fertilizerExchanges = MARKET_EXCHANGES.filter(exchange => exchange.key !== 'ranch_market_pinecone_gold');
+                    const goldExchanges = MARKET_EXCHANGES.filter(exchange => exchange.key === 'ranch_market_pinecone_gold');
+                    const exchanges = [
+                        ...(enabled(MARKET_DISCOUNT_EXCHANGE.key)
+                            ? [...fertilizerExchanges, { ...MARKET_DISCOUNT_EXCHANGE, discountOnly: true }]
+                            : fertilizerExchanges),
+                        ...goldExchanges,
+                    ];
                     for (const { key, currencyId, rewardPriority, reserveKey, dailyKey, discountOnly } of exchanges) {
                         if (!enabled(key)) continue;
                         const goods = current.goods.filter((entry: any) => entry.available && Number(entry.price.id) === currencyId
@@ -415,7 +447,9 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                         }
                     }
                 } else if (current) rotation = null;
-                for (const { currencyId } of MARKET_EXCHANGES) lastMarketBalances.set(currencyId, available(currencyId));
+                // 余额账本按开关记账：松果化肥与松果金券各自比较余额变化。
+                for (const { key, currencyId } of MARKET_EXCHANGES) lastMarketBalances.set(key, available(currencyId));
+                lastMarketBalances.set(RANCH_MARKET_DISCOUNT_KEY, available(1008));
                 // 旧一轮结束时保留执行期间收到的到访或到账待办。
                 if (runId === marketRunId) {
                     lastMarketRotation = rotation;
@@ -480,6 +514,20 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                 const panel = await decor.getRanchDecorPanel(raw);
                 for (const entry of panel.placed.filter((row: any) => row.pendingGifts > 0)) {
                     await act('ranch_decor_gift', 'claimDecorReward', { slot: entry.slot });
+                }
+            });
+
+            await phase('open-shiny-gift', async () => {
+                if (!enabled('ranch_open_shiny_gift')) return;
+                // 闪耀礼包在牧场背包（scene 2），复用本轮已读的 raw.bag，逐堆走报价确认开箱。
+                const gifts = (raw.bag?.physical_items || []).filter((row: any) =>
+                    Number(quantity(row.id)) === SHINY_GIFT_PACK_ID && !row.is_locked && BigInt(quantity(row.count)) > 0n);
+                for (const gift of gifts) {
+                    checkpoint();
+                    await act('ranch_open_shiny_gift', 'useItem', {
+                        uid: quantity(gift.uid),
+                        count: Number(quantity(gift.count)),
+                    });
                 }
             });
 
@@ -627,8 +675,15 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
             await phase('cans', async () => {
                 if (enabled('ranch_fill_cans')) {
                     for (const item of inventory(raw).filter((item: any) => item.can && !item.locked)) {
+                        const bucketId = canBucketId(Number(item.id));
+                        const bucketRemaining = available(bucketId);
+                        const fullAt = canBucketFullAt.get(bucketId);
+                        if (fullAt !== undefined) {
+                            if (bucketRemaining >= fullAt) continue;
+                            canBucketFullAt.delete(bucketId);
+                        }
                         const count = Number(BigInt(item.count) < available(item.id) ? BigInt(item.count) : available(item.id));
-                        if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, count });
+                        if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, count, itemId: item.id });
                     }
                 }
             });
@@ -673,13 +728,16 @@ async function runInner(options: { farmDeadline?: () => number; canContinue?: ()
                 }
                 friendQuietLogged = false;
                 if (Object.keys(FRIEND_CONTROLS).some(canInteract)) {
+                    syncFriendOrderDay();
                     checkpoint();
                     patrolFriends ??= await getRanchFriendList(completedBatch => {
                         if (completedBatch) markStep();
                         checkpoint();
                     });
                     const blacklist = new Set(getRanchFriendBlacklist(process.env.FARM_ACCOUNT_ID));
-                    const friends = patrolFriends.filter(friend => !blacklist.has(friend.gid));
+                    // 按牧场等级降序稳定排序：同等级或缺省 0 保持名单原顺序。
+                    const friends = patrolFriends.filter(friend => !blacklist.has(friend.gid))
+                        .sort((a, b) => (Number(b.bigFarmLevel) || 0) - (Number(a.bigFarmLevel) || 0));
                     if (!friends.length) return;
                     const hasBulkWork = canInteract('steal') || canInteract('produceFriend') || canInteract('cleanFriend');
                     const times = hasBulkWork ? {} : await interactions.getInteractionTimes();
@@ -781,12 +839,13 @@ function deferPatrol(ms: number): void {
 
 module.exports = {
     run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteBookReward, noteRanchFacilities,
-    deferPatrol,
+    canBucketId, deferPatrol,
     resetSchedule: () => {
         requestMarketCheck();
         nextCheckAt = 0;
         lastMarketRotation = null;
         lastMarketBalances.clear();
+        canBucketFullAt.clear();
         friendRetryAt.clear();
         shedCheckPending = true;
         shedNotifyRevision++;

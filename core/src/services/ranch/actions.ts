@@ -385,6 +385,8 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         plan.payload = { goods_id: id, count, period_day: current.periodDay, round_index: current.roundIndex };
         plan.costItems = [itemDto({ id: good.price.id, count: BigInt(good.price.count) * BigInt(count) })];
         plan.expectedRewards = [itemDto({ id: good.reward.id, count: BigInt(good.reward.count) * BigInt(count) })];
+        // 集市有化肥与金券多个货架，日志带上奖励名便于区分。
+        if (good.reward?.name) plan.label = `集市兑换${good.reward.name}`;
     }
     plan.costItems = sumItems(plan.costItems).filter((item: any) => BigInt(item.count) > 0n);
     plan.expectedRewards = sumItems(plan.expectedRewards);

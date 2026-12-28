@@ -66,10 +66,10 @@ message CloseFriend {
     int64 relation_type = 2;    // 3 = 兄弟
     string name = 3;
     string avatar_url = 4;
-    int64 status = 6;           // 抓包恒为 1，界面无对应项
+    int64 status = 6;           // 实测为关系等级 relation_level（1 级样本恒为 1 故旧名 status；保留字段名兼容本地代码/测试）
     int64 intimacy = 7;         // 亲密度（界面 ♡100）
-    int64 intimacy_next = 8;    // 抓包恒为 400，疑似下一级所需
-    int64 relation_level = 10;  // 关系等级（界面「兄弟 1级」）
+    int64 intimacy_next = 8;    // 距下一级所需亲密度
+    int64 relation_level = 10;  // 实测为已领取升级奖励等级 claimed_level（保留旧字段名；服务层 relationLevel 优先取 f6）
     CloseFriendStats stats = 11;
     int64 level = 12;           // 对方玩家等级
     repeated gamepb.avatarframepb.AvatarFrame equip_avatar_frames = 13;

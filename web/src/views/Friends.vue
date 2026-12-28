@@ -15,8 +15,16 @@ import { useRouter } from 'vue-router'
 import api, { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import CloseFriendHelpSettings from '@/components/friends/CloseFriendHelpSettings.vue'
+import {
+  closeFriendHelpDisabled,
+  closeFriendHelpDisabledTitle,
+  closeFriendTitle,
+  getCloseFriendLevel,
+} from '@/components/friends/close-help-l4'
 import CloseFriendPanel from '@/components/friends/CloseFriendPanel.vue'
 import FriendListCard from '@/components/friends/FriendListCard.vue'
+import MsgBoardPanel from '@/components/MsgBoardPanel.vue'
 import LandCard from '@/components/LandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -263,6 +271,7 @@ const TABS = [
   { key: 'blacklist', label: '好友黑名单', icon: 'i-carbon-rule-cancelled' },
   { key: 'steal-blacklist', label: '不偷的好友', icon: 'i-carbon-rule' },
   { key: 'visitors', label: '最近访客', icon: 'i-carbon-recently-viewed' },
+  { key: 'msgboard', label: '留言板', icon: 'i-carbon-chat' },
 ] as const
 
 type TabKey = typeof TABS[number]['key']
@@ -769,10 +778,15 @@ async function handleOp(friendId: string, type: string, e: Event) {
     steal: '偷取',
     farming: '一键务农',
     bad: '捣乱',
+    helpHarvest: '帮收',
+    helpPlant: '帮种',
   }
   const opLabel = opNames[type] || type
+  const confirmText = type === 'helpPlant'
+    ? '确定对该密友执行帮种吗？\n帮种会消耗自己背包里的种子。'
+    : `确定对好友执行${opLabel}操作吗?`
 
-  confirmAction(`确定对好友执行${opLabel}操作吗?`, async () => {
+  confirmAction(confirmText, async () => {
     if (accountId !== currentAccountId.value) {
       toast.warning('当前账号已切换，未执行该操作')
       return null
@@ -1336,6 +1350,7 @@ async function handleBatchAddKnownFriendGids() {
 
     <template v-else>
       <div v-if="activeTab === 'close-friend'" class="space-y-4">
+        <CloseFriendHelpSettings />
         <CloseFriendPanel />
       </div>
 
@@ -1442,6 +1457,13 @@ async function handleBatchAddKnownFriendGids() {
 
             <template #tags>
               <span v-if="getFriendLevel(friend) > 0" class="f-tag f-tag--level">Lv.{{ getFriendLevel(friend) }}</span>
+              <span
+                v-if="getCloseFriendLevel(friend) > 0"
+                class="f-tag f-tag--close-friend"
+                :title="closeFriendTitle(friend)"
+              >
+                <span class="i-carbon-favorite" />密友 Lv.{{ getCloseFriendLevel(friend) }}
+              </span>
               <span class="f-tag" :class="`f-tag--pet-${friendPetBadge(friend).state}`" :title="friendPetBadge(friend).title">
                 <img v-if="friendPetBadge(friend).image" :src="friendPetBadge(friend).image" alt="" loading="lazy">
                 <span v-else class="i-carbon-dog-walker" />
@@ -1474,6 +1496,32 @@ async function handleBatchAddKnownFriendGids() {
                 </template>
                 务农
               </NButton>
+              <template v-if="getCloseFriendLevel(friend) >= 4">
+                <NButton
+                  size="small"
+                  secondary
+                  :disabled="closeFriendHelpDisabled(friend, 'helpHarvest')"
+                  :title="closeFriendHelpDisabledTitle(friend, 'helpHarvest') || '帮密友收获成熟作物'"
+                  @click="handleOp(friend.gid, 'helpHarvest', $event)"
+                >
+                  <template #icon>
+                    <span class="i-carbon-wheat" />
+                  </template>
+                  帮收
+                </NButton>
+                <NButton
+                  size="small"
+                  secondary
+                  :disabled="closeFriendHelpDisabled(friend, 'helpPlant')"
+                  :title="closeFriendHelpDisabledTitle(friend, 'helpPlant') || '帮密友空地播种（消耗自己背包种子）'"
+                  @click="handleOp(friend.gid, 'helpPlant', $event)"
+                >
+                  <template #icon>
+                    <span class="i-carbon-sprout" />
+                  </template>
+                  帮种
+                </NButton>
+              </template>
               <NButton size="small" secondary @click="handleOp(friend.gid, 'bad', $event)">
                 <template #icon>
                   <span class="i-carbon-debug" />
@@ -1726,6 +1774,10 @@ async function handleBatchAddKnownFriendGids() {
         </div>
       </div>
 
+      <div v-else-if="activeTab === 'msgboard'" class="space-y-4">
+        <MsgBoardPanel />
+      </div>
+
       <div v-else-if="activeTab === 'visitors'" class="space-y-4">
         <div class="flex flex-wrap items-center gap-2">
           <NButtonGroup size="small">
@@ -1936,6 +1988,16 @@ async function handleBatchAddKnownFriendGids() {
 <style scoped>
 .friends-toolbar {
   flex-wrap: nowrap;
+}
+
+.friends-list :deep(.friend-card__actions) {
+  flex-wrap: wrap;
+}
+
+.f-tag--close-friend {
+  color: var(--ui-violet);
+  background: var(--ui-violet-soft);
+  font-weight: var(--fw-600);
 }
 
 .friends-search {

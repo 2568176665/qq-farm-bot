@@ -39,6 +39,10 @@ export interface AutomationConfig extends RanchAutomationConfig {
   friend_help: boolean;
   friend_bad: boolean;
   friend_help_protect_dog_ignore_exp_limit: boolean;
+  /** 密友关系等级 >= 4 且 CheckCanHelp 允许时，巡查好友顺带帮收成熟作物（默认关闭） */
+  friend_close_help_harvest: boolean;
+  /** 密友关系等级 >= 4 且 CheckCanHelp 允许时，用自己背包种子帮种空地（默认关闭） */
+  friend_close_help_plant: boolean;
   /** 狗粮不足 2 天且背包没有狗粮时，自动购买 33 点券狗粮礼包。 */
   pet_food_auto_buy: boolean;
   /** 狗粮不足 2 天时自动使用一份狗粮（1天 > 3天 > 5天）。 */
@@ -87,6 +91,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_accept_uids: string[];
   task: boolean;
   fertilizer_gift: boolean;
+  /** 每日自动打开同气连枝礼包（101351，农场侧）。 */
+  open_companion_gift: boolean;
   fertilizer_buy_organic: boolean;
   fertilizer_buy_normal: boolean;
   mystery_shop_auto_buy: boolean;

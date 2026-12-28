@@ -156,6 +156,13 @@ function relationName(type: number): string {
  * 因此有值用值，无值时按默认等级 1 处理；未建立关系（relation_type=0）才返回 0。
  */
 function relationLevelOf(raw: any, relationType: number): number {
+    // 2026-12-11 上游抓包纠正：f6（本地 proto 旧名 status）才是关系等级，
+    // f10（本地 proto 旧名 relation_level）是已领取升级奖励等级 claimed_level。
+    // 为兼容本地 proto 字段名与既有测试保留字段名不变，这里优先按 f6 取值。
+    const levelByF6 = num(raw.status);
+    if (levelByF6 > 0) {
+        return levelByF6;
+    }
     const level = num(raw.relation_level);
     if (level > 0) {
         return level;
@@ -455,10 +462,62 @@ async function fetchWeeklyIntimacy(targetGid: unknown = 0, itemId: unknown = 0):
     };
 }
 
+let closeFriendsListCache: any[] | null = null;
+let closeFriendsListCacheAt: number = 0;
+const CLOSE_FRIENDS_LIST_CACHE_TTL_MS = 60 * 1000;
+
 async function fetchFriends(): Promise<any> {
     const { reply, hex } = await call('GetCloseFriends', 'GetCloseFriendsRequest', 'GetCloseFriendsReply');
     const list = (reply.friends || []).map(mapFriend);
+    closeFriendsListCache = list;
+    closeFriendsListCacheAt = Date.now();
     return { count: list.length, friends: list, page: num(reply.page), total: num(reply.total), rawHex: hex };
+}
+
+/** 同步取最近一次密友列表（供好友列表附加密友等级，不额外发请求）。 */
+function getCachedCloseFriendMap(): Map<number, any> {
+    const map = new Map<number, any>();
+    for (const friend of closeFriendsListCache || []) {
+        const gid = num(friend.gid);
+        if (gid > 0) map.set(gid, friend);
+    }
+    return map;
+}
+
+async function ensureCloseFriendViewMap(force: boolean = false): Promise<Map<number, any>> {
+    const now = Date.now();
+    if (!force && closeFriendsListCache && now - closeFriendsListCacheAt < CLOSE_FRIENDS_LIST_CACHE_TTL_MS) {
+        return getCachedCloseFriendMap();
+    }
+    try {
+        await fetchFriends();
+    } catch {
+        // 读密友失败不影响好友列表本身，沿用已有缓存
+    }
+    return getCachedCloseFriendMap();
+}
+
+/**
+ * 自动帮收 / 帮种的巡访清单：只返回关系等级 >= 4 的密友。
+ * 本地 CloseFriend 协议 f15 仍是 remark（非上游新版 privilege_setting），对方是否关闭
+ * 帮收/帮种由进农场后的 CheckCanHelp 与服务端 Harvest/Plant 错误码最终裁决。
+ */
+async function fetchHelpableCloseFriends(): Promise<Map<number, { gid: number; name: string; level: number; harvest: boolean; plant: boolean }>> {
+    const data = await fetchFriends();
+    const result = new Map<number, { gid: number; name: string; level: number; harvest: boolean; plant: boolean }>();
+    for (const friend of data.friends || []) {
+        const gid = num(friend.gid);
+        const level = num(friend.relationLevel);
+        if (gid <= 0 || num(friend.relationType) <= 0 || level < 4) continue;
+        result.set(gid, {
+            gid,
+            name: String(friend.name || ''),
+            level,
+            harvest: true,
+            plant: true,
+        });
+    }
+    return result;
 }
 
 async function fetchApplications(): Promise<any> {
@@ -571,6 +630,8 @@ async function getCloseFriendOverview(options: { force?: boolean } = {}): Promis
 function resetCloseFriendCache(): void {
     overviewCache = null;
     overviewInFlight = null;
+    closeFriendsListCache = null;
+    closeFriendsListCacheAt = 0;
 }
 
 networkEvents.on('disconnected', resetCloseFriendCache);
@@ -584,6 +645,9 @@ module.exports = {
     describeWire,
     fetchWeeklyIntimacy,
     fetchFriends,
+    getCachedCloseFriendMap,
+    ensureCloseFriendViewMap,
+    fetchHelpableCloseFriends,
     fetchApplications,
     fetchCandidates,
     fetchInteractions,

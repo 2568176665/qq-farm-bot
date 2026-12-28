@@ -134,6 +134,13 @@ function mountFriendsView(t) {
       '@/stores/toast': { useToastStore: () => toast },
     }
     new Function('require', 'module', 'exports', outputText)((id) => {
+      if (id === '@/components/friends/close-help-l4') {
+        const tsFile = path.join(WEB_DIR, 'src/components/friends/close-help-l4.ts')
+        const js = ts.transpileModule(fs.readFileSync(tsFile, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+        const sub = { exports: {} }
+        new Function('require', 'module', 'exports', js)(fallbackRequire, sub, sub.exports)
+        return sub.exports
+      }
       if (Object.hasOwn(imports, id))
         return imports[id]
       if (id === 'vue')

@@ -62,6 +62,8 @@ message GameFriend {
     int64 last_active_time = 19;
     gamepb.weatherpb.WeatherStatus weather = 20;
     BigFarmStatus big_farm_status = 23;
+    // 好友牧场等级：与好友详情 EnterHomesteadReply.basic.big_farm_level 一致，自己那条不下发。
+    int64 big_farm_level = 25;
     FriendIntimacy intimacy = 29;
     // field 11 reserved
     // Illustrated illustrated = 12;  // 略
