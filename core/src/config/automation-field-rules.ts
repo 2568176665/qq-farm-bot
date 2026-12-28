@@ -13,6 +13,8 @@ const DEFAULT_FERTILIZER_LAND_TYPES: FertilizerLandType[] = ['purple-gold', 'gol
 const FERTILIZER_LAND_TYPE_SET = new Set<string>(['blue-crystal', ...DEFAULT_FERTILIZER_LAND_TYPES]);
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+    // 历史双循环 bug 曾把数值键写成布尔 true；拒绝布尔转 1，直接回落到正常默认值。
+    if (typeof value === 'boolean') return fallback;
     const n = Number(value);
     if (!Number.isFinite(n)) return fallback;
     return Math.max(min, Math.min(max, Math.floor(n)));
@@ -124,7 +126,7 @@ export function applyNormalizedAutomationEntry(
             target.restaurant_auto_interval_minutes = clampInt(value, 1, 1440, 3);
             return;
         case 'restaurant_auto_min_gold':
-            target.restaurant_auto_min_gold = clampInt(value, 0, 100000000, 0);
+            target.restaurant_auto_min_gold = clampInt(value, 0, 100000000, 2000);
             return;
         default:
             target[key] = !!value;

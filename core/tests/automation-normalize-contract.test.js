@@ -82,6 +82,19 @@ test('所有非布尔 automation 键都有专属归一化规则且往返不丢�
     }
 });
 
+test('历史 bug 写坏的布尔数值在归一化时自动恢复默认数值而非 Number(true)=1', () => {
+    const healed = sharedState.normalizeAccountConfig({
+        automation: {
+            restaurant_auto_interval_minutes: true,
+            restaurant_auto_min_gold: true,
+            pet_auto_feed_target_days: true,
+        },
+    }).automation;
+    assert.equal(healed.restaurant_auto_interval_minutes, 3);
+    assert.equal(healed.restaurant_auto_min_gold, 2000);
+    assert.equal(healed.pet_auto_feed_target_days, 3);
+});
+
 test('applyConfigSnapshot / setAutomation / provider.saveSettings 三入口都保留数组与餐厅数值', async () => {
     const patch = {
         mystery_shop_buy_types: ['fertilizer'],
