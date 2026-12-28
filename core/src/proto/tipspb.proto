@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package gamepb.tipspb;
+
+// 顶部富文本横幅提示推送（官方客户端 1.19.0.2 抓包实测）
+// 实测内容包含「<outline ...>配方匹配成功！</outline>」「与xxx的亲密度<color=#ffec19>+48</color>」等。
+message TipsNotify {
+    string content = 1;          // 带富文本标签的提示文案
+    int32 tip_type = 2;          // 实测恒 1
+    int32 field_3 = 3;           // 实测恒 30
+    int32 field_4 = 4;           // 实测恒 1
+    string icon = 5;             // 客户端本地贴图路径
+    int32 duration_ms = 6;       // 实测 1000 / 5000，疑似展示时长 ms
+}

@@ -77,3 +77,33 @@ message SwitchSceneDisplayRequest {
 message SwitchSceneDisplayReply {
     DisplaySlot display_slot = 1;
 }
+
+// 好友藏品视图（1.19 抓包实测：与 GetCollectionsReply 字段布局不同，切勿混用）
+message GetFriendCollectionsRequest {
+    repeated int32 categories = 1 [packed = true];
+    int64 friend_gid = 2;
+}
+message FriendCollectionEntry {
+    int64 collection_id = 1;
+    int32 star_level = 2;
+    int64 obtained_at = 3;
+    int32 flag = 4;
+}
+message FriendCategoryDetail {
+    int32 category = 1;
+    repeated FriendCollectionEntry collections = 2;
+    int32 field_4 = 4;
+}
+message FriendDisplayInfo {
+    int32 category = 1;
+    int64 item_id = 2;
+    int64 field_4 = 4;
+}
+message FriendDisplaySlot {
+    int32 slot_type = 1;
+    FriendDisplayInfo display = 2;
+}
+message GetFriendCollectionsReply {
+    repeated FriendCategoryDetail details = 1;
+    repeated FriendDisplaySlot display_slots = 2;
+}

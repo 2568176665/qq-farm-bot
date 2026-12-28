@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package gamepb.activitypb;
+
+import "corepb.proto";
+
+// ============================================================================
+// 餐厅相关新活动协议（官方客户端 1.19.0.2_20261228 抓包逆向）
+//
+// 三组活动均为 ActivityService.List 的顶层 group，但需请求 List(game_scene_id = 3)：
+//   - 开业大吉 group 2026122800 -> child 2026122801（type=30，ui: RTSevenDaySignInUI）
+//   - 餐厅相聚 group 2026122900 -> child 2026122901（type=34，ui: RestaurantReunionUI）
+//   - 爆单计划 group 2026123000 -> child 2026123001（type=23，ui: TravelBattlePassUI）
+//
+// 重要兼容性约束：
+//   - 不改动现有 ActivityData.122（growth_fund，川蜀纪行在用）与 ActivityData.131（invite_gifts）。
+//   - 调用方用轻量 wire reader 从 ActivityData / OperateReply.data 原始字节提取 field 124/122/131
+//     子字节后分别 decode 本文件的 OpenTaskBody / BoomOrderData / RestaurantReunionData。
+//   - 爆单计划 ot=101（field 202）是无奖励状态同步上报，自动化不应调用。
+//   - 餐厅相聚本次只抓到 ot=111（field 211 {}）纯查询，领奖 cmd 未抓到，严禁臆造。
+// ============================================================================
+
+message RestaurantActivityOperateRequest {
+    int64 activity_id = 1;
+    int64 operate_type = 2;
+    OpenTaskClaimReq open_task_claim = 182;      // 开业大吉 ot=82 载荷
+    BoomOrderTrackClaimReq boom_track_claim = 200; // 爆单计划 ot=76 载荷
+    BoomOrderSyncReq boom_sync = 202;            // 爆单计划 ot=101 载荷（不推荐自动调用）
+    TaskTierClaimReq task_tier_claim = 183;       // 开业大吉里程碑 ot=83 载荷
+    ReunionQueryReq reunion_query = 211;         // 餐厅相聚 ot=111 查询载荷 {}
+    InviteGiftClaimAllReq invite_gift_claim_all = 210; // 餐厅相聚邀请礼 ot=110 领奖载荷
+}
+
+// ---------- 开业大吉（2026122801） ----------
+
+message OpenTaskClaimReq {
+    int64 task_id = 1;           // 0 = 一键领取当前全部可领任务奖励（实测两次均传 0 分别领到不同任务）
+}
+
+// ActivityOperateReply 顶层 field 182（独立 wire reader 或 wrapper 提取均可）
+message OpenTaskClaimRsp {
+    repeated int32 claimed_task_ids = 1 [packed = true];
+    repeated corepb.Item awards = 2;
+}
+
+// 仅用于从 ActivityOperateReply 原始字节直接 decode 出 182（其他顶层字段由 protobufjs 忽略）
+message RestaurantActivityReplyExt {
+    OpenTaskClaimRsp open_task_claim = 182;
+}
+
+message OpenTaskItem {
+    int64 task_id = 1;
+    int64 current_value = 2;
+    int64 target_value = 3;
+    int32 state = 4;             // 1=进行中，2=可领取（推断），3=已领取，4=天数未开放/未解锁
+    corepb.Item reward = 5;
+    string desc = 6;             // 任务中文文案
+    int32 day_group = 7;         // 开放天数分组 1..8（每天 3 个任务）
+}
+
+message OpenMilestoneItem {
+    int32 id = 1;                // 1..11
+    int64 points_target = 2;     // 30,50,...,240
+    corepb.Item reward = 3;
+    int32 state = 4;             // 实测均为 1（推断未达成）
+}
+
+message OpenTaskBody {
+    repeated OpenTaskItem tasks = 1;        // 24 个任务
+    int64 points = 2;                       // 累计活动点数（领 1 任务 +10）
+    repeated OpenMilestoneItem milestones = 3; // 11 个里程碑（领奖 cmd 未抓到）
+}
+
+// ---------- 爆单计划（2026123001） ----------
+
+message BoomOrderTrackClaimReq {
+    int64 param_1 = 1;           // 实测 0（领免费轨全部可领档位，非单 tier_id）
+}
+
+message BoomOrderStateRef {
+    int32 field_1 = 1;           // 实测恒 1
+    int32 id = 2;                // ot=101 上报 N = 当前计划等级
+}
+
+message BoomOrderSyncReq {
+    BoomOrderStateRef state = 1; // 外层 202 内 field 1 再包一层 {1:1, 2:N}
+}
+
+message BoomOrderCondition {
+    string text = 1;             // "积分"
+    int64 current_value = 2;     // 当前总积分
+    int64 target_value = 3;      // 目标积分：(tier_id-1)*250
+    bool reached = 4;            // 积分是否已达目标
+}
+
+message BoomOrderTier {
+    int32 tier_id = 1;           // 1..45
+    BoomOrderCondition condition = 2;
+    repeated corepb.Item rewards = 3;
+    int32 state = 4;             // 1=未达成，2=可领取（注意未解锁进阶轨也会出现 2），3=已领取
+    bool claimed_flag = 7;
+    int32 track_id = 8;          // 1=免费轨，2=进阶轨
+    bool reached_level_flag = 9;
+}
+
+message BoomOrderTrack {
+    int32 track_id = 1;          // 1=免费轨，2=进阶轨
+    bool unlocked = 2;           // 免费轨恒 1；进阶轨未解锁时缺省(false)
+    repeated BoomOrderTier tiers = 3; // 45 档
+    int32 level = 4;             // 当前已达计划等级
+}
+
+message BoomOrderData {
+    int64 points = 4;            // 当前爆单积分（300/600/900...）
+    int32 field_6 = 6;
+    int32 field_7 = 7;
+    int32 field_8 = 8;
+    BoomOrderStateRef state_9 = 9;
+    repeated BoomOrderTrack tracks = 10;
+    // field 11 / 13 为进阶解锁配置项，本模块只读进度无需展开
+}
+
+// ---------- 通用任务/阶段/邀请礼领奖（字段号来自客户端 ActivityBodyTask 与 OperateRequest） ----------
+
+message TaskTierClaimReq {
+    int64 tier_id = 1;
+}
+
+message TaskTierClaimRsp {
+    repeated int64 claimed_tier_ids = 1 [packed = true];
+    repeated corepb.Item awards = 2;
+}
+
+message InviteGiftClaimAllReq {
+    repeated int64 tier_ids = 1 [packed = true]; // 部分实现为空 {} = 全部可领；这里显式带可领档位
+}
+
+message InviteGiftClaimAllRsp {
+    repeated int64 claimed_tier_ids = 1 [packed = true];
+    repeated corepb.Item awards = 2;
+}
+
+// ---------- 餐厅相聚（2026122901） ----------
+
+message ReunionQueryReq {}
+
+message ReunionTierExtra {
+    int32 field_1 = 1;
+    int32 value = 2;             // 实测 10 或 20
+}
+
+message ReunionTier {
+    int64 tier_id = 1;           // 100~109 / 110~119 / 120~129 三组
+    int64 threshold = 2;         // 每组内 1..10
+    corepb.Item reward = 3;      // 101665 / 101666 / 101667 × 1
+    ReunionTierExtra extra = 6;
+}
+
+message ReunionGroupGift {
+    int64 group_id = 1;          // 1 / 2
+    bytes ids_raw = 2;           // field 2 线格式为 w2（实测 bytes 01 / 0701，语义推断，保留原始字节防歧义）
+    corepb.Item reward = 3;      // 101669×1 / 101668×1
+    int64 param_4 = 4;           // 实测 2002
+    int64 duration_sec = 5;      // 604800 = 7 天
+}
+
+message RestaurantReunionData {
+    int64 invited = 1;           // 本次线上未下发（默认 0）
+    repeated ReunionTier tiers = 2; // 30 项（无 state 字段）
+    repeated ReunionGroupGift group_gifts = 3; // 2 项身份礼包配置
+}

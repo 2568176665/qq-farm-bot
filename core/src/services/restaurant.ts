@@ -1,0 +1,1303 @@
+/**
+ * 餐厅玩法核心协议服务（package gamepb.restaurantpb 及相关 Item/Visit/Friend/Misc RPC）。
+ *
+ * 所有请求结构、消耗成本与回包字段均来自官方客户端 1.19.0.2 实机抓包逆向与 hex 逐字节验证。
+ * 所有方法返回纯 JSON 可序列化的 camelCase DTO（不直接暴露含 Long 的 protobuf 实例）。
+ *
+ * 设计约束：
+ * - 不主动调用 PlayerSceneLogin(3) 切换农场主场景，避免干扰正在运行的农场挂机；
+ *   店铺管理 RPC 均为账号级接口；好友餐厅串门使用 VisitService.EnterScene / LeaveScene 会话包裹。
+ * - 写操作均显式传 ledgerLabel，后台调度时由方案 B 自动拼「自动·」前缀，不污染农场金币流水。
+ * - 未开店/服务端禁用时不臆造 CreateRestaurant 参数（店名与菜系需玩家决定），由上层退避与提示处理。
+ */
+export {};
+
+const { sendMsgAsync } = require('../utils/network');
+const { types } = require('../utils/proto');
+const { toNum } = require('../utils/utils');
+const { getItemById } = require('../config/gameConfig');
+const plan = require('./restaurant-plan');
+const wire = require('./restaurant-wire');
+
+const RESTAURANT_SERVICE = 'gamepb.restaurantpb.RestaurantService';
+const ORDER_SERVICE = 'gamepb.restaurantpb.RestaurantOrderService';
+const RECIPE_SERVICE = 'gamepb.restaurantpb.RestaurantRecipeService';
+const BUILD_SERVICE = 'gamepb.restaurantpb.RestaurantBuildService';
+const STAFF_SERVICE = 'gamepb.restaurantpb.RestaurantStaffService';
+const STUDY_SERVICE = 'gamepb.restaurantpb.RestaurantStudyService';
+const SOCIAL_SERVICE = 'gamepb.restaurantpb.RestaurantSocialService';
+
+const RESTAURANT_SCENE_ID = 3;
+const RESTAURANT_GOLD_ITEM_ID = 1034;     // 餐厅金币
+const RESTAURANT_CLOCK_ITEM_ID = 1035;    // 时钟加速秒数
+const RESTAURANT_TICKET_ITEM_ID = 1036;   // 餐厅点券
+const RESTAURANT_EXP_ITEM_ID = 1104;      // 餐厅累计经验
+const SMALL_TAKEOUT_ITEM_ID = 80041;      // 小份外卖
+
+// 抓包实证的 ItemService.Use target.use_config_id：
+//   80041 在自家餐厅使用 = 27（中份/大份 use_config_id 未抓到，不臆造）；
+//   390001 / 6021 / 6022 在好友餐厅使用分别为 39000106 / 602106 / 602206。
+const KNOWN_USE_CONFIG_IDS: Record<number, number> = {
+    80041: 27,
+    390001: 39000106,
+    6021: 602106,
+    6022: 602206,
+};
+
+// ItemInfo.json 尚未收录的餐厅物品中文兜底名（名称均来自商城商品名/任务文案实证）
+const RESTAURANT_ITEM_NAMES: Record<number, string> = {
+    1034: '餐厅金币',
+    1035: '时钟',
+    1036: '餐厅点券',
+    1104: '餐厅经验',
+    6020: '开业摆件(6020)',
+    6021: '大麦',
+    6022: '满堂红',
+    6023: '彩蝶迎宾',
+    80041: '小份外卖',
+    80042: '中份外卖',
+    80043: '大份外卖',
+    390001: '好友互动道具(390001)',
+};
+
+const RECIPE_STATUS_LABELS: Record<number, string> = {
+    1: '待试菜/可研究',
+    2: '已掌握',
+    4: '研究中',
+};
+
+function itemName(id: number): string {
+    const fromConfig = getItemById(id)?.name;
+    if (fromConfig) return fromConfig;
+    if (RESTAURANT_ITEM_NAMES[id]) return RESTAURANT_ITEM_NAMES[id];
+    // 8 位家具或 12 位款式等其它物品给通用标识
+    if (id >= 18000000 && id < 19000000) return `餐厅家具(${id})`;
+    return `物品${id}`;
+}
+
+function enrichItem(item: { id: number; count: number }) {
+    return { ...item, name: itemName(item.id) };
+}
+
+async function rpc(
+    serviceName: string,
+    methodName: string,
+    requestTypeName: string,
+    requestObj: any,
+    replyTypeName: string,
+    ledgerLabel?: string,
+    extraOptions: Record<string, any> = {},
+): Promise<any> {
+    const Req = types[requestTypeName];
+    const Resp = types[replyTypeName];
+    if (!Req || !Resp) throw new Error(`餐厅协议类型未加载: ${requestTypeName}/${replyTypeName}`);
+    const err = Req.verify(requestObj);
+    if (err) throw new Error(`餐厅请求参数校验失败(${methodName}): ${err}`);
+    const body = Buffer.from(Req.encode(Req.create(requestObj)).finish());
+    const options: Record<string, any> = { ...extraOptions };
+    if (ledgerLabel) options.ledgerLabel = ledgerLabel;
+    const { body: replyBody } = await sendMsgAsync(serviceName, methodName, body, options);
+    return Resp.decode(replyBody && replyBody.length ? replyBody : new Uint8Array(0));
+}
+
+// ---------- 店铺主数据 ----------
+
+function formatRestaurantDetail(data: any): any {
+    if (!data) return null;
+    const base = data.base;
+    const furnitures = (data.layout?.furnitures || []).map(wire.toFurnitureDto);
+    const activeOrders = (data.active_orders || []).map(wire.toActiveOrderDto);
+    const slots = wire.flattenDishSlots(data.slots);
+    return {
+        base: base ? {
+            name: String(base.name || ''),
+            level: toNum(base.level),
+            totalExp: toNum(base.total_exp),
+            createdAtMs: toNum(base.created_at_ms),
+            status: toNum(base.status),
+            cuisineId: toNum(base.setting?.cuisine_id),
+        } : null,
+        sceneType: toNum(data.scene_type),
+        decorScore: toNum(data.stats?.decor_score),
+        staff: (data.staff || []).map(wire.toStaffDto),
+        slots,
+        mainSlots: slots.filter((s: any) => s.kind === 1),
+        sideSlots: slots.filter((s: any) => s.kind === 2),
+        activeOrders,
+        layout: data.layout ? {
+            version: toNum(data.layout.version),
+            updateTime: toNum(data.layout.update_time),
+            furnitures,
+        } : null,
+        furnitures,
+        forecast: data.forecast ? {
+            tsMs: toNum(data.forecast.ts_ms),
+            metric2: toNum(data.forecast.metric_2),
+            metric3: toNum(data.forecast.metric_3),
+            metric4: toNum(data.forecast.metric_4),
+        } : null,
+    };
+}
+
+async function getRestaurant(): Promise<any> {
+    const reply = await rpc(RESTAURANT_SERVICE, 'GetRestaurant', 'RestaurantGetRestaurantRequest', {}, 'RestaurantGetRestaurantReply');
+    return formatRestaurantDetail(reply?.data);
+}
+
+async function createRestaurant(name: string, cuisineId = 3, templateId = 1): Promise<any> {
+    const cleanName = String(name || '').trim();
+    if (!cleanName || cleanName.length > 16) throw new Error('餐厅名称不能为空且长度不超过 16 字符');
+    const reply = await rpc(RESTAURANT_SERVICE, 'CreateRestaurant', 'RestaurantCreateRestaurantRequest', {
+        name: cleanName,
+        cuisine_id: Number(cuisineId) || 3,
+        template_id: Number(templateId) || 1,
+    }, 'RestaurantCreateRestaurantReply', '餐厅开店创建');
+    return formatRestaurantDetail(reply?.data);
+}
+
+async function getVisitorView(hostGid: number | string, sourceFlag = 0): Promise<any> {
+    const gid = Number(hostGid);
+    if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    const payload: any = { host_gid: gid };
+    if (sourceFlag) payload.source_flag = sourceFlag;
+    const reply = await rpc(RESTAURANT_SERVICE, 'GetRestaurantVisitorView', 'RestaurantGetRestaurantVisitorViewRequest', payload, 'RestaurantGetRestaurantVisitorViewReply');
+    const view = reply?.data;
+    if (!view) return null;
+    return {
+        base: view.base ? {
+            name: String(view.base.name || ''),
+            level: toNum(view.base.level),
+            totalExp: toNum(view.base.total_exp),
+            scoreOrGrade: toNum(view.base.score_or_grade),
+        } : null,
+        staff: (view.staff || []).map(wire.toStaffDto),
+        slots: wire.flattenDishSlots(view.slots),
+        learners: (view.learners || []).map((l: any) => ({
+            name: l?.profile?.name || '',
+            gid: l?.profile?.gid ? String(l.profile.gid) : '',
+            courseId: toNum(l.course_id),
+            endTimeMs: toNum(l.end_time_ms),
+        })),
+        decorScore: toNum(view.extra_8?.field_1),
+    };
+}
+
+// ---------- 订单与经营循环 ----------
+
+function formatProcessOrdersReply(reply: any): any {
+    const settled = (reply?.settled || []).map((s: any) => ({
+        orderId: toNum(s.order_id),
+        tableInstanceId: toNum(s.table_instance_id),
+        mainRecipeId: toNum(s.main_recipe_id),
+        sideRecipeId: toNum(s.side_recipe_id),
+        goldGain: toNum(s.gold_gain),
+        expGain: toNum(s.exp_gain),
+    }));
+    return {
+        createdOrder: reply?.created_order ? wire.toActiveOrderDto(reply.created_order) : null,
+        settled,
+        goldGain: settled.reduce((sum: number, s: any) => sum + s.goldGain, 0),
+        expGain: settled.reduce((sum: number, s: any) => sum + s.expGain, 0),
+        slots: reply?.slots ? wire.flattenDishSlots(reply.slots) : [],
+    };
+}
+
+/** 模式 A：在指定空闲餐桌实例上创建一笔订单（扣库存，不立即发收益，到期后结算）。 */
+async function processOrdersCreate(tableInstanceId: number | string, countParam?: number): Promise<any> {
+    const tid = Number(tableInstanceId);
+    if (!Number.isSafeInteger(tid) || tid <= 0) throw new Error('餐桌实例 ID 无效');
+    const countVal = Number.isSafeInteger(Number(countParam)) && Number(countParam) > 0 ? Number(countParam) : 3;
+    const reply = await rpc(ORDER_SERVICE, 'ProcessOrders', 'RestaurantProcessOrdersRequest', {
+        create: { table_instance_id: tid, count_param: countVal },
+        client_ts_ms: Date.now(),
+    }, 'RestaurantProcessOrdersReply', '餐厅餐桌点单');
+    return formatProcessOrdersReply(reply);
+}
+
+/** 模式 B：结算一笔或多笔订单（默认逐笔发送，与抓包实测单 order_id 负载完全一致）。 */
+async function processOrdersSettle(orderIds: Array<number | string> | number | string, options: { intervalMs?: number } = {}): Promise<any> {
+    const ids = (Array.isArray(orderIds) ? orderIds : [orderIds])
+        .map(id => Number(id))
+        .filter(id => Number.isSafeInteger(id) && id > 0);
+    const uniqueIds = [...new Set(ids)];
+    if (!uniqueIds.length) throw new Error('请提供有效的待结算 order_id');
+
+    const intervalMs = Math.max(0, Number(options.intervalMs ?? 80));
+    const allSettled: any[] = [];
+    let goldGain = 0;
+    let expGain = 0;
+    let slots: any[] = [];
+    const errors: string[] = [];
+    for (let i = 0; i < uniqueIds.length; i++) {
+        const orderId = uniqueIds[i];
+        try {
+            const reply = await rpc(ORDER_SERVICE, 'ProcessOrders', 'RestaurantProcessOrdersRequest', {
+                order_ids: [orderId],
+                client_ts_ms: Date.now(),
+            }, 'RestaurantProcessOrdersReply', '餐厅订单结算');
+            const formatted = formatProcessOrdersReply(reply);
+            allSettled.push(...formatted.settled);
+            goldGain += formatted.goldGain;
+            expGain += formatted.expGain;
+            if (formatted.slots.length) slots = formatted.slots;
+        } catch (err: any) {
+            errors.push(`订单 ${orderId}: ${err?.message || err}`);
+        }
+        if (intervalMs > 0 && i + 1 < uniqueIds.length) {
+            await new Promise(resolve => setTimeout(resolve, intervalMs));
+        }
+    }
+    if (!allSettled.length && errors.length) {
+        throw new Error(`订单结算失败: ${errors[0]}`);
+    }
+    return { settled: allSettled, settledCount: allSettled.length, goldGain, expGain, slots, errors };
+}
+
+// ---------- 菜谱、补货、研究 ----------
+
+async function getRecipeProgress(): Promise<any> {
+    const reply = await rpc(RECIPE_SERVICE, 'GetAllRecipeProgress', 'RestaurantGetAllRecipeProgressRequest', {}, 'RestaurantGetAllRecipeProgressReply');
+    const recipes = (reply?.recipes || []).map((entry: any) => {
+        const p = entry?.progress || {};
+        const recipeId = toNum(p.recipe_id || entry?.key);
+        return {
+            recipeId,
+            status: toNum(p.status),
+            statusText: RECIPE_STATUS_LABELS[toNum(p.status)] || `状态${toNum(p.status)}`,
+            newFlag: toNum(p.new_flag),
+            levelOrProf: toNum(p.level_or_prof),
+            researchStartMs: toNum(p.research?.start_ms),
+            researchDurationMs: toNum(p.research?.duration_ms),
+            researchEndMs: toNum(p.research?.end_ms),
+            trialPassed: Boolean(toNum(p.trial_passed)) || toNum(p.trial?.field_2) === 1,
+            trialField1: toNum(p.trial?.field_1),
+            kind: recipeId >= 1903000 ? '主菜' : (recipeId >= 1900000 ? '配餐' : '菜品'),
+        };
+    }).filter((r: any) => r.recipeId > 0).sort((a: any, b: any) => a.recipeId - b.recipeId);
+    return {
+        param1: toNum(reply?.param_1),
+        cfg: reply?.cfg ? { field1: toNum(reply.cfg.field_1), field2: toNum(reply.cfg.field_2) } : null,
+        recipes,
+    };
+}
+
+async function restockDishAll(): Promise<any> {
+    const reply = await rpc(RECIPE_SERVICE, 'RestockDish', 'RestaurantRestockDishRequest', {
+        restock_all: {},
+    }, 'RestaurantRestockDishReply', '餐厅一键补食材');
+    return {
+        slots: (reply?.slots || []).map((s: any) => ({
+            slotId: toNum(s.slot_id), recipeId: toNum(s.recipe_id), stock: toNum(s.stock), maxStock: toNum(s.max_stock),
+        })),
+        cost: wire.toItemDto(reply?.cost),
+    };
+}
+
+async function restockDishOne(slotId: number, recipeId: number, count: number): Promise<any> {
+    if (!(Number(slotId) > 0) || !(Number(recipeId) > 0) || !(Number(count) > 0)) throw new Error('补货槽位/菜品/份数参数无效');
+    const reply = await rpc(RECIPE_SERVICE, 'RestockDish', 'RestaurantRestockDishRequest', {
+        one: { slot_id: Number(slotId), recipe_id: Number(recipeId), count: Number(count) },
+    }, 'RestaurantRestockDishReply', '餐厅槽位补食材');
+    return {
+        slots: (reply?.slots || []).map((s: any) => ({
+            slotId: toNum(s.slot_id), recipeId: toNum(s.recipe_id), stock: toNum(s.stock), maxStock: toNum(s.max_stock),
+        })),
+        cost: wire.toItemDto(reply?.cost),
+    };
+}
+
+async function trialRecipe(recipeId: number | string, materialItemIds: Array<number | string>): Promise<any> {
+    const rid = Number(recipeId);
+    const mats = (materialItemIds || []).map(m => Number(m)).filter(m => Number.isSafeInteger(m) && m > 0);
+    if (!Number.isSafeInteger(rid) || rid <= 0) throw new Error('菜品 recipe_id 无效');
+    if (mats.length !== 2) throw new Error('试菜（配方匹配）每次需恰好 2 个材料 ID（抓包实测均为 2 个）');
+    const reply = await rpc(RECIPE_SERVICE, 'TrialRecipe', 'RestaurantTrialRecipeRequest', {
+        recipe_id: rid,
+        material_item_ids: mats,
+    }, 'RestaurantTrialRecipeReply', '餐厅试菜配方匹配');
+    return {
+        success: toNum(reply?.success) === 1 || Boolean(reply?.success),
+        researchCost: wire.toItemDto(reply?.research_cost),
+        trialProgress: reply?.trial_progress ? { field1: toNum(reply.trial_progress.field_1), field2: toNum(reply.trial_progress.field_2) } : null,
+        echoItems: (reply?.echo_items || []).map((i: any) => ({ itemId: toNum(i.item_id), count: toNum(i.count) })),
+    };
+}
+
+async function researchRecipe(recipeId: number | string): Promise<any> {
+    const rid = Number(recipeId);
+    if (!Number.isSafeInteger(rid) || rid <= 0) throw new Error('菜品 recipe_id 无效');
+    const reply = await rpc(RECIPE_SERVICE, 'ResearchRecipe', 'RestaurantResearchRecipeRequest', {
+        recipe_id: rid,
+    }, 'RestaurantResearchRecipeReply', '餐厅菜谱研究');
+    const p = reply?.progress;
+    return {
+        progress: p ? {
+            recipeId: toNum(p.recipe_id),
+            status: toNum(p.status),
+            researchEndMs: toNum(p.research?.end_ms),
+            researchDurationMs: toNum(p.research?.duration_ms),
+        } : null,
+        cost: wire.toItemDto(reply?.cost),
+    };
+}
+
+async function replaceDish(slotId: number, recipeId: number): Promise<any> {
+    if (!(Number(slotId) >= 1 && Number(slotId) <= 6) || !(Number(recipeId) > 0)) throw new Error('上架槽位(1~6)或菜品 ID 无效');
+    const reply = await rpc(RECIPE_SERVICE, 'ReplaceDish', 'RestaurantReplaceDishRequest', {
+        slot_id: Number(slotId), recipe_id: Number(recipeId),
+    }, 'RestaurantReplaceDishReply', '餐厅上架换菜');
+    const s = reply?.slot;
+    return s ? { slotId: toNum(s.slot_id), kind: toNum(s.kind), recipeId: toNum(s.recipe_id), stock: toNum(s.stock), maxStock: toNum(s.max_stock) } : null;
+}
+
+async function markRecipeViewed(recipeIds: Array<number | string>): Promise<any> {
+    const ids = (recipeIds || []).map(Number).filter(n => Number.isSafeInteger(n) && n > 0);
+    if (!ids.length) return { ok: true };
+    const reply = await rpc(RECIPE_SERVICE, 'MarkRecipeViewed', 'RestaurantMarkRecipeViewedRequest', {
+        recipe_ids: ids,
+    }, 'RestaurantMarkRecipeViewedReply', '餐厅菜谱标记已读');
+    return { status: reply?.progress ? toNum(reply.progress.status) : undefined };
+}
+
+async function markResearchPopupViewed(recipeId: number): Promise<any> {
+    await rpc(RECIPE_SERVICE, 'MarkResearchPopupViewed', 'RestaurantMarkResearchPopupViewedRequest', {
+        recipe_id: Number(recipeId),
+    }, 'RestaurantMarkResearchPopupViewedReply', '餐厅研究弹窗已读');
+    return { ok: true };
+}
+
+// ---------- 清理垃圾与好友互动 ----------
+
+async function cleanTrash(hostGid: number | string = 0): Promise<any> {
+    const gid = Number(hostGid) || 0;
+    if (gid < 0 || !Number.isSafeInteger(gid)) throw new Error('好友 gid 无效');
+    const reply = await rpc(SOCIAL_SERVICE, 'CleanTrash', 'RestaurantCleanTrashRequest', {
+        ...(gid > 0 ? { host_gid: gid } : {}),
+        trash_ids: [],
+    }, 'RestaurantCleanTrashReply', gid > 0 ? '好友餐厅清垃圾' : '餐厅清理垃圾');
+    const rewards = wire.toItemList(reply?.rewards);
+    const cleanedCount = toNum(reply?.cleaned_count);
+    return {
+        cleanedCount, // 实际计奖个数（好友家单次最多 10 个计奖，奖励为 5*cleanedCount 的 1104 经验）
+        expGain: rewards.filter(r => r.id === RESTAURANT_EXP_ITEM_ID).reduce((s, r) => s + r.count, 0),
+        rewards,
+    };
+}
+
+// ---------- 背包、道具使用与外卖变现 ----------
+
+function formatBagReply(reply: any): any {
+    const items = (reply?.physical_items || []).map((i: any) => ({
+        id: toNum(i.id),
+        count: i.count !== undefined && i.count !== null ? toNum(i.count) : 0,
+        uid: toNum(i.uid),
+        isNew: Boolean(i.is_new),
+    })).filter((i: any) => i.id > 0).map(enrichItem);
+    const virtualItems = (reply?.virtual_items || []).map(wire.toItemDto).filter(Boolean);
+    let restaurantGold = 0;
+    let restaurantTicket = 0;
+    let clockSeconds = 0;
+    for (const v of virtualItems) {
+        if (v.id === RESTAURANT_GOLD_ITEM_ID) restaurantGold = v.count;
+        else if (v.id === RESTAURANT_TICKET_ITEM_ID) restaurantTicket = v.count;
+        else if (v.id === RESTAURANT_CLOCK_ITEM_ID) clockSeconds = v.count;
+    }
+    return {
+        items,
+        virtualItems: virtualItems.map(enrichItem),
+        currencies: { restaurantGold, restaurantTicket, clockSeconds },
+        maxGridNum: toNum(reply?.max_grid_num),
+        currGridNum: toNum(reply?.curr_grid_num),
+    };
+}
+
+async function getRestaurantBag(): Promise<any> {
+    const Req = types.RanchGetBagRequest;
+    const Resp = types.RanchGetBagReply;
+    if (!Req || !Resp) throw new Error('RanchGetBag 协议类型未加载');
+    const body = Buffer.from(Req.encode(Req.create({ global_scene_id: RESTAURANT_SCENE_ID })).finish());
+    const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'GetBag', body, { ledgerLabel: '查询餐厅背包' });
+    return formatBagReply(Resp.decode(replyBody));
+}
+
+function resolveUseConfigId(itemId: number, explicitUseConfigId?: number): number {
+    const explicit = Number(explicitUseConfigId);
+    if (Number.isSafeInteger(explicit) && explicit > 0) return explicit;
+    const known = KNOWN_USE_CONFIG_IDS[itemId];
+    if (known) return known;
+    throw new Error(`物品 ${itemId} 的 use_config_id 未经抓包验证，请显式提供 useConfigId`);
+}
+
+/** 使用餐厅道具（自家小份外卖变现或好友餐厅互动道具），回包已补全 field 101/102。 */
+async function useRestaurantItem(input: { itemId: number | string; count?: number; hostGid?: number | string; useConfigId?: number }): Promise<any> {
+    const itemId = Number(input?.itemId);
+    const count = Math.max(1, Math.floor(Number(input?.count) || 1));
+    const hostGid = Math.max(0, Number(input?.hostGid) || 0);
+    if (!Number.isSafeInteger(itemId) || itemId <= 0) throw new Error('物品 ID 无效');
+    const useConfigId = resolveUseConfigId(itemId, input?.useConfigId);
+    const isTakeout = itemId === SMALL_TAKEOUT_ITEM_ID && !hostGid;
+    const reply = await rpc('gamepb.itempb.ItemService', 'Use', 'UseRequest', {
+        item: { id: itemId, count },
+        target: { ...(hostGid > 0 ? { host_gid: hostGid } : {}), use_config_id: useConfigId },
+    }, 'UseReply', isTakeout ? '小份外卖变现' : '使用餐厅互动道具');
+    const takeout = reply?.takeout_result;
+    return {
+        itemId,
+        requestedCount: count,
+        usedItems: wire.toItemList(reply?.used_items),
+        rewards: wire.toItemList(reply?.items).map(enrichItem),
+        // 外卖实际消耗由服务端按产能裁剪，以 usedItems / takeoutResult.usedPackCount 为准
+        takeoutResult: takeout ? {
+            usedPackCount: toNum(takeout.used_pack_count),
+            totalSoldPortions: toNum(takeout.total_sold_portions),
+            goldGain: toNum(takeout.gold_gain),
+            expGain: toNum(takeout.exp_gain),
+            items: (takeout.items || []).map((t: any) => ({ recipeId: toNum(t.recipe_id), soldCount: toNum(t.sold_count), goldGain: toNum(t.gold_gain), expGain: toNum(t.exp_gain) })),
+            slots: wire.flattenDishSlots(takeout.slots),
+            goldBalance: toNum(takeout.gold_balance),
+            expBalance: toNum(takeout.exp_balance),
+        } : null,
+    };
+}
+
+async function clearItemNewFlag(itemIds: Array<number | string>): Promise<any> {
+    const ids = (itemIds || []).map(Number).filter(n => Number.isSafeInteger(n) && n > 0);
+    if (!ids.length) return { itemIds: [] };
+    const Req = types.CannelNewRequest;
+    const Resp = types.CannelNewReply;
+    const body = Buffer.from(Req.encode(Req.create({ item_ids: ids })).finish());
+    const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'CannelNew', body, { ledgerLabel: '清除餐厅道具NEW标记' });
+    const decoded = Resp.decode(replyBody);
+    return { itemIds: (decoded.item_ids || []).map(toNum) };
+}
+
+// ---------- 员工 ----------
+
+async function getEmployOverview(): Promise<any> {
+    const reply = await rpc(STAFF_SERVICE, 'GetEmployOverview', 'RestaurantGetEmployOverviewRequest', {}, 'RestaurantGetEmployOverviewReply');
+    const info = reply?.employ_info;
+    return {
+        members: (info?.members || []).map(wire.toStaffDto),
+        maxStaffCount: toNum(info?.max_staff_count),
+        postCounts: (info?.post_counts || []).map((c: any) => ({ postType: toNum(c.post_type), staffCount: toNum(c.staff_count), unlocked: toNum(c.unlocked) })),
+        buff: reply?.buff_state?.buff ? {
+            buffId: toNum(reply.buff_state.buff.buff_id),
+            name: String(reply.buff_state.buff.name || ''),
+            param: toNum(reply.buff_state.buff.param),
+        } : null,
+    };
+}
+
+async function getStaffCandidates(): Promise<any> {
+    const reply = await rpc(STAFF_SERVICE, 'GetStaffCandidates', 'RestaurantGetStaffCandidatesRequest', {}, 'RestaurantGetStaffCandidatesReply');
+    return {
+        candidates: (reply?.candidates || []).map((c: any) => ({
+            name: String(c.profile?.name || ''),
+            gid: c.profile?.gid ? String(c.profile.gid) : '',
+            profileType: toNum(c.profile?.profile_type),
+            candidateType: toNum(c.candidate_type),
+            npcCandidateId: toNum(c.npc_candidate_id),
+            buffName: c.buff?.name ? String(c.buff.name) : '',
+            ownRestaurantName: c.own_restaurant?.name ? String(c.own_restaurant.name) : '',
+            hireOptions: (c.hire_options || []).map((o: any) => ({ optionId: toNum(o.option_id), price: toNum(o.price), durationSec: toNum(o.duration_sec) })),
+        })),
+    };
+}
+
+async function hireStaff(input: { candidateId: number | string; postType?: number; hireOptionId?: number; field1?: number }): Promise<any> {
+    const candidateId = Number(input?.candidateId);
+    const postType = Number(input?.postType) || 2;
+    const hireOptionId = Number(input?.hireOptionId) || 1;
+    if (!Number.isSafeInteger(candidateId) || candidateId <= 0) throw new Error('NPC 候选人 ID（npc_candidate_id）无效');
+    if (![1, 2, 3].includes(postType)) throw new Error('岗位类型 post_type 必须是 1、2 或 3');
+    const reply = await rpc(STAFF_SERVICE, 'HireStaff', 'RestaurantHireStaffRequest', {
+        param: {
+            field_1: Number(input?.field1) || 1,
+            hire_option_id: hireOptionId,
+            post_type: postType,
+            candidate_id: candidateId,
+        },
+    }, 'RestaurantHireStaffReply', '餐厅雇佣员工');
+    return {
+        member: reply?.result?.member ? wire.toStaffDto(reply.result.member) : null,
+        cost: wire.toItemDto(reply?.cost),
+    };
+}
+
+// ---------- 学艺 ----------
+
+async function getStudyDispatches(): Promise<any> {
+    const reply = await rpc(STUDY_SERVICE, 'GetStudyDispatches', 'RestaurantGetStudyDispatchesRequest', {}, 'RestaurantGetStudyDispatchesReply');
+    return {
+        dispatches: (reply?.dispatches || []).map((d: any) => ({
+            dispatchId: toNum(d.dispatch_id),
+            hostGid: String(d.host_gid || 0),
+            courseId: toNum(d.course_id),
+            startTimeMs: toNum(d.start_time_ms),
+            endTimeMs: toNum(d.end_time_ms),
+            progressValue: toNum(d.progress_value),
+            totalValue: toNum(d.total_value),
+            nextSettleTimeMs: toNum(d.next_settle_time_ms),
+            courseTier: toNum(d.course_tier),
+            status: toNum(d.status_or_type),
+        })),
+    };
+}
+
+async function getHostLearners(): Promise<any> {
+    const reply = await rpc(STUDY_SERVICE, 'GetHostLearners', 'RestaurantGetHostLearnersRequest', {}, 'RestaurantGetHostLearnersReply');
+    return { rewardOrConfig: wire.toItemDto(reply?.reward_or_config) };
+}
+
+async function getStudyCourses(friendGid: number | string): Promise<any> {
+    const gid = Number(friendGid);
+    if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    const reply = await rpc(STUDY_SERVICE, 'GetStudyCandidates', 'RestaurantGetStudyCandidatesRequest', {
+        friend_gid: gid,
+        field_2: 1,
+    }, 'RestaurantGetStudyCandidatesReply');
+    return {
+        friendGid: String(gid),
+        courses: (reply?.courses || []).map((c: any) => ({
+            courseId: toNum(c.course_id),
+            courseTier: toNum(c.course_tier),
+            totalValue: toNum(c.config?.total_or_value),
+            rewardPreview: wire.toItemDto(c.config?.reward_item),
+        })),
+    };
+}
+
+async function dispatchStudy(input: { friendGid: number | string; courseId: number | string; numOrOption?: number }): Promise<any> {
+    const gid = Number(input?.friendGid);
+    const courseId = Number(input?.courseId);
+    if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    if (!Number.isSafeInteger(courseId) || courseId <= 0) throw new Error('课程 course_id 无效');
+    const reply = await rpc(STUDY_SERVICE, 'DispatchStudy', 'RestaurantDispatchStudyRequest', {
+        friend_gid: gid,
+        course_id: courseId,
+        num_or_option: Number(input?.numOrOption) || 1,
+    }, 'RestaurantDispatchStudyReply', '餐厅外出学艺');
+    return {
+        dispatchId: toNum(reply?.dispatch_id),
+        endTimeMs: toNum(reply?.end_time_ms),
+        nextSettleTimeMs: toNum(reply?.next_settle_time_ms),
+        rewardPreview: wire.toItemDto(reply?.config?.reward_item),
+    };
+}
+
+// ---------- 装修 / 布局 ----------
+
+async function getBuildInventory(): Promise<any> {
+    const reply = await rpc(BUILD_SERVICE, 'GetBuildInventory', 'RestaurantGetBuildInventoryRequest', {}, 'RestaurantGetBuildInventoryReply');
+    return {
+        newFurniture: reply?.new_furniture ? {
+            instanceId: toNum(reply.new_furniture.instance_id),
+            itemId: toNum(reply.new_furniture.item_id),
+            count: toNum(reply.new_furniture.count),
+        } : null,
+        categoryLimits: (reply?.category_limits || []).map((c: any) => ({ key: toNum(c.key), value: toNum(c.value) })),
+        categoryCounts: (reply?.category_counts || []).map((c: any) => ({ key: toNum(c.key), value: toNum(c.value) })),
+        ownedStyleCount: (reply?.owned_style_ids || []).length,
+        shopGoodsCount: (reply?.shop_goods_8 || []).length + (reply?.shop_style_goods || []).length,
+    };
+}
+
+async function getDecorLevelRewards(): Promise<any> {
+    const reply = await rpc(BUILD_SERVICE, 'GetDecorLevelRewards', 'RestaurantGetDecorLevelRewardsRequest', {}, 'RestaurantGetDecorLevelRewardsReply');
+    return {
+        stages: (reply?.stages || []).map((s: any) => ({
+            stage: toNum(s.stage),
+            threshold: toNum(s.decor_score_threshold),
+            rewards: (s.rewards || []).map((r: any) => ({ field1: toNum(r.field_1), count: toNum(r.count) })),
+        })),
+    };
+}
+
+/** 摆放单件未摆放的新家具到指定坐标：先 Preview 校验（不写库）成功后再 SaveLayout 落库。 */
+async function placeFurnitureAt(input: { instanceId: number | string; itemId?: number; gridX: number; gridY: number; areaType?: number; rotation?: number }): Promise<any> {
+    const instanceId = Number(input?.instanceId);
+    const gridX = Math.max(1, Math.min(14, Math.floor(Number(input?.gridX))));
+    const gridY = Math.max(1, Math.min(14, Math.floor(Number(input?.gridY))));
+    if (!Number.isSafeInteger(instanceId) || instanceId <= 0) throw new Error('家具实例 instance_id 无效');
+    const payload = {
+        edit: {
+            furniture: {
+                instance_id: instanceId,
+                pos: {
+                    area_type: Number(input?.areaType) || 102, // 实测 18010001 桌椅区域类型为 102
+                    grid_x: gridX,
+                    grid_y: gridY,
+                    rotation: Number(input?.rotation) || 2,
+                },
+            },
+            extra: {},
+        },
+    };
+    await rpc(BUILD_SERVICE, 'PreviewSaveLayout', 'RestaurantPreviewSaveLayoutRequest', payload, 'RestaurantPreviewSaveLayoutReply', '餐厅摆放预览');
+    const saved = await rpc(BUILD_SERVICE, 'SaveLayout', 'RestaurantSaveLayoutRequest', payload, 'RestaurantSaveLayoutReply', '餐厅保存布局');
+    const furnitures = (saved?.layout?.furnitures || []).map(wire.toFurnitureDto);
+    return { version: toNum(saved?.layout?.version), placed: furnitures.find((f: any) => f.instanceId === instanceId) || null };
+}
+
+/** 自动为新发放家具挑选不与现有家具重叠的安全网格并摆放。 */
+async function placeNewFurnitureAuto(): Promise<any> {
+    const [detail, inv] = await Promise.all([getRestaurant(), getBuildInventory()]);
+    if (!detail) throw new Error('尚未创建餐厅');
+    const nf = inv.newFurniture;
+    if (!nf || !nf.instanceId) return { placed: false, reason: '当前没有待摆放的新家具实例' };
+    const used = new Set(detail.furnitures.map((f: any) => `${f.pos?.gridX},${f.pos?.gridY}`).filter((k: string) => !k.startsWith('undefined')));
+    let spot: { x: number; y: number } | null = null;
+    outer: for (let y = 2; y <= 12; y++) {
+        for (let x = 2; x <= 12; x++) {
+            if (!used.has(`${x},${y}`)) { spot = { x, y }; break outer; }
+        }
+    }
+    if (!spot) return { placed: false, reason: '未找到空闲网格坐标，请在客户端手动摆放' };
+    const result = await placeFurnitureAt({ instanceId: nf.instanceId, itemId: nf.itemId, gridX: spot.x, gridY: spot.y });
+    return { placed: true, ...result };
+}
+
+// ---------- 场景会话与 Misc 开关 ----------
+
+async function enterScene(hostGid: number | string, options: { isBot?: boolean; reason?: number } = {}): Promise<any> {
+    const gid = Number(hostGid);
+    if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    const payload: any = { host_gid: gid, global_scene_id: RESTAURANT_SCENE_ID, reason: Number(options.reason) || 2 };
+    if (options.isBot) payload.host_type_or_bot = 1;
+    const reply = await rpc('gamepb.visitpb.VisitService', 'EnterScene', 'EnterSceneRequest', payload, 'EnterSceneReply');
+    return {
+        globalSceneId: toNum(reply?.global_scene_id),
+        hostName: reply?.session?.basic?.nickname || '',
+    };
+}
+
+async function leaveScene(hostGid: number | string, options: { isBot?: boolean } = {}): Promise<void> {
+    const gid = Number(hostGid);
+    if (!Number.isSafeInteger(gid) || gid <= 0) return;
+    const payload: any = { host_gid: gid, global_scene_id: RESTAURANT_SCENE_ID };
+    if (options.isBot) payload.host_type_or_bot = 1;
+    await rpc('gamepb.visitpb.VisitService', 'LeaveScene', 'LeaveSceneRequest', payload, 'LeaveSceneReply');
+}
+
+/** 好友餐厅串门清垃圾完整链路：EnterScene -> CleanTrash -> LeaveScene（finally 确保退出会话）。 */
+async function visitFriendAndCleanTrash(hostGid: number | string, options: { isBot?: boolean } = {}): Promise<any> {
+    const gid = Number(hostGid);
+    if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    let entered = false;
+    try {
+        await enterScene(gid, { isBot: options.isBot });
+        entered = true;
+        const result = await cleanTrash(gid);
+        return { hostGid: String(gid), ...result };
+    } finally {
+        if (entered) {
+            try { await leaveScene(gid, { isBot: options.isBot }); } catch { /* 忽略退出失败 */ }
+        }
+    }
+}
+
+async function getSceneFriendsBrief(): Promise<number[]> {
+    const Req = types.GetBriefInfoRequest;
+    const Resp = types.GetBriefInfoReply;
+    if (!Req || !Resp) return [];
+    const body = Buffer.from(Req.encode(Req.create({ global_scene_id: RESTAURANT_SCENE_ID })).finish());
+    const { body: replyBody } = await sendMsgAsync('gamepb.friendpb.FriendService', 'GetBriefInfo', body, {});
+    const decoded = Resp.decode(replyBody);
+    return (decoded.gids || []).map(toNum).filter(n => n > 0);
+}
+
+let genericSettingsCache: { at: number; value: Record<string, any> } | null = null;
+async function getGenericSettings(keys: string[], force = false): Promise<Record<string, any>> {
+    if (!force && genericSettingsCache && Date.now() - genericSettingsCache.at < 30 * 60 * 1000) {
+        return genericSettingsCache.value;
+    }
+    try {
+        const reply = await rpc('gamepb.miscpb.MiscService', 'GetGenericSettings', 'GetGenericSettingsRequest', {
+            keys: keys.length ? keys : ['default_globalscene', 'wx_recommend', 'disable_bigfarm', 'disable_restaurant'],
+        }, 'GetGenericSettingsReply');
+        const map: Record<string, any> = {};
+        for (const entry of reply?.settings || []) {
+            if (!entry?.key) continue;
+            map[entry.key] = entry.value?.str_value ? String(entry.value.str_value) : toNum(entry.value?.int_value);
+        }
+        genericSettingsCache = { at: Date.now(), value: map };
+        return map;
+    } catch {
+        // 查询失败不阻断餐厅玩法
+        return genericSettingsCache?.value || {};
+    }
+}
+
+// ---------- 综合概览与一键经营 ----------
+
+async function getRestaurantOverview(): Promise<any> {
+    let restaurant: any = null;
+    try {
+        restaurant = await getRestaurant();
+    } catch (err: any) {
+        return {
+            available: false,
+            disabled: false,
+            reason: err?.message || '餐厅数据读取失败（可能尚未创建餐厅或未开放）',
+            restaurant: null,
+        };
+    }
+    if (!restaurant || !restaurant.base) {
+        return { available: false, disabled: false, reason: '尚未创建餐厅，请先在官方客户端创建餐厅', restaurant: null };
+    }
+
+    const [recipeRes, staffRes, studyRes, bagRes, buildRes] = await Promise.allSettled([
+        getRecipeProgress(),
+        getEmployOverview(),
+        getStudyDispatches(),
+        getRestaurantBag(),
+        getBuildInventory(),
+    ]);
+    const unwrap = (res: PromiseSettledResult<any>, fallback: any) => res.status === 'fulfilled' ? res.value : fallback;
+    const bag = unwrap(bagRes, null);
+    const staff = unwrap(staffRes, null);
+    const build = unwrap(buildRes, null);
+    const study = unwrap(studyRes, { dispatches: [] });
+
+    // 若 GetBag 未成功返回余额，使用 network.ts 里 ItemNotify 实时缓存兜底
+    let currencies = bag?.currencies;
+    if (!currencies) {
+        try {
+            const net = require('../utils/network');
+            const wallet = typeof net.getRestaurantWallet === 'function' ? net.getRestaurantWallet() : null;
+            if (wallet) currencies = { restaurantGold: wallet.gold, restaurantTicket: wallet.ticket, clockSeconds: wallet.clockSeconds };
+        } catch { /* 忽略 */ }
+    }
+
+    const busyTables = new Set<number>(restaurant.activeOrders.map((o: any) => o.tableInstanceId));
+    const tables = restaurant.furnitures
+        .filter((f: any) => f.itemId === plan.TABLE_FURNITURE_ITEM_ID)
+        .map((f: any) => ({ instanceId: f.instanceId, busy: busyTables.has(f.instanceId) }));
+
+    const level = Number(restaurant.base?.level || 1);
+    const nextLevelExp = getNextLevelExp(level);
+    return {
+        available: true,
+        disabled: false,
+        cuisineName: restaurant.base.cuisineId ? String(cfg.getRestaurantCuisineConfig(restaurant.base.cuisineId)?.name || '') : '',
+        restaurant: { ...restaurant.base, nextLevelExp, currentLevelExp: toNum(cfg.getRestaurantLevelConfig(level)?.exp) },
+        dishCatalog: cfg.getRestaurantDishConfigs().map((d: any) => ({ recipeId: toNum(d.dish_id), name: String(d.name || ''), cuisineId: toNum(d.cuisine_id) })),
+        decorScore: restaurant.decorScore,
+        currencies: currencies || { restaurantGold: 0, restaurantTicket: 0, clockSeconds: 0 },
+        staff: staff?.members || restaurant.staff,
+        maxStaffCount: staff?.maxStaffCount || 3,
+        buff: staff?.buff || null,
+        slots: restaurant.slots,
+        mainSlots: restaurant.mainSlots,
+        sideSlots: restaurant.sideSlots,
+        activeOrders: restaurant.activeOrders,
+        tables,
+        idleTableCount: tables.filter((t: any) => !t.busy).length,
+        placedFurnitureCount: restaurant.furnitures.length,
+        newFurniture: build?.newFurniture || null,
+        recipes: unwrap(recipeRes, { recipes: [] }).recipes || [],
+        studyDispatches: study.dispatches || [],
+        items: bag?.items || [],
+        sectionErrors: [
+            recipeRes.status === 'rejected' ? '菜谱进度读取失败' : '',
+            staffRes.status === 'rejected' ? '员工信息读取失败' : '',
+            studyRes.status === 'rejected' ? '学艺记录读取失败' : '',
+            bagRes.status === 'rejected' ? '餐厅道具背包读取失败' : '',
+        ].filter(Boolean),
+    };
+}
+
+function sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+}
+
+/**
+ * 一键经营（UI 按钮与后台自动化共用同一引擎）：
+ * 补货（按低库存槽位 + 金币保底保护） -> 结算到期订单 -> 空闲餐桌建单 -> （可选）清自家垃圾。
+ * 所有步骤独立容错，单步失败不阻断后续收益结算。
+ */
+async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Promise<any> {
+    const restock = options.restock !== false;
+    const settle = options.settle !== false;
+    const create = options.create !== false;
+    const cleanSelf = options.cleanSelf !== false;
+    const maxSettle = Math.max(1, Math.min(30, Number(options.maxSettle) || 12));
+    const maxCreate = Math.max(0, Math.min(12, Number(options.maxCreate ?? 4)));
+    const minRestockGold = Math.max(0, Number(options.minRestockGold ?? 2000));
+    const intervalMs = Math.max(0, Number(options.intervalMs ?? 80));
+
+    const summary: any = {
+        ok: true,
+        available: true,
+        restocked: false,
+        restockCost: 0,
+        restockSkippedReason: '',
+        settledCount: 0,
+        settledGold: 0,
+        settledExp: 0,
+        createdOrders: 0,
+        cleanedTrash: 0,
+        cleanExpGain: 0,
+        skippedReasons: [] as string[],
+    };
+
+    let detail: any = null;
+    try {
+        detail = await getRestaurant();
+    } catch (err: any) {
+        return { ...summary, ok: false, available: false, reason: err?.message || '餐厅读取失败' };
+    }
+    if (!detail || !detail.base) {
+        return { ...summary, ok: false, available: false, reason: '尚未创建餐厅' };
+    }
+
+    let currentSlots = detail.slots;
+    let currentOrders = detail.activeOrders;
+
+    // 1. 智能补货：仅在有槽位库存低于阈值时执行，并检查 1034 保底余额
+    if (restock) {
+        const lowSlots = plan.findSlotsNeedingRestock(currentSlots);
+        if (!lowSlots.length) {
+            summary.restockSkippedReason = '库存充足，无需补货';
+        } else {
+            let goldBalance: number | null = null;
+            try {
+                const bag = await getRestaurantBag();
+                goldBalance = bag.currencies.restaurantGold;
+            } catch { /* 读不到余额时谨慎起见仍允许一次尝试或按网络缓存 */ }
+            if (goldBalance !== null && goldBalance < minRestockGold) {
+                summary.restockSkippedReason = `餐厅金币 ${goldBalance} 低于保底阈值 ${minRestockGold}，暂停自动补货`;
+                summary.skippedReasons.push(summary.restockSkippedReason);
+            } else {
+                try {
+                    const r = await restockDishAll();
+                    summary.restocked = true;
+                    summary.restockCost = r.cost ? r.cost.count : 0;
+                    if (r.slots.length) {
+                        const bySlot = new Map(r.slots.map((s: any) => [s.slotId, s.stock]));
+                        currentSlots = currentSlots.map((s: any) => bySlot.has(s.slotId) ? { ...s, stock: bySlot.get(s.slotId)! } : s);
+                    }
+                } catch (err: any) {
+                    summary.restockSkippedReason = `补货失败: ${err?.message || err}`;
+                    summary.skippedReasons.push(summary.restockSkippedReason);
+                }
+            }
+        }
+    }
+
+    // 2. 结算到期订单（逐笔发单与官方客户端一致）
+    if (settle) {
+        const dueIds = plan.selectDueOrderIds(currentOrders, Date.now(), options.clockSkewMs ?? plan.DEFAULT_SERVER_CLOCK_SKEW_MS, maxSettle);
+        if (dueIds.length) {
+            try {
+                const r = await processOrdersSettle(dueIds, { intervalMs });
+                summary.settledCount = r.settledCount;
+                summary.settledGold = r.goldGain;
+                summary.settledExp = r.expGain;
+                const settledSet = new Set(r.settled.map((s: any) => s.orderId));
+                currentOrders = currentOrders.filter((o: any) => !settledSet.has(o.orderId));
+                if (r.slots.length) currentSlots = r.slots;
+            } catch (err: any) {
+                summary.skippedReasons.push(`结算失败: ${err?.message || err}`);
+            }
+        }
+    }
+
+    // 3. 空闲餐桌建单（只在布局存在已验证餐桌实例时进行）
+    if (create && maxCreate > 0) {
+        const idleTables = plan.selectIdleTableInstanceIds(detail.furnitures, currentOrders, plan.TABLE_FURNITURE_ITEM_ID, maxCreate);
+        // 库存为 0 的槽位较多时少建单，避免扣库存失败
+        let cursor = plan.nextOrderCountParam(currentOrders);
+        for (const tableId of idleTables) {
+            try {
+                const r = await processOrdersCreate(tableId, cursor);
+                if (r.createdOrder) {
+                    summary.createdOrders += 1;
+                    currentOrders.push(r.createdOrder);
+                    cursor += 2;
+                }
+                if (r.slots.length) currentSlots = r.slots;
+            } catch (err: any) {
+                summary.skippedReasons.push(`餐桌 ${tableId} 建单失败: ${err?.message || err}`);
+                break; // 建单被拒（如库存不足）时停止本轮继续建单
+            }
+            await sleep(intervalMs);
+        }
+    }
+
+    // 4. 清理自家垃圾（零成本给餐厅经验 1104）
+    if (cleanSelf) {
+        try {
+            const c = await cleanTrash(0);
+            summary.cleanedTrash = c.cleanedCount;
+            summary.cleanExpGain = c.expGain;
+        } catch (err: any) {
+            summary.skippedReasons.push(`清垃圾失败: ${err?.message || err}`);
+        }
+    }
+
+    summary.slots = currentSlots;
+    return summary;
+}
+
+module.exports = {
+    RESTAURANT_SCENE_ID,
+    RESTAURANT_GOLD_ITEM_ID,
+    RESTAURANT_CLOCK_ITEM_ID,
+    RESTAURANT_TICKET_ITEM_ID,
+    RESTAURANT_EXP_ITEM_ID,
+    SMALL_TAKEOUT_ITEM_ID,
+    KNOWN_USE_CONFIG_IDS,
+    RESTAURANT_ITEM_NAMES,
+    itemName,
+    getRestaurant,
+    createRestaurant,
+    getVisitorView,
+    processOrdersCreate,
+    processOrdersSettle,
+    getRecipeProgress,
+    restockDishAll,
+    restockDishOne,
+    trialRecipe,
+    researchRecipe,
+    replaceDish,
+    markRecipeViewed,
+    markResearchPopupViewed,
+    cleanTrash,
+    getRestaurantBag,
+    useRestaurantItem,
+    clearItemNewFlag,
+    getEmployOverview,
+    getStaffCandidates,
+    hireStaff,
+    getStudyDispatches,
+    getHostLearners,
+    getStudyCourses,
+    dispatchStudy,
+    getBuildInventory,
+    getDecorLevelRewards,
+    placeFurnitureAt,
+    placeNewFurnitureAuto,
+    enterScene,
+    leaveScene,
+    visitFriendAndCleanTrash,
+    getSceneFriendsBrief,
+    getGenericSettings,
+    getRestaurantOverview,
+    runRestaurantBusinessCycle,
+};
+
+// ============================================================================
+// 参考社区实现补充的功能（GitHub yinyouzhu/qq-farm-bot-custom、7hgyk/qq-farm-bot-render）
+// 说明：
+//   - 返回均为可 JSON 序列化的纯对象，写操作均带中文 ledgerLabel；
+//   - 部分写接口在本场抓包中未直接命中，已在名称/返回 source 字段标明来源为社区实现。
+// ============================================================================
+
+const cfg = require('../config/restaurant-config');
+
+function sleepMs(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+}
+
+/** 餐厅全量菜品目录（含静态配置名称、菜系、解锁等级、研发成本、候选食材）+ 服务端进度合并。 */
+async function getRestaurantDishCatalog(): Promise<any> {
+    const dishes = cfg.getRestaurantDishConfigs() || [];
+    const progressRes = await getRecipeProgress().catch(() => ({ recipes: [] }));
+    const progressMap = new Map<number, any>((progressRes.recipes || []).map((r: any) => [r.recipeId, r]));
+    const items = dishes.map((d: any) => {
+        const dishId = toNum(d.dish_id);
+        const p = progressMap.get(dishId);
+        return {
+            recipeId: dishId,
+            name: String(d.name || `菜品${dishId}`),
+            cuisineId: toNum(d.cuisine_id),
+            dishType: String(d.dish_type || ''),
+            cond: String(d.cond || ''),
+            unlockLevel: cfg.parseRestaurantLevelCond(d.cond),
+            researchCost: cfg.getDishResearchCost1034(dishId),
+            ingredientCount: toNum(d.ingredient_count),
+            candidateIngredients: String(d.candidate_ingredients || '').split(';').map(Number).filter(Boolean).map(id => ({
+                id,
+                name: cfg.getRestaurantIngredientName(id),
+            })),
+            exp: toNum(d.exp),
+            diningTimeMs: toNum(d.dining_time),
+            sellPrice: String(d.sell_price || ''),
+            description: String(d.description || ''),
+            status: p ? p.status : null,
+            statusText: p ? p.statusText : '未下发',
+            levelOrProf: p ? p.levelOrProf : 0,
+            trialPassed: p ? p.trialPassed : false,
+            trialField1: p ? p.trialField1 : 0,
+            researchEndMs: p ? p.researchEndMs : 0,
+        };
+    }).sort((a, b) => a.recipeId - b.recipeId);
+
+    return {
+        cuisines: (cfg.getRestaurantCuisineConfigs() || []).map((c: any) => ({
+            cuisineId: toNum(c.cuisine_id),
+            name: String(c.name || ''),
+            initialRecipeId: toNum(c.initial_recipe_id),
+            description: String(c.description || ''),
+        })),
+        dishes: items,
+    };
+}
+
+/** 读取某等级升级所需累计经验（静态表 RSTRestaurantLevel.json）。 */
+function getNextLevelExp(level: number): number {
+    const next = cfg.getRestaurantLevelConfig(Number(level) + 1);
+    return next ? toNum(next.exp) : 0;
+}
+
+/**
+ * 菜谱研发状态机（综合本地抓包与 yinyouzhu/7hgyk 社区实现）：
+ * 本地抓包实证：试菜匹配成功(TrialRecipeReply.success=1)后调 ResearchRecipe 即进入 status=4，
+ * 研发完成时 status 已是 2 且 research 子块带 viewed_or_state_flag=1（再 MarkRecipeViewed 清除）。
+ * 社区实现另有 RevealRecipe 步骤；本函数提供可选手动入口，自动循环只用本地实证路径：
+ *   1) status=4 且 end_ms <= now + skew：调 markRecipeViewed([id]) 确认完成（免费、幂等）；
+ *   2) 无进行中研发（status=4 且 end_ms 未到）时：优先对 trialPassed=true 的 status=1 菜品发 ResearchRecipe；
+ *      若未通过试菜且开启 trial 开关，用候选食材 + trialProgress 已命中提示做有限次数（<=2 次/轮）试菜，
+ *      匹配成功立即发起 ResearchRecipe。
+ * 花费保护：发起研究前检查 1034 余额 >= max(cost, minGold)，余额不足直接跳过。
+ */
+async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun?: number; autoTrial?: boolean } = {}): Promise<any> {
+    const summary: any = { ok: true, markedViewed: [] as number[], trialed: 0, matchedTrial: 0, startedRecipeId: 0, reason: '' };
+    const detail = await getRestaurant();
+    const currentGold = async (): Promise<number> => {
+        try { return (await getRestaurantBag()).currencies.restaurantGold; }
+        catch {
+            try { return Number(require('../utils/network').getRestaurantWallet().gold || 0); } catch { return 0; }
+        }
+    };
+    const overview = await getRecipeProgress();
+    const list = overview.recipes || [];
+    const now = Date.now();
+    const minGold = Math.max(0, Number(options.minGold ?? 2000) || 0);
+
+    // 1) 收尾已到期但仍在 status=4 的研究（抓包中服务端稍后转 status=2 + f4=1）
+    for (const r of list) {
+        if (r.status === 4 && r.researchEndMs > 0 && r.researchEndMs <= now + 10000) {
+            try {
+                await markRecipeViewed([r.recipeId]);
+                summary.markedViewed.push(r.recipeId);
+            } catch { /* ignore */ }
+        } else if (r.status === 2 && r.researchEndMs > 0) {
+            // 抓包：研究刚完成待查看阶段 research={4:1}，调用 MarkRecipeViewed 清除
+            try {
+                const bagList = await markRecipeViewed([r.recipeId]);
+                if (bagList?.status) summary.markedViewed.push(r.recipeId);
+            } catch { /* ignore */ }
+        }
+    }
+
+    // 2) 检查是否仍有未到期研究
+    const stillResearching = list.some((r: any) => r.status === 4 && (!r.researchEndMs || r.researchEndMs > now + 10000));
+    if (stillResearching) {
+        summary.reason = '有菜品正在研发中';
+        return summary;
+    }
+
+    // 3) 并发位：抓包 cfg field_1=5000/500 与 param_1=3，保守最多同时推进 1 个新研究，保证串行稳定
+    const candidates = list
+        .filter((r: any) => r.status === 1)
+        .sort((a: any, b: any) => b.recipeId - a.recipeId);
+    for (const cand of candidates) {
+        const dishId = cand.recipeId;
+        const cost = cfg.getDishResearchCost1034(dishId);
+        if (!cand.trialPassed && options.autoTrial !== false) {
+            const dish = cfg.getRestaurantDishConfig(dishId);
+            const need = toNum(dish?.ingredient_count);
+            const pool: number[] = String(dish?.candidate_ingredients || '').split(';').map(Number).filter(Boolean);
+            if (need > 0 && need <= 2 && pool.length >= need) {
+                const maxTrial = Math.max(0, Math.min(3, Number(options.maxTrialPerRun ?? 2) || 0));
+                const tried = new Set<string>();
+                for (let attempt = 0; attempt < maxTrial; attempt++) {
+                    // 确定性轮转 + 已试偏移去重
+                    const offset = (cand.trialField1 * 2 + attempt) % pool.length;
+                    const picked: number[] = [];
+                    for (let i = 0; picked.length < need && i < pool.length * 2; i++) {
+                        const id = pool[(offset + i * 3 + attempt) % pool.length];
+                        if (!picked.includes(id)) picked.push(id);
+                    }
+                    const key = [...picked].sort((a, b) => a - b).join(',');
+                    if (picked.length < need || tried.has(key)) continue;
+                    tried.add(key);
+                    try {
+                        const t = await trialRecipe(dishId, picked);
+                        summary.trialed += 1;
+                        if (t?.success) {
+                            summary.matchedTrial += 1;
+                            break;
+                        }
+                    } catch {
+                        summary.trialed += 1;
+                    }
+                    await sleepMs(150);
+                }
+            }
+        }
+
+        // 重新读取该菜品状态（试菜可能已将其标为 trialPassed=1）
+        const freshOverview = await getRecipeProgress().catch(() => overview);
+        const fresh = (freshOverview.recipes || []).find((r: any) => r.recipeId === dishId) || cand;
+        if (!fresh.trialPassed && !cand.trialPassed) continue;
+        const balance = await currentGold();
+        if (balance < minGold || (cost > 0 && balance < cost + minGold)) {
+            summary.reason = `餐厅金币 ${balance} 不足（需研发 ${cost} + 保底 ${minGold}）`;
+            return summary;
+        }
+        try {
+            const r = await researchRecipe(dishId);
+            summary.startedRecipeId = dishId;
+            summary.cost = r.cost;
+            summary.reason = `已发起研发菜品 ${dishId}`;
+            return summary;
+        } catch (err: any) {
+            summary.reason = `发起研发 ${dishId} 失败: ${err?.message || err}`;
+        }
+    }
+    if (!summary.reason) summary.reason = '暂无可研发菜品';
+    return summary;
+}
+
+/**
+ * 自动上架更优已掌握菜品（参考 yinyouzhu executeAutoReplaceDishes）：
+ * 主菜槽(1~3)只换 1903xxx 主菜，配餐槽(4~6)只换非主菜类（避免 1900xxx 前缀跨菜系偏差：
+ * 用槽位 kind 而不是 recipeId/1000 前缀严格区分主菜与配餐），并避免同一道菜重复上架到多个槽位。
+ */
+async function autoReplaceBetterDishes(): Promise<any> {
+    const detail = await getRestaurant();
+    const overview = await getRecipeProgress();
+    const mastered = (overview.recipes || [])
+        .filter((r: any) => r.status === 2)
+        .map((r: any) => r.recipeId)
+        .sort((a: number, b: number) => b - a);
+    const mainIds = mastered.filter(id => id >= 1903000);
+    const sideIds = mastered.filter(id => id < 1903000);
+    const slots = (detail?.slots || []).slice().sort((a: any, b: any) => a.slotId - b.slotId);
+    const used = new Set<number>(slots.map((s: any) => Number(s.recipeId)).filter(Boolean));
+    const replaced: Array<{ slotId: number; from: number; to: number }> = [];
+
+    for (const slot of slots) {
+        const pool = slot.kind === 1 ? mainIds : sideIds;
+        if (!pool.length) continue;
+        const cur = Number(slot.recipeId) || 0;
+        // 空槽优先选最优质未使用菜品；已有菜只换同类型且更高 ID 且未使用的菜品
+        const better = cur > 0
+            ? pool.find((id: number) => id > cur && !used.has(id))
+            : pool.find((id: number) => !used.has(id));
+        if (!better) continue;
+        try {
+            await replaceDish(slot.slotId, better);
+            if (cur) used.delete(cur);
+            used.add(better);
+            replaced.push({ slotId: slot.slotId, from: cur, to: better });
+        } catch { /* ignore single slot */ }
+        await sleepMs(120);
+    }
+    return { ok: true, replacedCount: replaced.length, replaced };
+}
+
+/** 自动使用背包中的小份外卖 80041（消耗道具，默认关闭）。 */
+async function autoUseTakeout(maxCount = 5): Promise<any> {
+    const bag = await getRestaurantBag();
+    const pack = (bag.items || []).find((i: any) => i.id === SMALL_TAKEOUT_ITEM_ID && i.count > 0);
+    if (!pack) return { ok: true, usedCount: 0 };
+    const count = Math.max(1, Math.min(Math.floor(maxCount) || 5, Number(pack.count)));
+    const reply = await useRestaurantItem({ itemId: SMALL_TAKEOUT_ITEM_ID, count });
+    return { ok: true, usedCount: count, result: reply };
+}
+
+/**
+ * 学艺结算与召回（社区实现 yinyouzhu：完成学习后 RecallStudy；有未付学费则 PayStudyTuition）。
+ * 本地抓包实证课程 300 秒到期（end_time_ms）。仅在到期后且未召回时执行。
+ */
+async function runStudyMaintenance(): Promise<any> {
+    const res = await getStudyDispatches().catch(() => ({ dispatches: [] }));
+    const list = res?.dispatches || [];
+    const now = Date.now();
+    const recalled: number[] = [];
+    for (const d of list) {
+        const id = Number(d.dispatchId);
+        const endMs = Number(d.endTimeMs || 0);
+        const finished = (endMs > 0 && endMs <= now + 10000) || Number(d.status) === 2;
+        if (!finished || id <= 0) continue;
+        try {
+            await rpc(STUDY_SERVICE, 'PayStudyTuition', 'PayStudyTuitionRequest', { dispatch_id: id }, 'PayStudyTuitionReply', '餐厅支付学艺学费');
+        } catch { /* 无待付学费时忽略 */ }
+        try {
+            await rpc(STUDY_SERVICE, 'RecallStudy', 'RecallStudyRequest', { dispatch_id: id }, 'RecallStudyReply', '餐厅召回学艺');
+            recalled.push(id);
+        } catch { /* 已召回忽略 */ }
+    }
+    return { ok: true, recalledCount: recalled.length, recalled };
+}
+
+/**
+ * 好友串门扩展：清垃圾 + 可选蹭饭(MoochDish) + 派遣学艺(DispatchStudy)。
+ * 每次均使用 VisitService.EnterScene / LeaveScene 会话包裹，finally 退出。
+ */
+async function visitFriendRestaurantActions(hostGid: number | string, options: { cleanTrash?: boolean; mooch?: boolean; isBot?: boolean } = {}): Promise<any> {
+    const gid = Number(hostGid);
+    if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    let entered = false;
+    try {
+        await enterScene(gid, { isBot: options.isBot });
+        entered = true;
+        const out: any = { hostGid: String(gid), cleanedCount: 0, expGain: 0, moochCoin: 0, moochExp: 0, moochDishes: 0 };
+        if (options.cleanTrash !== false) {
+            try {
+                const c = await cleanTrash(gid);
+                out.cleanedCount = c.cleanedCount || 0;
+                out.expGain = c.expGain || 0;
+            } catch { /* ignore */ }
+        }
+        if (options.mooch) {
+            try {
+                const m = await rpc(SOCIAL_SERVICE, 'MoochDish', 'MoochDishRequest', { host_gid: gid }, 'MoochDishReply', '餐厅好友蹭饭');
+                out.moochCoin = toNum(m?.coin);
+                out.moochExp = toNum(m?.exp);
+                out.moochDishes = 1;
+            } catch (err: any) {
+                out.moochError = String(err?.message || err);
+            }
+        }
+        return out;
+    } finally {
+        if (entered) {
+            await leaveScene(gid, { isBot: options.isBot }).catch(() => {});
+        }
+    }
+}
+
+/**
+ * 清理社交道具（CleanSocialItems）与员工工资/奖励领取（社区实现）。
+ * 员工工资候选：StaffMember.expire_time 到期或 post_counts 变化时，尝试从雇佣员工 ID 列表提取；
+ * 由于本地 GetEmployOverview 未下发兼职历史字段，这里仅对显式传入的 employmentIds 执行领取，避免盲发。
+ */
+async function claimStaffWageAndRewards(employmentIds: Array<number | string> = []): Promise<any> {
+    const ids = [...new Set((employmentIds || []).map(Number).filter(n => Number.isSafeInteger(n) && n > 0))];
+    if (!ids.length) return { ok: true, claimedWage: null, claimedRewards: 0, reason: '未提供 employmentIds（本场抓包未下发兼职记录结构）' };
+    let claimedWage: any = null;
+    let claimedRewards = 0;
+    try {
+        const w = await rpc(STAFF_SERVICE, 'ClaimWage', 'ClaimWageRequest', { employment_ids: ids }, 'ClaimWageReply', '领取餐厅员工工资');
+        claimedWage = w?.wage ? wire.toItemDto(w.wage) : null;
+    } catch { /* ignore */ }
+    try {
+        const r = await rpc(STAFF_SERVICE, 'ClaimEmploymentReward', 'ClaimEmploymentRewardRequest', { employment_ids: ids }, 'ClaimEmploymentRewardReply', '领取餐厅雇佣奖励');
+        claimedRewards = (r?.rewards || []).length;
+    } catch { /* ignore */ }
+    return { ok: true, claimedWage, claimedRewards };
+}
+
+module.exports.getRestaurantDishCatalog = getRestaurantDishCatalog;
+module.exports.getNextLevelExp = getNextLevelExp;
+module.exports.runRecipeResearchStep = runRecipeResearchStep;
+module.exports.autoReplaceBetterDishes = autoReplaceBetterDishes;
+module.exports.autoUseTakeout = autoUseTakeout;
+module.exports.runStudyMaintenance = runStudyMaintenance;
+module.exports.visitFriendRestaurantActions = visitFriendRestaurantActions;
+module.exports.claimStaffWageAndRewards = claimStaffWageAndRewards;

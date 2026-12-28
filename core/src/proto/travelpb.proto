@@ -193,9 +193,31 @@ message GetTravelInfoReply {
     TravelData data = 1;
 }
 
+message GetTravelRedDotRequest {}
 message GetTravelRedDotReply {
-    bytes field_1 = 1;   // 空 bytes = 无红点
+    TravelRedDotInfo info = 1; // 红点快照 message（非 opaque bytes）
 }
+message TravelRedDotInfo {
+    string key = 1;                    // 功能入口 key，如 "hi"（MarkRedDot type=1 后清除）
+    TravelVisited city = 2;            // 关联城市游记信息
+    repeated int64 field_3 = 3 [packed = true]; // type=3 按 value 移除的列表项
+    int64 field_4 = 4;                 // type=4 清零的标志
+}
+message TravelRedDotMark {
+    int64 type = 1;   // 实测 1=入口 key(104/105)，2=city_id，3=列表项 value，4=清 field_4 标志(value=0)
+    int64 value = 2;
+}
+message MarkRedDotRequest { repeated TravelRedDotMark marks = 1; }
+message MarkRedDotReply { TravelRedDotInfo info = 1; }
+
+// 游历等级奖励面板读取（1.19 抓包回包 0a09 08f403 10dc0b 28e807）
+message GetTravelLevelBonusRequest {}
+message TravelLevelBonusData {
+    int64 field_1 = 1;   // 实测 500（语义未证实）
+    int64 field_2 = 2;   // 实测 1500
+    int64 field_5 = 5;   // 实测 1000
+}
+message GetTravelLevelBonusReply { TravelLevelBonusData bonus = 1; }
 
 // 领取宠物寄回的信件奖励。
 // 2026-12-11「信.har」实测：请求 {1: 1}（bodyLen 2），回包 {1: [{1: 1005, 2: 20}]}。

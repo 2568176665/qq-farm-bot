@@ -69,7 +69,12 @@ async function loadProto(): Promise<void> {
         getResourcePath('proto', 'closefriendpb.proto'),
         getResourcePath('proto', 'cardbookpb.proto'),
         getResourcePath('proto', 'travelpb.proto'),
+        getResourcePath('proto', 'milk-tea.proto'),
         getResourcePath('proto', 'friend-recall.proto'),
+        getResourcePath('proto', 'restaurantpb.proto'),
+        getResourcePath('proto', 'restaurant-activities.proto'),
+        getResourcePath('proto', 'systemopenpb.proto'),
+        getResourcePath('proto', 'tipspb.proto'),
     ], { keepCase: true });
 
     // 网关
@@ -595,6 +600,88 @@ async function loadProto(): Promise<void> {
     types.ActiviesChangeNotify = root.lookupType('gamepb.activitypb.ActiviesChangeNotify');
     types.SkinChangeNotify = root.lookupType('gamepb.skinpb.SkinChangeNotify');
     types.WeatherChangeNotify = root.lookupType('gamepb.weatherpb.WeatherChangeNotify');
+
+    // 餐厅玩法（package gamepb.restaurantpb）：
+    // 原名已以 Restaurant 开头的保持原名，其余加 Restaurant 前缀，避免污染 types 全局短名。
+    for (const messageType of (root as any).lookup('gamepb.restaurantpb').nestedArray) {
+        if (messageType instanceof protobufModule.Type) {
+            const key = messageType.name.startsWith('Restaurant') ? messageType.name : `Restaurant${messageType.name}`;
+            types[key] = messageType as protobuf.Type;
+        }
+    }
+
+    // 餐厅相关新活动（package gamepb.activitypb，独立字段解析器，不占用 ActivityData.122）
+    for (const name of [
+        'RestaurantActivityOperateRequest',
+        'OpenTaskClaimReq',
+        'TaskTierClaimReq',
+        'TaskTierClaimRsp',
+        'InviteGiftClaimAllReq',
+        'InviteGiftClaimAllRsp',
+        'BoomOrderTrackClaimReq',
+        'BoomOrderSyncReq',
+        'BoomOrderStateRef',
+        'ReunionQueryReq',
+        'OpenTaskClaimRsp',
+        'RestaurantActivityReplyExt',
+        'OpenTaskItem',
+        'OpenMilestoneItem',
+        'OpenTaskBody',
+        'BoomOrderCondition',
+        'BoomOrderTier',
+        'BoomOrderTrack',
+        'BoomOrderData',
+        'ReunionTierExtra',
+        'ReunionTier',
+        'ReunionGroupGift',
+        'RestaurantReunionData',
+    ]) {
+        types[name] = root.lookupType(`gamepb.activitypb.${name}`);
+    }
+    if (!types.ClaimGrowthFundRsp) types.ClaimGrowthFundRsp = root.lookupType('gamepb.activitypb.ClaimGrowthFundRsp');
+
+    // 全局场景、系统解锁、提示横幅与其他补齐的 RPC/推送类型
+    for (const [pkg, names] of [
+        ['gamepb.globalscenepb', ['GetPlayerSceneInfoRequest', 'GetPlayerSceneInfoReply', 'GlobalSceneStateEntry', 'GlobalSceneStateNotify']],
+        ['gamepb.systemopenpb', ['SystemUnlockNotify', 'SystemUnlockEntry']],
+        ['gamepb.tipspb', ['TipsNotify']],
+        ['gamepb.visitpb', ['EnterSceneRequest', 'EnterSceneReply', 'LeaveSceneRequest', 'LeaveSceneReply']],
+        // 餐厅社区补充 RPC（原名已带 Restaurant 前缀的由 restaurantpb 循环自动注册，这里补齐其余短名）
+        ['gamepb.restaurantpb', [
+            'RenameRestaurantRequest', 'RenameRestaurantReply', 'SetRestaurantCharacterRequest', 'SetRestaurantCharacterReply',
+            'RestaurantSceneExtData', 'RenameLayoutRequest', 'RenameLayoutReply', 'SwitchLayoutRequest', 'SwitchLayoutReply',
+            'ExpandLayoutRequest', 'ExpandLayoutReply', 'UpgradeFurnitureRequest', 'UpgradeFurnitureReply',
+            'GetLayoutSetRequest', 'GetLayoutSetReply', 'GetLayoutRequest', 'GetLayoutReply',
+            'SelectCuisineRequest', 'SelectCuisineReply', 'SpeedUpRecipeResearchRequest', 'SpeedUpRecipeResearchReply',
+            'RevealRecipeRequest', 'RevealRecipeReply', 'RecycleDishRequest', 'RecycleDishReply',
+            'ClaimWageRequest', 'ClaimWageReply', 'ClaimEmploymentRewardRequest', 'ClaimEmploymentRewardReply',
+            'ChangeStaffJobRequest', 'ChangeStaffJobReply', 'DismissStaffRequest', 'DismissStaffReply', 'PreviewDismissStaffRequest', 'PreviewDismissStaffReply',
+            'MoochDishRequest', 'MoochDishReply', 'CleanSocialItemsRequest', 'CleanSocialItemsReply',
+            'TrustCheckDecideRequest', 'TrustCheckDecideReply', 'RecallStudyRequest', 'RecallStudyReply',
+            'PayStudyTuitionRequest', 'PayStudyTuitionReply',
+        ]],
+        ['gamepb.friendpb', ['SetPlaymateEnabledRequest', 'SetPlaymateEnabledReply', 'GetBriefInfoRequest', 'GetBriefInfoReply']],
+        ['gamepb.miscpb', ['GetGenericSettingsRequest', 'GetGenericSettingsReply', 'GenericSettingEntry', 'GenericSettingValue']],
+        ['gamepb.userpb', ['ReportForegroundRequest', 'ReportForegroundReply']],
+        ['gamepb.guidepb', ['WeakGuideNodeCompleteResult']],
+        ['gamepb.cardbookpb', ['GetCardBookRedDotRequest', 'GetCardBookRedDotReply', 'CardBookChangedNotify', 'CardBookRedDotNotify']],
+        ['gamepb.collectionpb', ['GetFriendCollectionsRequest', 'GetFriendCollectionsReply']],
+        ['gamepb.ranchdecorpb', ['RanchDecorRewardNotify']],
+    ] as Array<[string, string[]]>) {
+        for (const name of names) {
+            if (!types[name]) types[name] = root.lookupType(`${pkg}.${name}`);
+        }
+    }
+
+    // 宠物旅行新增红点/等级奖励类型（Travel 前缀避免与其它服务冲突）
+    types.TravelGetTravelRedDotRequest = root.lookupType('gamepb.travelpb.GetTravelRedDotRequest');
+    types.TravelMarkRedDotRequest = root.lookupType('gamepb.travelpb.MarkRedDotRequest');
+    types.TravelMarkRedDotReply = root.lookupType('gamepb.travelpb.MarkRedDotReply');
+    types.TravelRedDotInfo = root.lookupType('gamepb.travelpb.TravelRedDotInfo');
+    types.TravelRedDotMark = root.lookupType('gamepb.travelpb.TravelRedDotMark');
+    types.TravelGetTravelLevelBonusRequest = root.lookupType('gamepb.travelpb.GetTravelLevelBonusRequest');
+    types.TravelGetTravelLevelBonusReply = root.lookupType('gamepb.travelpb.GetTravelLevelBonusReply');
+    types.TravelLevelBonusData = root.lookupType('gamepb.travelpb.TravelLevelBonusData');
 
     // Proto 加载完成
     log('系统', 'Protobuf 定义加载完成');

@@ -17,4 +17,27 @@ message PlayerSceneLoginReply {
     // These initial snapshots are refreshed through existing farm services.
     bytes farm_scene_ext_data = 10;
     bytes big_farm_scene_ext_data = 11;
+    bytes restaurant_scene_ext_data = 12; // global_scene_id=3（餐厅）时下发，内含餐厅场景扩展快照
+}
+
+// GetPlayerSceneInfo / GlobalSceneStateNotify（1.19 抓包实测共享同一快照线格式）
+message GetPlayerSceneInfoRequest {}
+
+message GlobalSceneStateEntry {
+    int32 global_scene_id = 1; // 1=农场，3=餐厅（2 已解锁但本次未登录）
+    int32 state = 2;           // 实测均为 1
+}
+
+message GetPlayerSceneInfoReply {
+    int32 current_scene_id = 1;                        // 当前所在场景 ID
+    int32 field_2 = 2;                                 // 实测 1
+    repeated int32 unlocked_scene_ids = 3 [packed = true]; // 已解锁场景 ID 列表
+    repeated GlobalSceneStateEntry scene_states = 4;
+}
+
+message GlobalSceneStateNotify {
+    int32 current_scene_id = 1;
+    int32 field_2 = 2;
+    repeated int32 unlocked_scene_ids = 3 [packed = true];
+    repeated GlobalSceneStateEntry scene_states = 4;
 }

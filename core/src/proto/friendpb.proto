@@ -208,3 +208,18 @@ message FriendApplicationReceivedNotify {
 message FriendAddedNotify {
     repeated GameFriend friends = 1;
 }
+
+// 同玩开关（1.19 抓包 4 次实测均传 false，hex 0800；官方在场景好友列表拉取后同步关闭同玩，非进餐厅前置必需项）
+message SetPlaymateEnabledRequest {
+    bool enabled = 1;
+}
+message SetPlaymateEnabledReply {}
+
+// 按全局场景获取可互动/场景好友 gid 精简列表（field 1 是 global_scene_id 1 或 3，不是 gid）
+message GetBriefInfoRequest {
+    int32 global_scene_id = 1;
+}
+message GetBriefInfoReply {
+    repeated int64 gids = 1 [packed = true];
+    int32 global_scene_id = 2;
+}

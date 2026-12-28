@@ -153,6 +153,10 @@ message ShareInfo {
     bool is_claimed = 2;
 }
 
+// 客户端切回前台上报（1.19 抓包：空请求 -> 空回包）
+message ReportForegroundRequest {}
+message ReportForegroundReply {}
+
 message BasicExtraInfo {
     string token = 1;
 }

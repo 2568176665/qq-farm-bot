@@ -222,6 +222,109 @@ function createDataProvider(options: DataProviderOptions) {
         markCloseFriendApplicationsViewed: (accountRef: string, gids: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'markCloseFriendApplicationsViewed', gids)
         ),
+        // 餐厅玩法（1.19 抓包补齐；协议详见 docs/restaurant-protocols.md）
+        getRestaurantOverview: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantOverview')
+        ),
+        getRestaurantActivitySnapshot: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantActivitySnapshot')
+        ),
+        getRestaurantRecipes: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantRecipes')
+        ),
+        getRestaurantEmployOverview: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantEmployOverview')
+        ),
+        getRestaurantStaffCandidates: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStaffCandidates')
+        ),
+        getRestaurantStudy: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStudy')
+        ),
+        getRestaurantBuild: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantBuild')
+        ),
+        getRestaurantDishCatalog: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantDishCatalog')
+        ),
+        claimRestaurantOpenMilestones: (accountRef: string, tierId?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantOpenMilestones', tierId || 0)
+        ),
+        claimRestaurantReunionInvite: (accountRef: string, tierIds?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantReunionInvite', tierIds || [])
+        ),
+        runRestaurantResearchStep: (accountRef: string, input?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'runRestaurantResearchStep', input || {})
+        ),
+        autoReplaceRestaurantDishes: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'autoReplaceRestaurantDishes')
+        ),
+        autoUseRestaurantTakeout: (accountRef: string, maxCount?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'autoUseRestaurantTakeout', maxCount)
+        ),
+        runRestaurantStudyMaintenance: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'runRestaurantStudyMaintenance')
+        ),
+        moochFriendRestaurant: (accountRef: string, hostGid: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'moochFriendRestaurant', hostGid)
+        ),
+        claimRestaurantStaffWage: (accountRef: string, employmentIds?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantStaffWage', employmentIds || [])
+        ),
+        getRestaurantVisitorView: (accountRef: string, hostGid: unknown, sourceFlag?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantVisitorView', hostGid, sourceFlag)
+        ),
+        createRestaurant: (accountRef: string, name: unknown, cuisineId?: unknown, templateId?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'createRestaurant', name, cuisineId, templateId)
+        ),
+        runRestaurantCycle: (accountRef: string, options?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'runRestaurantCycle', options || {})
+        ),
+        restockRestaurantDish: (accountRef: string, input?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'restockRestaurantDish', input || {})
+        ),
+        settleRestaurantOrders: (accountRef: string, orderIds: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'settleRestaurantOrders', orderIds)
+        ),
+        createRestaurantOrder: (accountRef: string, tableInstanceId: unknown, countParam?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'createRestaurantOrder', tableInstanceId, countParam)
+        ),
+        replaceRestaurantDish: (accountRef: string, slotId: unknown, recipeId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'replaceRestaurantDish', slotId, recipeId)
+        ),
+        researchRestaurantRecipe: (accountRef: string, recipeId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'researchRestaurantRecipe', recipeId)
+        ),
+        trialRestaurantRecipe: (accountRef: string, recipeId: unknown, materialIds: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'trialRestaurantRecipe', recipeId, materialIds)
+        ),
+        claimRestaurantOpenTasks: (accountRef: string, taskId?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantOpenTasks', taskId || 0)
+        ),
+        claimRestaurantBoomTiers: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantBoomTiers')
+        ),
+        queryRestaurantReunion: (accountRef: string) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'queryRestaurantReunion')
+        ),
+        cleanRestaurantTrash: (accountRef: string, hostGid?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'cleanRestaurantTrash', hostGid || 0)
+        ),
+        visitFriendRestaurant: (accountRef: string, hostGid: unknown, options?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'visitFriendRestaurant', hostGid, options || {})
+        ),
+        placeRestaurantFurniture: (accountRef: string, input?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'placeRestaurantFurniture', input || {})
+        ),
+        hireRestaurantStaff: (accountRef: string, input: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'hireRestaurantStaff', input || {})
+        ),
+        dispatchRestaurantStudy: (accountRef: string, input: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'dispatchRestaurantStudy', input || {})
+        ),
+        useRestaurantItem: (accountRef: string, input: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'useRestaurantItem', input || {})
+        ),
         doFriendOp: (accountRef: string, gid: number, opType: string) => callWorkerApi(resolveAccountRefId(accountRef), 'doFriendOp', gid, opType, true),
         delFriend: (accountRef: string, gid: number) => callWorkerApi(resolveAccountRefId(accountRef), 'delFriend', gid),
         getBag: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getBag'),

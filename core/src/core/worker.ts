@@ -632,6 +632,7 @@ function startBusinessLoops(): void {
     startTravelTimer(workerScheduler, () => loginReady);
     startFriendRecallTimer();
     startCloseFriendTimer();
+    startRestaurantTimer();
     startSnowWishTimer();
 }
 
@@ -885,6 +886,35 @@ function startCloseFriendTimer(): void {
     });
 }
 
+// 餐厅经营自动化：首跑延后 90s，避免刚登录与农场主循环挤在一起。
+const RESTAURANT_FIRST_RUN_DELAY_MS = 90 * 1000;
+
+function stopRestaurantTimer(): void {
+    workerScheduler.clear('restaurant_interval');
+    workerScheduler.clear('restaurant_first_run');
+}
+
+function runRestaurantTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const automation = getAutomation();
+    const { checkRestaurantTick, isRestaurantAutomationEnabled } = require('../services/restaurant-auto');
+    if (!isRestaurantAutomationEnabled(automation)) return Promise.resolve();
+    return checkRestaurantTick(automation).then(() => undefined);
+}
+
+function startRestaurantTimer(): void {
+    const { restaurantAutoIntervalMs, isRestaurantAutomationEnabled } = require('../services/restaurant-auto');
+    stopRestaurantTimer();
+    if (!loginReady || !isRestaurantAutomationEnabled(getAutomation())) return;
+    const intervalMs = restaurantAutoIntervalMs(getAutomation());
+    workerScheduler.setTimeoutTask('restaurant_first_run', RESTAURANT_FIRST_RUN_DELAY_MS, () => {
+        runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+    });
+    workerScheduler.setIntervalTask('restaurant_interval', intervalMs, () => {
+        runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
+    });
+}
+
 function runMysteryShopTick(): Promise<void> {
     if (!loginReady) return Promise.resolve();
     const {
@@ -985,6 +1015,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             startQingMeiTimer();
             startTravelTimer(workerScheduler, () => loginReady);
             startCloseFriendTimer();
+            startRestaurantTimer();
             startSnowWishTimer();
             // 雪乡围炉开关刚改动时立即跑一次，不用等 15 分钟；关掉全部开关则只清理定时器。
             if (require('../services/snow-wish-auto').snowWishAutoConfigChanged(prevAuto, nextAuto)) {
@@ -1002,6 +1033,14 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                     const { isCloseFriendAutomationEnabled } = require('../services/close-friend-auto');
                     if (!isCloseFriendAutomationEnabled(getAutomation())) return;
                     runExclusiveAutomationTask('close_friend', runCloseFriendTick).catch(() => null);
+                });
+            }
+            if (require('../services/restaurant-auto').restaurantAutoConfigChanged(prevAuto, nextAuto)) {
+                workerScheduler.setTimeoutTask('restaurant_after_save', 800, () => {
+                    if (!loginReady) return;
+                    const { isRestaurantAutomationEnabled } = require('../services/restaurant-auto');
+                    if (!isRestaurantAutomationEnabled(getAutomation())) return;
+                    runExclusiveAutomationTask('restaurant', runRestaurantTick).catch(() => null);
                 });
             }
         }
@@ -1375,6 +1414,15 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
     'getRareShop',
     'getMysteryShop',
     'getCloseFriendOverview',
+    'getRestaurantOverview',
+    'getRestaurantActivitySnapshot',
+    'getRestaurantRecipes',
+    'getRestaurantEmployOverview',
+    'getRestaurantStaffCandidates',
+    'getRestaurantStudy',
+    'getRestaurantBuild',
+    'getRestaurantDishCatalog',
+    'getRestaurantDishes',
     'queryYishuHuanfuCatalog',
     'queryYishuHuanfuRecords',
     'queryYishuHuanfuShop',
@@ -1514,6 +1562,112 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'operateMsgBoard':
                     result = await require('../services/msgboard').operateMsgBoard(args[0], args[1] || {});
+                    break;
+                case 'getRestaurantDishCatalog':
+                case 'getRestaurantDishes':
+                    result = await require('../services/restaurant').getRestaurantDishCatalog();
+                    break;
+                case 'claimRestaurantOpenMilestones':
+                    result = await require('../services/restaurant-activity').claimOpenTaskMilestones(args[0] || 0);
+                    break;
+                case 'claimRestaurantReunionInvite':
+                    result = await require('../services/restaurant-activity').claimReunionInviteGifts(args[0] || []);
+                    break;
+                case 'runRestaurantResearchStep':
+                    result = await require('../services/restaurant').runRecipeResearchStep(args[0] || {});
+                    break;
+                case 'autoReplaceRestaurantDishes':
+                    result = await require('../services/restaurant').autoReplaceBetterDishes();
+                    break;
+                case 'autoUseRestaurantTakeout':
+                    result = await require('../services/restaurant').autoUseTakeout(args[0]);
+                    break;
+                case 'runRestaurantStudyMaintenance':
+                    result = await require('../services/restaurant').runStudyMaintenance();
+                    break;
+                case 'moochFriendRestaurant':
+                    result = await require('../services/restaurant').visitFriendRestaurantActions(args[0], { cleanTrash: false, mooch: true });
+                    break;
+                case 'claimRestaurantStaffWage':
+                    result = await require('../services/restaurant').claimStaffWageAndRewards(args[0] || []);
+                    break;
+                case 'getRestaurantOverview':
+                    result = await require('../services/restaurant').getRestaurantOverview();
+                    break;
+                case 'getRestaurantActivitySnapshot':
+                    result = await require('../services/restaurant-activity').getRestaurantActivitySnapshot();
+                    break;
+                case 'getRestaurantRecipes':
+                    result = await require('../services/restaurant').getRecipeProgress();
+                    break;
+                case 'getRestaurantEmployOverview':
+                    result = await require('../services/restaurant').getEmployOverview();
+                    break;
+                case 'getRestaurantStaffCandidates':
+                    result = await require('../services/restaurant').getStaffCandidates();
+                    break;
+                case 'getRestaurantStudy':
+                    result = await require('../services/restaurant').getStudyDispatches();
+                    break;
+                case 'getRestaurantBuild':
+                    result = await require('../services/restaurant').getBuildInventory();
+                    break;
+                case 'createRestaurant':
+                    result = await require('../services/restaurant').createRestaurant(args[0], args[1], args[2]);
+                    break;
+                case 'runRestaurantCycle':
+                    result = await require('../services/restaurant').runRestaurantBusinessCycle(args[0] || {});
+                    break;
+                case 'restockRestaurantDish':
+                    if (args[0] && args[0].slotId) result = await require('../services/restaurant').restockDishOne(args[0].slotId, args[0].recipeId, args[0].count);
+                    else result = await require('../services/restaurant').restockDishAll();
+                    break;
+                case 'settleRestaurantOrders':
+                    result = await require('../services/restaurant').processOrdersSettle(args[0]);
+                    break;
+                case 'createRestaurantOrder':
+                    result = await require('../services/restaurant').processOrdersCreate(args[0], args[1]);
+                    break;
+                case 'replaceRestaurantDish':
+                    result = await require('../services/restaurant').replaceDish(args[0], args[1]);
+                    break;
+                case 'researchRestaurantRecipe':
+                    result = await require('../services/restaurant').researchRecipe(args[0]);
+                    break;
+                case 'trialRestaurantRecipe':
+                    result = await require('../services/restaurant').trialRecipe(args[0], args[1] || []);
+                    break;
+                case 'claimRestaurantOpenTasks':
+                    result = await require('../services/restaurant-activity').claimOpenTaskRewards(args[0] || 0);
+                    break;
+                case 'claimRestaurantBoomTiers':
+                    result = await require('../services/restaurant-activity').claimBoomOrderTiers();
+                    break;
+                case 'queryRestaurantReunion':
+                    result = await require('../services/restaurant-activity').queryReunionActivity();
+                    break;
+                case 'cleanRestaurantTrash':
+                    result = await require('../services/restaurant').cleanTrash(args[0] || 0);
+                    break;
+                case 'visitFriendRestaurant':
+                    result = await require('../services/restaurant').visitFriendAndCleanTrash(args[0], args[1] || {});
+                    break;
+                case 'placeRestaurantFurniture':
+                    result = args[0] && args[0].instanceId
+                        ? await require('../services/restaurant').placeFurnitureAt(args[0])
+                        : await require('../services/restaurant').placeNewFurnitureAuto();
+                    break;
+                case 'hireRestaurantStaff':
+                    result = await require('../services/restaurant').hireStaff(args[0] || {});
+                    break;
+                case 'dispatchRestaurantStudy':
+                    result = await require('../services/restaurant').dispatchStudy(args[0] || {});
+                    break;
+                case 'useRestaurantItem':
+                    result = await require('../services/restaurant').useRestaurantItem(args[0] || {});
+                    break;
+                case 'getRestaurantVisitorView':
+                    result = await require('../services/restaurant').getVisitorView(args[0], args[1] || 0);
                     break;
                 case 'getCloseFriendOverview':
                     result = await require('../services/close-friend').getCloseFriendOverview({ force: args[0] === true });

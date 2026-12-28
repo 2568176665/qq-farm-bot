@@ -103,6 +103,16 @@ message ProductsHasChangedNotify {
 
 // Empty in the captured purchase flow. Its presence tells the client to refresh
 // any views that depend on the player's current mall needs.
+// 商城需求/限购状态刷新推送：1.19 抓包实测全部内容在顶层 field 10（tag 0x52），共 3 个条目
 message NeedNotify {
+  repeated MallNeedEntry needs = 10;
+}
+
+message MallNeedEntry {
   int32 need_type = 1;
+  MallNeedDetail detail = 2;
+}
+
+message MallNeedDetail {
+  repeated int32 ids = 1 [packed = true];
 }

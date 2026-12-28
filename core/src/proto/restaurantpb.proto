@@ -1,0 +1,831 @@
+syntax = "proto3";
+
+package gamepb.restaurantpb;
+
+import "corepb.proto";
+
+// ============================================================================
+// QQ 农场「餐厅」玩法协议（package gamepb.restaurantpb）
+// 依据官方客户端 1.19.0.2_20261228 实机协议监听抓包逆向整理。
+//
+// 核心场景与货币约定（抓包交叉实证）：
+//   - global_scene_id = 3 为餐厅场景（1 = 农场，2 已解锁但本次未登录）。
+//   - 物品 1034 = 餐厅金币（独立物品余额，走 ItemNotify / GetBag.virtual_items）；
+//   - 物品 1035 = 时钟加速秒数（商城“时钟(1小时)” = 1035×3600）；
+//   - 物品 1036 = 餐厅点券（区别于农场点券 1002、钻石 1004）；
+//   - 物品 1104 = 餐厅累计经验（只增不减，与 RestaurantBase.total_exp 完全相等）；
+//     RestaurantBase.level（field 2）才是餐厅等级。
+//   - 主菜 recipe_id 为 1903xxx（槽位 1~3，kind=1），配餐为 1900xxx（槽位 4~6，kind=2）。
+//   - 餐桌家具 item_id = 18010001（8 位配置 ID）；PlacedFurniture.instance_id 为摆放实例 ID，
+//     ProcessOrders 模式 A 的 table_instance_id 即传该餐桌实例 ID（一桌一单）。
+//
+// 兼容性原则：未完全确认 wire 类型的观测字段不在此声明，protobufjs 会自动跳过未知字段。
+// ============================================================================
+
+// ---------- 基础结构 ----------
+
+message RestaurantBase {
+    string name = 1;             // 餐厅名，如 "岭南食坊"
+    uint32 level = 2;            // 餐厅等级（实测 1~7，好友店 9/11）
+    uint64 total_exp = 3;        // 累计餐厅经验（与物品 1104 余额逐点相等）
+    uint64 created_at_ms = 4;    // 开店时间（毫秒，服务端时钟）
+    uint32 status = 5;           // 实测 1（营业中，推断）
+    // field 6 为菜系/角色设置子消息（本店实测 {field 3: cuisine_id}，如 1803 表示菜系 3；好友店字段 5 实测为菜系 varint）
+    CuisineCharacterSetting setting = 6;
+}
+
+message CuisineCharacterSetting {
+    uint32 cuisine_id = 3;   // 实测 {field_3: 3}（菜系 ID 3）
+}
+
+message VisitorRestaurantBase {
+    string name = 1;
+    uint32 level = 2;
+    uint64 total_exp = 3;
+    uint64 created_at_ms = 4;
+    uint32 field_5 = 5;          // 实测 2/3，语义待考
+    uint32 field_6 = 6;          // 实测 2
+    uint32 field_7 = 7;          // 实测 1
+    uint32 score_or_grade = 8;   // 实测 2794 等（疑似装修评分，推断）
+    uint32 field_9 = 9;
+}
+
+message StaffProfile {
+    int64 gid = 1;               // 好友 gid（好友员工才有）；NPC/初始员工无
+    string name = 2;             // 员工名字：小树、小果、严小盐、蔡香香等
+    string avatar_url = 3;       // 头像 URL（好友员工有）
+    uint32 npc_model_id = 4;     // NPC 角色配置 ID（严小盐 115、蔡香香 116 等）
+    uint32 profile_type = 5;     // 1 = NPC/初始员工，2 = 好友玩家
+}
+
+message StaffMember {
+    uint32 slot_index = 1;       // 槽位序号（1..max_staff_count）
+    StaffProfile profile = 2;
+    uint32 post_type = 3;        // 岗位类型（1/2/3，对应 HireStaff 的 post_type）
+    int64 expire_time = 5;       // 雇佣到期秒级时间戳（限时员工有，初始员工无）
+    uint32 hire_option_id = 6;   // 雇佣时长档位 ID（1=6h, 2=12h, 3=24h）
+    uint32 candidate_id = 7;     // 候选人配置 ID（NPC = Candidate.npc_candidate_id）
+    uint64 staff_instance_uid = 9; // 限时雇佣员工实例 ID
+}
+
+message StaffBuffInfo {
+    uint32 buff_id = 1;          // “精打细算”=1，“言传身教”=2（推断）
+    uint32 field_2 = 2;
+    uint32 param = 3;            // 实测 100
+    int64 start_time = 4;        // 秒级
+    string name = 5;             // 技能名
+    int64 end_time = 6;          // 秒级
+    uint32 level_or_param = 7;
+    uint32 field_8 = 8;
+    int64 refresh_time = 10;
+}
+
+message DishSlots {
+    repeated DishSlot main_slots = 1;  // 主菜槽（slot_id 1~3，kind=1）
+    repeated DishSlot side_slots = 2;  // 配餐槽（slot_id 4~6，kind=2）
+}
+
+message DishSlot {
+    uint32 slot_id = 1;          // 1,2,3 主菜；4,5,6 配餐
+    uint32 group_id = 2;         // 实测 1 或 2
+    uint32 kind = 3;             // 1=主菜槽，2=配餐槽
+    uint64 recipe_id = 4;        // 当前上架菜品 ID（空槽省略）
+    uint32 stock = 5;            // 当前库存份数（0 时 proto3 省略）
+    uint32 max_stock = 6;        // 库存上限（40/60/150/300/450/600/800...）
+}
+
+message ActiveOrder {
+    uint32 order_id = 1;         // 自增订单号
+    uint64 table_instance_id = 2; // 承接该订单的餐桌家具实例 ID（实测 140/99/177/178/179）
+    uint64 main_recipe_id = 3;   // 主菜 recipe_id
+    uint64 side_recipe_id = 4;   // 配餐 recipe_id（无上架配餐省略）
+    uint64 start_ms = 5;         // 制作开始时间 ms（服务端时钟）
+    uint64 end_ms = 6;           // 制作完成时间 ms（实测 +5s 或 +25s）
+    uint32 count_param = 7;      // 建单请求透传参数（原样存储，不影响结算单价）
+}
+
+message BusinessForecast {
+    uint64 ts_ms = 1;            // 预测参考时间戳 ms
+    uint64 metric_2 = 2;
+    uint64 metric_3 = 3;
+    uint32 metric_4 = 4;
+}
+
+// ---------- 布局与家具 ----------
+
+message FurniturePos {
+    uint32 area_type = 1;        // 放置区域类型（18010001 实测 102，18020001 为 101 等）
+    uint32 grid_x = 2;           // 网格坐标（实测 2..14）
+    uint32 grid_y = 3;
+    uint32 rotation = 4;         // 朝向（实测 1 或 2）
+}
+
+message PlacedFurniture {
+    uint64 instance_id = 1;      // 家具摆放实例唯一 ID（初始 1..176，新发放递增 177+）
+    uint64 item_id = 2;          // 8 位家具配置 ID，如 18010001
+    uint32 state_or_count = 3;   // 实测恒 1
+    FurniturePos pos = 4;
+    FurnitureStyleRef style_ref = 5; // 可选款式引用（部分家具携带）
+}
+
+message FurnitureStyleRef {
+    uint64 style_id = 1;         // 12 位款式 ID
+}
+
+message FloorCover {
+    uint64 cover_id = 1;         // 12 位地板/地毯款式 ID
+    repeated uint64 cell_indices = 2 [packed = true]; // 格索引编码 a*10000+b
+}
+
+message RestaurantLayout {
+    uint32 area_or_floor_id = 1; // 实测 1
+    uint32 layout_slot = 3;      // 实测 1
+    int64 update_time = 5;       // 更新时间（秒，服务端时钟）
+    uint32 version = 6;          // 布局版本号，每次 SaveLayout 递增
+    repeated PlacedFurniture furnitures = 7;
+    repeated FloorCover floor_covers = 8;
+}
+
+// ---------- 店铺详情与访客视图 ----------
+
+message DetailPair {
+    uint32 field_1 = 1;
+    uint32 field_2 = 2;
+}
+
+message RestaurantStats {
+    uint64 decor_score = 1;      // 装修值（实测随摆放 498->554->610->666 增长）
+    uint64 metric_2 = 2;
+    uint64 metric_4 = 4;
+    uint64 metric_5 = 5;
+    uint64 metric_6 = 6;         // 实测恒 6200（与装修第 2 档门槛同值）
+}
+
+message RestaurantDetail {
+    RestaurantBase base = 1;
+    uint32 scene_type = 2;                 // 实测 2
+    repeated StaffMember staff = 3;
+    DishSlots slots = 4;
+    repeated ActiveOrder active_orders = 5;
+    RestaurantLayout layout = 6;
+    DetailPair extra_7 = 7;
+    RestaurantStats stats = 8;
+    BusinessForecast forecast = 10;
+}
+
+message StudyLearnerEntry {
+    StaffProfile profile = 1;    // 学习者本人 profile（gid/name）
+    uint32 field_2 = 2;
+    uint64 course_id = 3;        // 学习课程 ID（如 1902003 / 1903003）
+    uint32 value_4 = 4;          // 实测 720 等
+    uint32 value_5 = 5;
+    uint64 end_time_ms = 6;      // 学习结束时间 ms（与 DispatchStudy 回包一致）
+}
+
+message VisitorRestaurantView {
+    VisitorRestaurantBase base = 1;
+    repeated StaffMember staff = 2;
+    RestaurantLayout layout = 3;
+    DetailPair extra_4 = 4;
+    repeated StudyLearnerEntry learners = 5;
+    DishSlots slots = 6;
+    BusinessForecast forecast = 7;
+    DetailPair extra_8 = 8;
+    VisitorSocialPanel social = 9;
+}
+
+message MoochStatus {
+    uint32 status = 1;
+    uint64 expire_ts_ms = 3;
+    uint32 count_4 = 4;
+    uint32 count_5 = 5;
+}
+
+message VisitorHelpRecord {
+    uint64 record_id = 1;
+    int64 operator_gid = 2;
+    corepb.Item item = 3;
+    uint32 value = 4;
+}
+
+message ItemUseInteractRecord {
+    uint32 seq = 1;
+    uint32 item_id = 2;
+    int64 host_gid = 3;
+    uint64 expire_ts_sec = 4;
+    uint32 use_config_id = 5;
+    uint32 value_6 = 6;
+    uint32 value_7 = 7;
+    string avatar_url = 8;
+}
+
+message VisitorSocialPanel {
+    MoochStatus mooch_status = 1;
+    repeated VisitorHelpRecord help_records = 2;
+    repeated ItemUseInteractRecord item_use_logs = 3;
+}
+
+// ---------- RestaurantService ----------
+
+message GetRestaurantRequest {}
+message GetRestaurantReply { RestaurantDetail data = 1; }
+
+message CreateRestaurantRequest {
+    string name = 1;             // 餐厅名
+    uint32 cuisine_id = 2;       // 菜系/主题 ID（实测 3）
+    uint32 template_id = 3;      // 初始模板 ID（实测 1）
+}
+message CreateRestaurantReply { RestaurantDetail data = 1; }
+
+message GetRestaurantVisitorViewRequest {
+    int64 host_gid = 1;          // 目标餐厅主人 gid
+    uint32 source_flag = 2;      // 可选，访问 BOT 时实测为 1
+}
+message GetRestaurantVisitorViewReply { VisitorRestaurantView data = 1; }
+
+// ---------- RestaurantOrderService ----------
+
+message OrderCreateParam {
+    uint64 table_instance_id = 1; // 空闲餐桌家具实例 ID（item_id=18010001 的 PlacedFurniture.instance_id）
+    uint32 count_param = 2;       // 数量/客流计数参数（实测 3~81，单调递增）
+}
+
+message ProcessOrdersRequest {
+    OrderCreateParam create = 1;  // 模式 A（接单）：填写 create，order_ids 留空
+    repeated uint64 order_ids = 2 [packed = true]; // 模式 B（结算）：填写待结算 order_id 列表
+    uint64 client_ts_ms = 3;      // 客户端毫秒时间戳
+}
+
+message SettledOrderResult {
+    uint32 order_id = 1;
+    uint64 table_instance_id = 2;
+    uint64 main_recipe_id = 3;
+    uint32 gold_gain = 4;        // 本次获得餐厅金币（1034）
+    uint32 exp_gain = 5;         // 本次获得餐厅经验（1104）
+    uint64 side_recipe_id = 6;   // 配餐 recipe_id
+}
+
+message ProcessOrdersOrderSync {
+    uint32 field_2 = 2;          // 实测恒 1000（field 1 线格式未完全确定，省略）
+    uint32 field_3 = 3;          // 实测恒 3
+}
+
+message ProcessOrdersReply {
+    ActiveOrder created_order = 1;               // 模式 A 返回新订单
+    repeated SettledOrderResult settled = 3;     // 模式 B 返回结算结果
+    DishSlots slots = 5;                         // 最新槽位库存快照
+    ProcessOrdersOrderSync extra = 6;
+}
+
+// ---------- RestaurantRecipeService ----------
+
+message GetAllRecipeProgressRequest {}
+message GetAllRecipeProgressReply {
+    uint32 param_1 = 1;                     // 实测恒 3（疑似并发研究位上限，推断）
+    repeated RecipeProgressEntry recipes = 3; // 线格式 {1: key_recipe_id, 2: RecipeProgress}，与 map entry 同构
+    RecipeGlobalCfg cfg = 4;                // 实测 {5000, 500}
+}
+message RecipeProgressEntry {
+    uint64 key = 1;
+    RecipeProgress progress = 2;
+}
+message RecipeGlobalCfg {
+    uint32 field_1 = 1;          // 5000
+    uint32 field_2 = 2;          // 500
+}
+
+message RecipeProgress {
+    uint32 recipe_id = 1;
+    uint32 status = 2;           // 1=已解锁可试菜/待研究，2=已掌握可上架，4=研究中（实测状态迁移）
+    uint32 new_flag = 3;         // 研究刚完成待查看时为 1
+    uint32 level_or_prof = 4;    // 实测 3、1
+    ResearchTimer research = 6;  // 研究中为起止计时；完成未读阶段为 {viewed_or_state_flag:1}
+    TrialProgress trial = 7;     // 试菜进度
+    uint32 trial_passed = 8;     // 试菜通过后为 1
+}
+message ResearchTimer {
+    uint64 start_ms = 1;
+    uint32 duration_ms = 2;      // 实测 10000 / 60000 / 300000
+    uint64 end_ms = 3;
+    uint32 viewed_or_state_flag = 4; // 研究完成未读阶段的 {4:1}
+}
+message TrialProgress {
+    uint32 field_1 = 1;          // 试菜进度计数 1..3
+    uint32 field_2 = 2;          // 试菜通过标志 1
+}
+
+message TrialRecipeRequest {
+    uint64 recipe_id = 1;
+    repeated uint64 material_item_ids = 2 [packed = true]; // 实测每次 2 个食材/材料 ID
+}
+message TrialRecipeReply {
+    uint32 success = 1;                  // 配方匹配成功为 1（对应 TipsNotify“配方匹配成功！”），失败省略
+    repeated TrialEchoItem echo_items = 2; // 未通过时回显项
+    corepb.Item research_cost = 3;       // 成功时返回研究费用预览 {1034, cost}（本步不扣款）
+    TrialProgress trial_progress = 4;
+}
+message TrialEchoItem {
+    uint64 item_id = 1;
+    uint32 count = 2;
+}
+
+message ResearchRecipeRequest { uint64 recipe_id = 1; }
+message ResearchRecipeReply {
+    RecipeProgress progress = 1;
+    corepb.Item cost = 2;        // 实际扣除的餐厅金币 {id:1034, count}
+}
+
+message RestockOneParam {
+    uint32 slot_id = 1;
+    uint64 recipe_id = 2;
+    uint32 count = 3;
+}
+message RestockDishRequest {
+    RestockOneParam one = 1;     // 单槽补货
+    RestockAllParam restock_all = 2; // 一键全补：传 {}（线格式 12 00）
+}
+message RestockAllParam {}
+message RestockDishReply {
+    repeated DishSlot slots = 1; // 更新后的槽位（全补返回多个）
+    corepb.Item cost = 2;        // 实扣餐厅金币 {1034, cost}（免费补货时无此字段）
+}
+
+message ReplaceDishRequest {
+    uint32 slot_id = 1;
+    uint64 recipe_id = 2;
+}
+message ReplaceDishReply { DishSlot slot = 1; }
+
+message MarkRecipeViewedRequest { repeated uint64 recipe_ids = 1 [packed = true]; }
+message MarkRecipeViewedReply { RecipeProgress progress = 1; }
+message MarkResearchableRedDotRequest { repeated uint64 recipe_ids = 1 [packed = true]; }
+message MarkResearchableRedDotReply {}
+message MarkResearchPopupViewedRequest { uint64 recipe_id = 1; } // 注意：单值 varint，不是 packed
+message MarkResearchPopupViewedReply {}
+
+// ---------- RestaurantBuildService ----------
+
+message GetBuildInventoryRequest {}
+message NewBuildFurniture {
+    uint64 instance_id = 1;      // 新获得、尚未摆放的家具实例 ID
+    uint64 item_id = 2;
+    uint32 count = 3;
+}
+message BuildGoodsCond {
+    uint32 cond_type = 1;        // 实测 7（推断餐厅等级解锁条件）
+    uint32 cond_value = 2;       // 解锁等级阈值
+}
+message BuildShopGoods {
+    uint64 goods_id = 1;         // 货架商品 ID（40001.. 或 50001..）
+    uint32 price = 3;
+    uint32 limit_count = 4;
+    uint64 item_id = 6;
+    uint32 count = 7;
+    BuildGoodsCond unlock_cond = 8;
+    int64 start_time = 12;       // Go 零值 -62135596800
+    int64 end_time = 13;
+}
+message CategoryKV {
+    uint32 key = 1;
+    uint32 value = 2;
+}
+message GetBuildInventoryReply {
+    NewBuildFurniture new_furniture = 1;        // 待摆放新家具提示（摆放后清空）
+    repeated BuildShopGoods shop_goods_8 = 2;   // 商城货架（非已有背包）
+    repeated CategoryKV category_limits = 3;    // 当前等级各类别摆放上限
+    repeated CategoryKV category_counts = 4;    // 各类别拥有统计
+    repeated uint64 owned_style_ids = 5 [packed = true];
+    repeated BuildShopGoods shop_style_goods = 6; // 款式商城货架
+}
+
+message GetFurnitureLimitsRequest {}
+message FurnitureCategoryLimit {
+    uint32 category = 1;         // 实测 1/2/7
+    uint32 max_count = 2;
+}
+message FurnitureLimitByLevel {
+    uint32 level = 1;            // 餐厅等级 1..100
+    repeated FurnitureCategoryLimit limits = 2;
+}
+message GetFurnitureLimitsReply { repeated FurnitureLimitByLevel level_limits = 1; }
+
+message GetDecorLevelRewardsRequest {}
+message DecorRewardItem {
+    uint32 field_1 = 1;          // 实测 1 或 2（奖励类型或占位 ID，语义待考）
+    uint32 count = 2;            // 100~900
+}
+message DecorLevelRewardStage {
+    uint32 stage = 1;            // 装修档次 1..10
+    uint32 decor_score_threshold = 2; // 门槛装修值（第 1 档 0，第 2 档起 6200...）
+    repeated DecorRewardItem rewards = 3;
+}
+message GetDecorLevelRewardsReply { repeated DecorLevelRewardStage stages = 1; }
+
+message BuildRedDotIds {
+    repeated uint64 goods_item_ids = 3 [packed = true]; // 对应 GetBuildInventory.shop_goods_8 item_id
+    repeated uint64 style_item_ids = 4 [packed = true]; // 对应 shop_style_goods 12 位 item_id
+}
+message BuildRedDotNotify { BuildRedDotIds red_dot = 1; }
+
+message MarkBuildViewedRequest { BuildRedDotIds ids = 1; }
+message MarkBuildViewedReply {}
+
+message FurniturePlacementEdit {
+    uint64 instance_id = 1;      // 家具实例 ID（请求省略 item_id，服务端按实例补全）
+    FurniturePos pos = 3;        // 注意字段号是 3
+}
+message LayoutEditExtra {}
+message LayoutEditPayload {
+    FurniturePlacementEdit furniture = 1;
+    LayoutEditExtra extra = 3;   // 客户端显式传空 {}
+}
+message PreviewSaveLayoutRequest { LayoutEditPayload edit = 2; } // 注意顶层字段号是 2
+message FurniturePlacementView {
+    uint64 instance_id = 1;
+    uint64 item_id = 2;
+    FurniturePos pos = 3;
+}
+message PlacementResultWrapper { FurniturePlacementView furniture = 1; }
+message DecorScorePreview {
+    uint32 before_score = 1;
+    uint32 after_score = 2;
+    uint32 field_3 = 3;
+    uint32 field_4 = 4;
+}
+message PreviewSaveLayoutReply {
+    PlacementResultWrapper result = 1;
+    DecorScorePreview decor_preview = 6;
+}
+message SaveLayoutRequest { LayoutEditPayload edit = 2; }
+message SaveLayoutReply { RestaurantLayout layout = 1; } // 服务端合并后的完整布局
+
+// ---------- RestaurantStaffService ----------
+
+message RelatedRestaurantInfo {
+    string name = 1;
+    uint32 level = 2;
+    int64 update_or_create_ms = 4;
+    uint32 field_5 = 5;
+    uint32 field_6 = 6;
+    uint32 field_7 = 7;
+    uint32 field_8 = 8;
+}
+
+message HirePriceOption {
+    uint32 option_id = 1;        // 1/2/3
+    uint32 price = 2;            // 价格（1034 餐厅金币，NPC 336/672/1344）
+    uint32 duration_sec = 3;     // 21600/43200/86400
+}
+
+message StaffCandidate {
+    StaffProfile profile = 1;
+    RelatedRestaurantInfo own_restaurant = 2;
+    StaffBuffInfo buff = 3;
+    uint32 candidate_type = 4;         // 1=NPC，2=好友玩家
+    int64 status_timestamp = 5;
+    RelatedRestaurantInfo employer_restaurant = 6;
+    repeated HirePriceOption hire_options = 7;
+    uint32 source_type = 8;
+    uint32 npc_candidate_id = 9;       // NPC 候选人配置 ID（HireStaff 用此值；好友候选人无此字段）
+}
+
+message PostStaffCount {
+    uint32 post_type = 1;
+    uint32 staff_count = 2;
+    uint32 unlocked = 3;
+}
+
+message EmployInfo {
+    repeated StaffMember members = 1;
+    uint32 max_staff_count = 2;  // 实测 3
+    repeated PostStaffCount post_counts = 3; // 按岗位类型统计在职人数
+}
+
+message RestaurantBuffState {
+    uint32 state = 1;
+    StaffBuffInfo buff = 4;
+}
+
+message GetEmployOverviewRequest {}
+message GetEmployOverviewReply {
+    EmployInfo employ_info = 1;
+    RestaurantBuffState buff_state = 2;
+}
+
+message GetStaffCandidatesRequest {}
+message GetStaffCandidatesReply { repeated StaffCandidate candidates = 1; }
+
+message GetEmploymentRecordsRequest {}
+message GetEmploymentRecordsReply {} // 本场 6 次全为 0 字节空回包
+
+message HireStaffParam {
+    uint32 field_1 = 1;          // 实测 1（候选人类型/页签参数，非最终槽位号）
+    uint32 hire_option_id = 3;   // 时长档位 ID（对应 HirePriceOption.option_id）
+    uint32 post_type = 4;        // 岗位类型（写入 StaffMember.post_type）
+    uint64 candidate_id = 6;     // NPC 候选人 ID（StaffCandidate.npc_candidate_id），非列表下标
+}
+message HireStaffRequest { HireStaffParam param = 1; }
+
+message HireResultInfo {
+    uint32 field_1 = 1;
+    uint64 candidate_id = 2;
+    StaffMember member = 4;
+}
+message HireStaffReply {
+    HireResultInfo result = 1;
+    corepb.Item cost = 2;        // 实扣 {1034, 336}
+}
+
+// ---------- RestaurantStudyService ----------
+
+message StudyCourseConfig {
+    uint32 total_or_value = 1;   // 360 或 720
+    uint32 tier = 2;             // 1 或 2
+    corepb.Item reward_item = 3; // 实测 {1034, 300/600}（派遣未扣此款，推断为收益/奖励预览）
+}
+
+message StudyDispatchInfo {
+    uint64 dispatch_id = 1;
+    uint32 count_or_num = 2;
+    int64 host_gid = 3;          // 目标好友 gid
+    uint64 course_id = 4;        // 学习课程 ID（1902001~1902003）
+    int64 start_time_ms = 5;
+    uint64 progress_value = 6;   // 随学习递增的进度值
+    uint64 total_value = 7;      // 720 等
+    int64 end_time_ms = 8;       // start + 300000ms（5 分钟）
+    uint32 course_tier = 9;
+    int64 next_settle_time_ms = 12; // start + 30000ms
+    uint32 status_or_type = 15;  // 实测进行中为 1
+}
+
+message GetStudyDispatchesRequest {}
+message GetStudyDispatchesReply { repeated StudyDispatchInfo dispatches = 1; }
+
+message GetHostLearnersRequest {}
+message GetHostLearnersReply {
+    // field 1/2 本场未出现（无好友来我家学艺），不做字段号断言
+    corepb.Item reward_or_config = 3; // 恒 {1034, 10000} 静态参数
+}
+
+message GetStudyCandidatesRequest {
+    int64 friend_gid = 1;        // 目标好友 gid
+    uint32 field_2 = 2;          // 实测 1
+}
+message StudyCourseCandidate {
+    uint64 course_id = 1;        // 课程配置 ID：1902001/1902002/1902003
+    uint32 course_tier = 3;
+    StudyCourseConfig config = 4;
+}
+message GetStudyCandidatesReply { repeated StudyCourseCandidate courses = 1; }
+
+message DispatchStudyRequest {
+    int64 friend_gid = 1;        // 目标好友 gid
+    uint64 course_id = 2;        // 课程 ID
+    uint32 num_or_option = 3;    // 实测 1
+}
+message DispatchStudyReply {
+    uint64 dispatch_id = 1;
+    StudyCourseConfig config = 2;
+    int64 end_time_ms = 3;
+    int64 next_settle_time_ms = 4;
+}
+
+// ---------- RestaurantSocialService ----------
+
+message CleanTrashRequest {
+    int64 host_gid = 1;          // 目标好友餐厅 gid；清理自己家省略（0）
+    repeated uint32 trash_ids = 2 [packed = true]; // 空列表 = 一键全清
+}
+message TrashReward { corepb.Item item = 1; }
+message TrashCleanDetail {
+    uint32 trash_id = 1;
+    TrashReward reward = 2;
+}
+message CleanTrashReply {
+    repeated corepb.Item rewards = 2;        // 配置展示奖励（注意好友家最多计奖 10 份）
+    uint32 cleaned_count = 3;                // 实际计奖个数（经验入账 = 5 * cleaned_count）
+    repeated TrashCleanDetail details = 4;
+}
+
+// ---------- UseReply 餐厅扩展结果（由 itempb.UseReply 的 field 101 / 102 引用） ----------
+
+message TakeoutSoldItem {
+    uint64 recipe_id = 1;
+    uint32 sold_count = 2;
+    uint32 gold_gain = 3;
+    uint32 exp_gain = 4;
+}
+message RestaurantTakeoutUseResult {
+    uint32 used_pack_count = 1;  // 实际使用的外卖道具个数（服务端会按产能裁剪，可能小于请求数）
+    uint32 total_sold_portions = 2; // 售出菜品总份数
+    uint32 gold_gain = 3;        // 本次餐厅金币收益（1034）
+    uint32 exp_gain = 4;         // 本次餐厅经验收益（1104）
+    repeated TakeoutSoldItem items = 5;
+    DishSlots slots = 6;         // 售出后的槽位库存快照
+    uint64 gold_balance = 7;     // 操作后 1034 最新余额
+    uint64 exp_balance = 8;      // 操作后 1104 最新累计经验
+}
+message RestaurantSocialUseResult {
+    repeated VisitorHelpRecord help_records = 1;
+    uint32 extra_2 = 2;
+    repeated ItemUseInteractRecord item_use_logs = 3;
+}
+
+// ---------- 推送（Notify） ----------
+
+message BusinessForecastNotify { BusinessForecast forecast = 1; }
+message RecipeRedDotNotify { repeated uint32 recipe_ids = 1 [packed = true]; }
+message RecipeResearchCompletedNotify { repeated uint32 recipe_ids = 1 [packed = true]; }
+
+message CapacityUpgrade {
+    uint32 kind = 1;
+    uint32 old_max = 2;
+    uint32 new_max = 3;
+}
+message LevelUpRewardInfo {
+    repeated CapacityUpgrade capacity_updates = 5;      // 容量上限提升参数
+    repeated uint64 unlocked_recipe_ids = 6 [packed = true]; // 本次新解锁 recipe_ids
+}
+message RestaurantLevelUpNotify {
+    int64 owner_gid = 1;             // 本机 gid
+    RestaurantDetail restaurant = 2; // 升级后的完整店铺数据（同 GetRestaurantReply.data）
+    LevelUpRewardInfo info = 3;
+}
+
+message RestaurantMoochStatusNotify {
+    int64 host_gid = 1;              // 目标好友餐厅 gid
+    MoochStatus mooch = 2;
+    DishSlots slots = 3;
+}
+
+message TrashInfo {
+    uint32 trash_id = 1;             // 垃圾实例 ID
+    corepb.Item item = 3;            // {id:390001, count:1}
+    uint32 count_or_type = 4;
+}
+message RestaurantTrashNotify {
+    int64 host_gid = 1;              // 垃圾所属餐厅主人 gid（自己家推送为本机 gid）
+    TrashInfo trash = 2;
+}
+
+message RestaurantStaffRefreshNotify {} // 候选人池刷新信号（0B），收到后重拉 GetStaffCandidates
+
+message StaffMemberChangeWrapper {
+    uint32 change_type = 1;          // 实测 1（变更类型，非槽位号）
+    StaffMember member = 2;
+}
+message RestaurantStaffMemberNotify {
+    StaffMemberChangeWrapper data = 1;
+    int64 host_gid = 2;              // 所属餐厅主人 gid（本机 gid）
+}
+
+// ============================================================================
+// 参考社区实现补充的 RPC 消息（GitHub yinyouzhu/qq-farm-bot-custom 与 7hgyk/qq-farm-bot-render）
+// 标注说明：
+//   - [同名同号] 两个社区实现一致且与本地既有抓包消息（ActiveOrder/DishSlot/CleanTrash）字段兼容；
+//   - [参考实现] 本抓包未直接命中，来自客户端生成的 proto 还原，仅做手动操作/可选自动化入口，
+//     字段语义与线上行为以服务端返回为准。
+// ============================================================================
+
+// 订单请求元素（社区 PlaceOrder：place_id=1, client_order_id=2）
+// 注意：在本地抓包中，field 1 子消息的 field 1 已证实为「餐桌实例 ID」（140/99/177...），
+// 两个社区把 field 1 解释为 place_id 并使用 1..seatTotal 小座位号 —— 存在语义分歧。
+// 本地自动建单继续使用已抓包实证的 table_instance_id（PlacedFurniture.instance_id），
+// place_order 仅作为兼容社区输入的可选手动参数，不参与默认自动化。
+message PlaceOrder {
+    uint64 place_id = 1;
+    uint64 client_order_id = 2;
+}
+
+// 场景切换扩展：PlayerSceneLoginReply field 12 已由 globalscenepb.proto 声明（restaurant_scene_ext_data）
+message RestaurantSceneExtData {
+    uint32 scene_id = 1;                // 参考实现：scene_id / 占位
+    RestaurantDetail restaurant = 2;    // 参考实现：field 2 为当前餐厅快照（同 GetRestaurant.data）
+}
+
+// ---------- RestaurantService 扩展 ----------
+message RenameRestaurantRequest { string name = 1; }
+message RenameRestaurantReply { RestaurantBase base = 1; }
+
+message SetRestaurantCharacterRequest { uint32 character_id = 1; }
+message SetRestaurantCharacterReply { uint32 character_id = 1; }
+
+// ---------- RestaurantOrderService / RecipeService 补充方法 ----------
+message RenameLayoutRequest { uint64 layout_id = 1; string name = 2; }
+message RenameLayoutReply { RestaurantLayout layout = 1; }
+
+message SwitchLayoutRequest { uint64 layout_id = 1; }
+message SwitchLayoutReply { RestaurantLayout layout = 1; }
+
+message ExpandLayoutRequest { int64 x_cells = 1; int64 y_cells = 2; }
+message ExpandLayoutReply {
+    RestaurantLayout layout = 1;
+    repeated corepb.Item costs = 3;
+}
+
+message UpgradeFurnitureRequest { uint64 instance_id = 1; }
+message UpgradeFurnitureReply {
+    FurniturePlacementView furniture = 1;
+    corepb.Item cost = 2;
+}
+
+// 布局套装（社区实现 GetLayoutSet / GetLayout）
+message LayoutBrief {
+    uint64 layout_id = 1;
+    string name = 2;
+}
+message LayoutSetInfo {
+    uint64 active_layout_id = 1;
+    repeated LayoutBrief briefs = 2;
+}
+message LayoutProduct {
+    uint64 layout_id = 1;
+    string name = 2;
+}
+message GetLayoutSetRequest {}
+message GetLayoutSetReply {
+    LayoutSetInfo layout_set = 1;
+    repeated LayoutProduct products = 2;
+}
+
+message GetLayoutRequest { uint64 layout_id = 1; }
+message GetLayoutReply { RestaurantLayout layout = 1; }
+
+// 菜谱：菜系切换、研发加速、揭示配方、回收菜品
+message SelectCuisineRequest { uint64 cuisine_id = 1; }
+message SelectCuisineReply {
+    uint64 cuisine_id = 1;
+    repeated corepb.Item costs = 2;
+}
+
+message SpeedUpRecipeResearchRequest { uint64 recipe_id = 1; uint64 count = 2; }
+message SpeedUpRecipeResearchReply {
+    RecipeProgress progress = 1;
+    repeated corepb.Item costs = 2;
+}
+
+// 揭示配方：本地 ResearchRecipe 已实证直接扣 1034 进入 status=4；
+// RevealRecipe 在社区实现里用于「试菜匹配成功后揭示配方」（field 1 dish_id），这里按 recipe_id 提供手动入口。
+message RevealRecipeRequest { uint64 recipe_id = 1; }
+message RevealRecipeReply {
+    repeated uint64 ingredient_ids = 1 [packed = true];
+    repeated corepb.Item costs = 2;
+}
+
+message RecycleDishRequest { uint64 slot_id = 1; uint64 recipe_id = 2; uint32 count = 3; }
+message RecycleDishReply {
+    DishSlot slot = 1;
+    repeated corepb.Item refund = 2;
+}
+
+// ---------- RestaurantStaffService 补充：兼职工资/奖励/换岗/辞退 ----------
+message EmploymentRecord {
+    uint64 employment_id = 1;
+    string name = 2;                    // 社区 Profile 在 field 2，本地保守不展开字符串子消息，仅取标量
+}
+// 用原始 wire 解析更安全，因此回包主体用原始字节提取器解析，避免嵌套 wire 冲突
+message ClaimWageRequest { repeated uint64 employment_ids = 1 [packed = true]; }
+message ClaimWageReply {
+    repeated uint64 employment_ids = 1 [packed = true];
+    corepb.Item wage = 2;
+}
+
+message ClaimEmploymentRewardRequest { repeated uint64 employment_ids = 1 [packed = true]; }
+message ClaimEmploymentRewardReply {
+    repeated uint64 employment_ids = 1 [packed = true];
+    repeated corepb.Item rewards = 2;
+}
+
+message ChangeStaffJobRequest { uint64 staff_id = 1; uint32 post_type = 2; }
+message ChangeStaffJobReply {}
+
+message DismissStaffRequest { uint64 staff_id = 1; }
+message DismissStaffReply {}
+
+message PreviewDismissStaffRequest { uint64 staff_id = 1; }
+message PreviewDismissStaffReply {}
+
+// ---------- RestaurantSocialService 补充：蹭饭 / 清理社交道具 / 信任核查 ----------
+message MoochDishRequest { int64 host_gid = 1; }
+message MoochDishReply {
+    int64 coin = 3;
+    int64 exp = 9;
+}
+
+message CleanSocialItemsRequest { repeated uint64 instance_ids = 1 [packed = true]; }
+message CleanSocialItemsReply {}
+
+message TrustCheckDecideRequest { uint64 employment_id = 1; uint64 check_id = 2; uint32 option = 3; }
+message TrustCheckDecideReply {}
+
+// ---------- RestaurantStudyService 补充：召回 / 学费 / 驱逐（仅手动） ----------
+// 注意：本地抓包实证的 GetStudyDispatches / GetStudyCandidates / DispatchStudy 结构为
+// friend_gid / course_id（课程制，5 分钟）。社区实现部分接口写作 host_gid / dish_id。
+// 这里只补充与本地实证不冲突的召回与支付学费接口（入参均为 dispatch_id 单值）。
+message RecallStudyRequest { uint64 dispatch_id = 1; }
+message RecallStudyReply {}
+
+message PayStudyTuitionRequest { uint64 dispatch_id = 1; }
+message PayStudyTuitionReply {
+    corepb.Item cost = 1;
+}

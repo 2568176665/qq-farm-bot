@@ -155,8 +155,11 @@ async function getInteractRecords(priority: 'low' | 'normal' = 'normal'): Promis
     }
 }
 
-async function getInteractInfo(): Promise<any> {
-    const body: Uint8Array = types.GetInteractInfoRequest.encode(types.GetInteractInfoRequest.create({})).finish();
+async function getInteractInfo(field1: number = 1): Promise<any> {
+    // 抓包实测请求 field 1 为 varint（1 / 3），从未出现空请求体。
+    const body: Uint8Array = types.GetInteractInfoRequest.encode(types.GetInteractInfoRequest.create({
+        field_1: Number(field1) || 1,
+    })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.interactpb.InteractService', 'GetInteractInfo', body);
     return types.GetInteractInfoReply.decode(replyBody);
 }

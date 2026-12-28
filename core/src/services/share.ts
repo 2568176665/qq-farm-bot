@@ -9,6 +9,10 @@ const { log, getSystemDateKey } = require('../utils/utils');
 
 const DAILY_KEY: string = 'daily_share';
 const CHECK_COOLDOWN_MS: number = 10 * 60 * 1000;
+// 1.19 抓包实测每日分享链路：CheckCanShare(空请求) → ReportShare{field_1:204, field_4:3007}
+// → ClaimShareReward{share_id:204}。旧值 1/42 与抓包不符（且旧 proto 把 share_id 错定义为 bool）。
+const DAILY_SHARE_ID: number = 204;
+const DAILY_SHARE_SCENE: number = 3007;
 
 type ShareCheckStatus = 'unchecked' | 'entry_available' | 'entry_unavailable' | 'already_claimed' | 'check_failed';
 
@@ -39,18 +43,18 @@ async function getInviteInfo(): Promise<any> {
     return types.GetInviteInfoReply.decode(replyBody);
 }
 
-async function reportShare(): Promise<void> {
+async function reportShare(): Promise<any> {
     const body: Uint8Array = types.ReportShareRequest.encode(types.ReportShareRequest.create({
-        field_1: 1,
-        field_4: 42,
+        field_1: DAILY_SHARE_ID,
+        field_4: DAILY_SHARE_SCENE,
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.sharepb.ShareService', 'ReportShare', body);
-    types.ReportShareReply.decode(replyBody);
+    return types.ReportShareReply.decode(replyBody);
 }
 
-async function claimShareReward(): Promise<any> {
+async function claimShareReward(shareId: number = DAILY_SHARE_ID): Promise<any> {
     const body: Uint8Array = types.ClaimShareRewardRequest.encode(types.ClaimShareRewardRequest.create({
-        field_1: true,
+        share_id: Number(shareId) || DAILY_SHARE_ID,
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.sharepb.ShareService', 'ClaimShareReward', body);
     return types.ClaimShareRewardReply.decode(replyBody);

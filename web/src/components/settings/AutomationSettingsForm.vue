@@ -879,6 +879,101 @@ const ranchFeedStages = [
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
+              <span class="i-carbon-restaurant text-xl" />
+            </div>
+            <div>
+              <h4 class="text-base text-ink font-bold">
+                餐厅经营自动化
+              </h4>
+              <p class="mt-0.5 text-xs text-ink-3">
+                周期性执行餐厅补货 / 结算到期订单 / 空闲餐桌接单 / 清自家垃圾 / 领餐厅活动免费奖励
+              </p>
+            </div>
+          </div>
+
+          <BaseSwitch v-model="settings.automation.restaurant_auto_enabled" class="automation-setting-item" label="开启餐厅经营自动化" />
+
+          <template v-if="settings.automation.restaurant_auto_enabled">
+            <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_settle_orders" label="自动结算到期订单" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_create_orders" label="自动为闲置餐桌接单" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_restock" label="自动补货（消耗餐厅金币 1034）" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_clean_self_trash" label="自动清理自家垃圾" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_tasks" label="自动领取开业大吉任务奖励" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_boom_tiers" label="自动领取爆单计划免费战令" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_place_furniture" label="自动摆放新家具" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_visit_friends" label="自动到好友餐厅串门清垃圾（每轮最多 5 人）" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_recall_study" label="自动召回到期的外出学艺" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_replace_dish" label="自动上架更高品质的已掌握菜品" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_research" label="自动研发菜谱（含候选食材试菜，消耗餐厅金币）" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_use_takeout" label="自动使用小份外卖（消耗道具）" />
+              </div>
+            </div>
+            <div class="mt-3 border-t border-info-border pt-3">
+              <p class="mb-2 text-xs text-ink-3">
+                以下为参考 GitHub 社区实现（yinyouzhu / 7hgyk）补充的接口，本场抓包未直接命中对应 cmd，默认关闭，请按需开启：
+              </p>
+              <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.restaurant_auto_mooch" label="好友餐厅串门时顺带蹭饭 MoochDish" />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_milestones" label="自动领开业大吉累计里程碑（ot=83）" />
+                </div>
+                <div class="automation-setting-item">
+                  <BaseSwitch v-model="settings.automation.restaurant_auto_reunion_invite_claim" label="自动领餐厅相聚邀请礼（ot=110）" />
+                </div>
+              </div>
+            </div>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <BaseInput
+                v-model.number="settings.automation.restaurant_auto_interval_minutes"
+                label="执行间隔（分钟，1~1440）"
+                type="number"
+                min="1"
+                max="1440"
+                class="w-48"
+              />
+              <BaseInput
+                v-model.number="settings.automation.restaurant_auto_min_gold"
+                label="补货保留的餐厅金币保底（1034）"
+                type="number"
+                min="0"
+                class="w-56"
+              />
+            </div>
+            <p class="mt-2 text-xs text-ink-3">
+              仅使用已实机抓包验证的写接口：ProcessOrders / RestockDish / CleanTrash / 开业大吉 ot=82 / 爆单计划 ot=76（只领免费轨）；餐厅相聚领奖指令未抓到不自动；未开店时自动跳过并在日志提示。
+            </p>
+          </template>
+        </section>
+
+        <section class="farm-card rounded-2xl p-4">
+          <div class="mb-4 flex items-start gap-3">
+            <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent">
               <span class="i-carbon-store text-xl" />
             </div>
             <div>

@@ -19,8 +19,13 @@ message SetWeakGuideNodeCompleteRequest {
     int64 node_id = 1;
 }
 
+// 1.19 抓包实测回包为 0a05 088507 1001，field 1 是嵌套 {node_id, completed}，不是 bool
+message WeakGuideNodeCompleteResult {
+    int64 node_id = 1;
+    bool completed = 2;
+}
 message SetWeakGuideNodeCompleteReply {
-    bool success = 1;
+    WeakGuideNodeCompleteResult node = 1;
 }
 
 // --- 领取引导奖励 ---

@@ -10,6 +10,10 @@ import "weatherpb.proto";
 service VisitService {
     rpc Enter(EnterRequest) returns (EnterReply);
     rpc Leave(LeaveRequest) returns (LeaveReply);
+    // 进入/离开指定全局场景（如好友餐厅 global_scene_id=3）。
+    // 注意与农场 Enter/Leave 不通用：field 2 在 EnterScene 中是 global_scene_id 而非 reason。
+    rpc EnterScene(EnterSceneRequest) returns (EnterSceneReply);
+    rpc LeaveScene(LeaveSceneRequest) returns (LeaveSceneReply);
 }
 
 // ============ 进入原因枚举 ============
@@ -46,3 +50,47 @@ message LeaveRequest {
 message LeaveReply {
     // 空消息
 }
+
+// ============ 进入/离开指定全局场景（1.19 抓包实测，好友餐厅 scene=3） ============
+message EnterSceneRequest {
+    int64 host_gid = 1;          // 目标好友 gid 或 BOT gid
+    int32 global_scene_id = 2;   // 实测 3 = 餐厅场景
+    int32 reason = 3;            // 实测恒 2
+    int32 host_type_or_bot = 5;  // 访问 BOT 时带 1，真人省略（推断 BOT 标记）
+}
+
+message SceneEnterBasicInfo {
+    int64 gid = 1;
+    int32 field_2 = 2;
+    string nickname = 3;
+    string avatar_url = 4;
+    repeated SceneBadgeEntry badges = 5;
+}
+message SceneBadgeEntry {
+    int64 id = 1;
+    int64 count_or_level = 2;
+    int32 field_4 = 4;
+}
+message EnterSceneSessionInfo {
+    SceneEnterBasicInfo basic = 1;
+    int32 flag_2 = 2;
+    int64 server_time_ms = 3;
+}
+message EnterSceneDataPayload {
+    EnterSceneBusinessData business = 101; // 内部 field 1 为场景快照字节
+}
+message EnterSceneBusinessData {
+    bytes snapshot = 1;          // 好友餐厅快照原始字节
+}
+message EnterSceneReply {
+    int32 global_scene_id = 1;   // 实测 3
+    EnterSceneSessionInfo session = 2;
+    EnterSceneDataPayload data = 3;
+}
+
+message LeaveSceneRequest {
+    int64 host_gid = 1;
+    int32 global_scene_id = 2;   // 实测 3
+    int32 host_type_or_bot = 4;  // 离开 BOT 时带 field 4 = 1（注意与 EnterScene 的 field 5 不同）
+}
+message LeaveSceneReply {}

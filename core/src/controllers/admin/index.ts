@@ -27,6 +27,7 @@ const { readWebBuildInfo } = require('./web-version');
 const { mountWxLoginRoutes } = require('./wx-login-routes');
 const { mountQqLoginRoutes } = require('./qq-login-routes');
 const { mountCloseFriendRoutes } = require('./close-friend-routes');
+const { mountRestaurantRoutes } = require('./restaurant-routes');
 const { mountMsgBoardRoutes } = require('./msgboard-routes');
 const { mountSmtpRoutes } = require('./smtp-routes');
 const { mountDebugRoutes } = require('./debug-routes');
@@ -160,6 +161,7 @@ function startAdminServer(dataProvider: any): void {
     mountGameResourceSyncRoutes(app, ctx);
     mountGiftCodeRoutes(app, ctx);
     mountCloseFriendRoutes(app, ctx);
+    mountRestaurantRoutes(app, ctx);
     mountMsgBoardRoutes(app, ctx);
     mountSmtpRoutes(app, ctx);
     mountDebugRoutes(app, ctx);

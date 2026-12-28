@@ -437,6 +437,11 @@ const userState = {
 
 function getUserState() { return userState; }
 
+// 餐厅独立钱包/等级缓存（餐厅货币 1034 金币 / 1036 点券 / 1035 时钟秒数 / 1104 累计经验与等级），
+// 不混入农场金币流水；以 ItemNotify 的 item.count 为权威余额。
+const restaurantWallet = { gold: 0, ticket: 0, clockSeconds: 0, exp: 0, level: 0, updatedAt: 0 };
+function getRestaurantWallet() { return { ...restaurantWallet }; }
+
 const shareInfoState = new Map<string, { shareCount: string; claimed: boolean; dateKey: string }>();
 function applyShareInfos(infos: Record<string, any>): void {
     const dateKey = formatDateKeyInTimeZone(getServerTimeSec() * 1000, 'Asia/Shanghai');
@@ -855,6 +860,16 @@ function handleNotify(msg: any): void {
                             userState.goldBean = Math.max(0, Number(userState.goldBean || 0) + delta);
                         }
                         recordCurrencyBalance('goldBean', userState.goldBean, 'item_notify');
+                    } else if (id === 1034 || id === 1035 || id === 1036 || id === 1104) {
+                        // 餐厅货币/经验（proto3 余额归零时省略 count，需用 delta 兜底）。
+                        const key = id === 1034 ? 'gold' : id === 1035 ? 'clockSeconds' : id === 1036 ? 'ticket' : 'exp';
+                        const hasCount = item.count !== undefined && item.count !== null;
+                        const nextVal = hasCount
+                            ? count
+                            : Math.max(0, Number((restaurantWallet as any)[key] || 0) + delta);
+                        (restaurantWallet as any)[key] = nextVal;
+                        restaurantWallet.updatedAt = Date.now();
+                        networkEvents.emit('restaurantWalletChanged', { id, key, value: nextVal, delta });
                     }
                 }
             } catch {}
@@ -1031,7 +1046,165 @@ function handleNotify(msg: any): void {
                 const notify = types.SkinChangeNotify.decode(eventBody);
                 networkEvents.emit('skinChanged', notify);
             } catch {}
-            
+            return;
+        }
+
+        // ---------- 餐厅玩法推送（1.19 抓包补齐） ----------
+        if (type === 'gamepb.restaurantpb.RestaurantLevelUpNotify') {
+            try {
+                const notify = types.RestaurantLevelUpNotify.decode(eventBody);
+                const base = notify.restaurant?.base;
+                if (base) {
+                    restaurantWallet.level = toNum(base.level);
+                    restaurantWallet.exp = toNum(base.total_exp);
+                    restaurantWallet.updatedAt = Date.now();
+                }
+                networkEvents.emit('restaurantLevelUp', {
+                    ownerGid: toNum(notify.owner_gid),
+                    level: toNum(base?.level),
+                    totalExp: toNum(base?.total_exp),
+                    unlockedRecipeIds: (notify.info?.unlocked_recipe_ids || []).map(toNum),
+                });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.RestaurantTrashNotify') {
+            try {
+                const notify = types.RestaurantTrashNotify.decode(eventBody);
+                networkEvents.emit('restaurantTrashNotify', {
+                    hostGid: toNum(notify.host_gid),
+                    trashId: toNum(notify.trash?.trash_id),
+                    itemId: toNum(notify.trash?.item?.id),
+                    itemCount: toNum(notify.trash?.item?.count),
+                });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.RecipeRedDotNotify') {
+            try {
+                const notify = types.RecipeRedDotNotify.decode(eventBody);
+                networkEvents.emit('restaurantRecipeRedDot', (notify.recipe_ids || []).map(toNum));
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.RecipeResearchCompletedNotify') {
+            try {
+                const notify = types.RecipeResearchCompletedNotify.decode(eventBody);
+                networkEvents.emit('restaurantRecipeResearchCompleted', (notify.recipe_ids || []).map(toNum));
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.BusinessForecastNotify') {
+            try {
+                networkEvents.emit('restaurantForecast', {
+                    tsMs: toNum(types.RestaurantBusinessForecastNotify.decode(eventBody)?.forecast?.ts_ms),
+                });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.RestaurantMoochStatusNotify') {
+            try {
+                const notify = types.RestaurantMoochStatusNotify.decode(eventBody);
+                networkEvents.emit('restaurantMoochStatus', { hostGid: toNum(notify.host_gid) });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.BuildRedDotNotify') {
+            try {
+                const notify = types.BuildRedDotNotify.decode(eventBody);
+                networkEvents.emit('restaurantBuildRedDot', {
+                    goodsItemIds: (notify.red_dot?.goods_item_ids || []).map(toNum),
+                    styleItemIds: (notify.red_dot?.style_item_ids || []).map(toNum),
+                });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.RestaurantStaffRefreshNotify') {
+            networkEvents.emit('restaurantStaffRefresh');
+            return;
+        }
+        if (type === 'gamepb.restaurantpb.RestaurantStaffMemberNotify') {
+            try {
+                const notify = types.RestaurantStaffMemberNotify.decode(eventBody);
+                networkEvents.emit('restaurantStaffMember', {
+                    hostGid: toNum(notify.host_gid),
+                    changeType: toNum(notify.data?.change_type),
+                    slotIndex: toNum(notify.data?.member?.slot_index),
+                    name: notify.data?.member?.profile?.name || '',
+                });
+            } catch {}
+            return;
+        }
+
+        // ---------- 全局场景、系统解锁、提示横幅与其它补齐推送 ----------
+        if (type === 'gamepb.globalscenepb.GlobalSceneStateNotify') {
+            try {
+                const notify = types.GlobalSceneStateNotify.decode(eventBody);
+                const current = toNum(notify.current_scene_id);
+                if (current > 0) userState.globalSceneId = current;
+                const unlocked = (notify.unlocked_scene_ids || []).map(toNum);
+                if (unlocked.length) userState.unlockedSceneIds = [...new Set([...userState.unlockedSceneIds, ...unlocked])];
+                networkEvents.emit('globalSceneStateChanged', { currentSceneId: current, unlockedSceneIds: unlocked });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.systemopenpb.SystemUnlockNotify') {
+            try {
+                const notify = types.SystemUnlockNotify.decode(eventBody);
+                const systemIds = (notify.systems || []).map((s: any) => toNum(s.system_id)).filter((n: number) => n > 0);
+                if (systemIds.length) networkEvents.emit('systemUnlock', systemIds);
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.tipspb.TipsNotify') {
+            try {
+                const notify = types.TipsNotify.decode(eventBody);
+                networkEvents.emit('tipsNotify', {
+                    content: String(notify.content || ''),
+                    icon: String(notify.icon || ''),
+                    durationMs: toNum(notify.duration_ms),
+                });
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.cardbookpb.CardBookChangedNotify') {
+            try {
+                const notify = types.CardBookChangedNotify.decode(eventBody);
+                networkEvents.emit('cardBookChanged', notify.card);
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.cardbookpb.CardBookRedDotNotify') {
+            try {
+                const notify = types.CardBookRedDotNotify.decode(eventBody);
+                networkEvents.emit('cardBookRedDot', Boolean(notify.has_red_dot));
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.ranchdecorpb.RanchDecorRewardNotify') {
+            try {
+                const notify = types.RanchDecorRewardNotify.decode(eventBody);
+                networkEvents.emit('ranchDecorReward', notify);
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.achievepb.AchieveRedDotNotify') {
+            networkEvents.emit('achieveRedDot');
+            return;
+        }
+        if (type === 'gamepb.closefriendpb.CloseFriendIntimacyChangeNotify') {
+            try {
+                const notify = types.CloseFriendIntimacyChangeNotify.decode(eventBody);
+                networkEvents.emit('closeFriendIntimacyChanged', notify);
+            } catch {}
+            return;
+        }
+        if (type === 'gamepb.itempb.ItemUseDailyNotify') {
+            try {
+                const notify = types.ItemUseDailyNotify.decode(eventBody);
+                networkEvents.emit('itemUseDailyChanged', notify);
+            } catch {}
+            return;
         }
     } catch (e: any) {
         logWarn('推送', `解码失败: ${e.message}`);
@@ -1520,7 +1693,7 @@ module.exports = {
     },
     getGatewayLoad, isGatewayIdleForBackground, waitForGatewayIdle,
     GatewayError, GatewayBusyError,
-    getUserState, loginGameScene, invalidateGameScene, applyShareInfos, getDailyShareInfo,
+    getUserState, getRestaurantWallet, loginGameScene, invalidateGameScene, applyShareInfos, getDailyShareInfo,
     getWsErrorState,
     networkEvents,
 };

@@ -21,6 +21,7 @@ const MODULE_LABELS: Record<string, string> = {
     admin: '管理',
     runtime: '运行时',
     qqbot: 'QQ机器人',
+    restaurant: '餐厅',
 };
 
 // 日志 tag（中文）-> module 值。补齐历史缺失的 活动/密友/商店 等。
@@ -37,6 +38,7 @@ const TAG_MODULE: Record<string, string> = {
     '错误': 'system',
     '活动': 'activity',
     '密友': 'close-friend',
+    '餐厅': 'restaurant',
     'QQ机器人': 'qqbot',
     'WS': 'system',
     '心跳': 'system',

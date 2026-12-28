@@ -101,6 +101,27 @@ export interface AutomationConfig {
   travel_auto_buy_allow_diamond?: boolean
   travel_auto_guard_swap?: boolean
   travel_auto_dog_strategy?: 'smart' | 'random' | 'fastest'
+  /** 餐厅经营自动化主开关（默认关） */
+  restaurant_auto_enabled?: boolean
+  restaurant_auto_interval_minutes?: number
+  restaurant_auto_settle_orders?: boolean
+  restaurant_auto_create_orders?: boolean
+  restaurant_auto_restock?: boolean
+  restaurant_auto_min_gold?: number
+  restaurant_auto_clean_self_trash?: boolean
+  restaurant_auto_claim_open_tasks?: boolean
+  restaurant_auto_claim_boom_tiers?: boolean
+  restaurant_auto_place_furniture?: boolean
+  restaurant_auto_visit_friends?: boolean
+  restaurant_auto_research?: boolean
+  restaurant_auto_replace_dish?: boolean
+  restaurant_auto_use_takeout?: boolean
+  restaurant_auto_recall_study?: boolean
+  restaurant_auto_mooch?: boolean
+  restaurant_auto_claim_wage?: boolean
+  restaurant_auto_clean_social_items?: boolean
+  restaurant_auto_claim_open_milestones?: boolean
+  restaurant_auto_reunion_invite_claim?: boolean
   travel_auto_claim_card?: boolean
   /** 自动领取四川图鉴进度达标档位的奖励 */
   travel_auto_claim_book_progress?: boolean

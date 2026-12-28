@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package gamepb.systemopenpb;
+
+// 系统功能开放推送（官方客户端 1.19.0.2 实测 wire：外层 repeated field 1，每项内 {1: system_id}）
+// 抓包中 301 在登录初始化与 GlobalSceneUnlockNotify(source="systemopen") 同批下发（推断为餐厅主系统），
+// 302~306 分别在餐厅升 2/5/6 级时解锁。system_id 与 global_scene_id 不是同一套编号。
+message SystemUnlockEntry {
+    int64 system_id = 1;
+}
+
+message SystemUnlockNotify {
+    repeated SystemUnlockEntry systems = 1;
+}

@@ -8,3 +8,19 @@ message GetFollowGiftStatusReply {
     bool followed = 1;
     bool can_claim = 2;
 }
+
+// 通用设置开关查询（1.19 实测 key 含 default_globalscene / wx_recommend / disable_bigfarm / disable_restaurant）
+message GetGenericSettingsRequest {
+    repeated string keys = 1;
+}
+message GenericSettingValue {
+    int64 int_value = 1;   // 数值/布尔值（0/1 线上均显式编码）
+    string str_value = 2;  // JSON 等字符串值
+}
+message GenericSettingEntry {
+    string key = 1;
+    GenericSettingValue value = 2;
+}
+message GetGenericSettingsReply {
+    repeated GenericSettingEntry settings = 1;
+}

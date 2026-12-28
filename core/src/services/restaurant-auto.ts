@@ -1,0 +1,267 @@
+/**
+ * 餐厅经营自动化（默认关）：
+ *   摆放新家具(免费) -> 补货(1034 保底) -> 结算到期订单 -> 空闲餐桌建单 -> 清自家垃圾(免费) ->
+ *   领开业大吉任务奖励(免费) -> 领爆单计划免费轨战令(免费) -> [可选] 好友餐厅串门清垃圾。
+ *
+ * 所有执行都跑在 worker 的自动化串行队列中；单轮内所有步骤独立容错，写操作失败只记日志不重试。
+ * 不主动切换农场主场景 PlayerSceneLogin，不干扰农场挂机。
+ */
+
+const { log } = require('../utils/utils');
+
+const RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT = 3;
+const RESTAURANT_AUTO_INTERVAL_MINUTES_MIN = 1;
+const RESTAURANT_AUTO_INTERVAL_MINUTES_MAX = 1440;
+const RESTAURANT_AUTO_MAX_VISIT_FRIENDS_PER_RUN = 5;
+const RESTAURANT_AUTO_FRIEND_VISIT_SPACER_MS = 1200;
+
+const RESTAURANT_AUTO_KEYS = [
+    'restaurant_auto_enabled',
+    'restaurant_auto_settle_orders',
+    'restaurant_auto_create_orders',
+    'restaurant_auto_restock',
+    'restaurant_auto_clean_self_trash',
+    'restaurant_auto_claim_open_tasks',
+    'restaurant_auto_claim_boom_tiers',
+    'restaurant_auto_place_furniture',
+    'restaurant_auto_visit_friends',
+    'restaurant_auto_research',
+    'restaurant_auto_replace_dish',
+    'restaurant_auto_use_takeout',
+    'restaurant_auto_recall_study',
+    'restaurant_auto_mooch',
+    'restaurant_auto_claim_open_milestones',
+    'restaurant_auto_reunion_invite_claim',
+];
+
+function normalizeIntervalMinutes(automation: any = {}): number {
+    const raw = Number(automation?.restaurant_auto_interval_minutes);
+    if (!Number.isFinite(raw) || raw <= 0) return RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT;
+    return Math.max(
+        RESTAURANT_AUTO_INTERVAL_MINUTES_MIN,
+        Math.min(RESTAURANT_AUTO_INTERVAL_MINUTES_MAX, Math.floor(raw)),
+    );
+}
+
+function isRestaurantAutomationEnabled(automation: any = {}): boolean {
+    if (automation?.restaurant_auto_enabled !== true) return false;
+    return RESTAURANT_AUTO_KEYS.some(key => key !== 'restaurant_auto_enabled' && automation?.[key] === true);
+}
+
+function restaurantAutoIntervalMs(automation: any = {}): number {
+    return normalizeIntervalMinutes(automation) * 60 * 1000;
+}
+
+function restaurantAutoConfigChanged(prevAutomation: any = {}, nextAutomation: any = {}): boolean {
+    for (const key of RESTAURANT_AUTO_KEYS) {
+        if (!!prevAutomation?.[key] !== !!nextAutomation?.[key]) return true;
+    }
+    if (normalizeIntervalMinutes(prevAutomation) !== normalizeIntervalMinutes(nextAutomation)) return true;
+    if (Number(prevAutomation?.restaurant_auto_min_gold ?? 2000) !== Number(nextAutomation?.restaurant_auto_min_gold ?? 2000)) return true;
+    // 布尔键逐一比较（上面的循环已覆盖）
+    return false;
+}
+
+function sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, Math.max(0, ms)));
+}
+
+const lastSkipLogKey = { value: '' };
+
+async function checkRestaurantTick(automation: any = {}): Promise<any> {
+    const restaurant = require('./restaurant');
+    const activity = require('./restaurant-activity');
+
+    const summary: any = {
+        ok: true,
+        skipped: false,
+        placedFurniture: null,
+        business: null,
+        openTask: null,
+        boomOrder: null,
+        friendCleaned: [] as Array<{ gid: string; cleanedCount: number }>,
+        errors: [] as string[],
+    };
+
+    // 前置：读取餐厅详情，未开店/接口失败时只记录一次日志并跳过
+    try {
+        const detail = await restaurant.getRestaurant();
+        if (!detail || !detail.base) {
+            summary.skipped = true;
+            summary.reason = '尚未创建餐厅';
+            if (lastSkipLogKey.value !== 'no-restaurant') {
+                lastSkipLogKey.value = 'no-restaurant';
+                log('餐厅', '餐厅自动化已跳过：尚未创建餐厅（需先在官方客户端完成开店）', { module: 'restaurant', result: 'skipped' });
+            }
+            return summary;
+        }
+    } catch (err: any) {
+        summary.skipped = true;
+        summary.ok = false;
+        summary.reason = err?.message || '餐厅数据读取失败';
+        log('餐厅', `餐厅自动化跳过：${summary.reason}`, { module: 'restaurant', result: 'error' });
+        return summary;
+    }
+    lastSkipLogKey.value = '';
+
+    // 1. 摆放新家具（零成本，推进装修/任务）
+    if (automation?.restaurant_auto_place_furniture === true) {
+        try {
+            const placed = await restaurant.placeNewFurnitureAuto();
+            summary.placedFurniture = placed;
+            if (placed?.placed) {
+                log('餐厅', `已自动摆放新家具实例 ${placed.placed.instanceId}`, { module: 'restaurant', event: 'place_furniture', result: 'ok' });
+            }
+        } catch (err: any) {
+            summary.errors.push(`摆放家具失败: ${err?.message || err}`);
+        }
+    }
+
+    // 2. 核心经营循环：补货 -> 结算到期订单 -> 空闲餐桌建单 -> 清自家垃圾
+    try {
+        summary.business = await restaurant.runRestaurantBusinessCycle({
+            restock: automation?.restaurant_auto_restock === true,
+            settle: automation?.restaurant_auto_settle_orders === true,
+            create: automation?.restaurant_auto_create_orders === true,
+            cleanSelf: automation?.restaurant_auto_clean_self_trash === true,
+            minRestockGold: Number(automation?.restaurant_auto_min_gold ?? 2000),
+        });
+        if (!summary.business?.ok) {
+            summary.errors.push(summary.business?.reason || '餐厅经营循环失败');
+        }
+    } catch (err: any) {
+        summary.errors.push(`经营循环失败: ${err?.message || err}`);
+    }
+
+    // 3. 活动：先只读 List(scene=3) 取进度，仅在可领时发 Operate（避免空刷）
+    if (automation?.restaurant_auto_claim_open_tasks === true || automation?.restaurant_auto_claim_boom_tiers === true) {
+        try {
+            const snapshot = await activity.getRestaurantActivitySnapshot();
+            if (automation?.restaurant_auto_claim_open_tasks === true && Number(snapshot?.openTask?.claimableCount) > 0) {
+                summary.openTask = await activity.claimOpenTaskRewards(0);
+                log('餐厅', `开业大吉领取任务奖励：任务 ${summary.openTask.claimedTaskIds?.join(',') || '无'}`, {
+                    module: 'restaurant',
+                    event: 'open_task_claim',
+                    result: 'ok',
+                    awards: summary.openTask.awards,
+                });
+            }
+            // 爆单计划免费轨（track 1）可领档位 > 0 时才发 ot=76；进阶轨未解锁同样 state=2，不计入。
+            if (automation?.restaurant_auto_claim_boom_tiers === true && Number(snapshot?.boomOrder?.claimableFreeTiers) > 0) {
+                summary.boomOrder = await activity.claimBoomOrderTiers();
+                log('餐厅', `爆单计划领取战令档位：${summary.boomOrder.claimedTierIds?.join(',') || '无'}`, {
+                    module: 'restaurant',
+                    event: 'boom_order_claim',
+                    result: 'ok',
+                    awards: summary.boomOrder.awards,
+                });
+            }
+        } catch (err: any) {
+            summary.errors.push(`餐厅活动领奖失败: ${err?.message || err}`);
+        }
+    }
+
+    // 4. [可选，默认关] 好友餐厅串门清垃圾（写会话进入/离开，每轮限 5 人并间隔）
+    if (automation?.restaurant_auto_visit_friends === true) {
+        try {
+            const gids = await restaurant.getSceneFriendsBrief();
+            for (const gid of gids.slice(0, RESTAURANT_AUTO_MAX_VISIT_FRIENDS_PER_RUN)) {
+                try {
+                    const result = await restaurant.visitFriendRestaurantActions(gid, { cleanTrash: true, mooch: automation?.restaurant_auto_mooch === true });
+                    if (Number(result?.cleanedCount) > 0) {
+                        summary.friendCleaned.push({ gid: String(gid), cleanedCount: Number(result.cleanedCount) });
+                    } else if (Number(result?.moochCoin) > 0) {
+                        summary.friendCleaned.push({ gid: String(gid), cleanedCount: 0 });
+                    }
+                } catch (err: any) {
+                    summary.errors.push(`好友 ${gid} 餐厅清垃圾失败: ${err?.message || err}`);
+                }
+                await sleep(RESTAURANT_AUTO_FRIEND_VISIT_SPACER_MS);
+            }
+        } catch (err: any) {
+            summary.errors.push(`获取场景好友失败: ${err?.message || err}`);
+        }
+    }
+
+    // 5. [扩展，来自 yinyouzhu / 7hgyk] 员工学艺到期召回
+    if (automation?.restaurant_auto_recall_study === true) {
+        try {
+            summary.study = await restaurant.runStudyMaintenance();
+        } catch (err: any) {
+            summary.errors.push(`学艺召回失败: ${err?.message || err}`);
+        }
+    }
+
+    // 6. [扩展] 自动上架更优已掌握菜品
+    if (automation?.restaurant_auto_replace_dish === true) {
+        try {
+            summary.replace = await restaurant.autoReplaceBetterDishes();
+            if (summary.replace?.replacedCount) {
+                log('餐厅', `自动上架优化：更换 ${summary.replace.replacedCount} 个槽位`, { module: 'restaurant', event: 'replace_dish', result: 'ok' });
+            }
+        } catch (err: any) {
+            summary.errors.push(`自动换菜失败: ${err?.message || err}`);
+        }
+    }
+
+    // 7. [扩展，消耗餐厅金币] 菜谱研发（试菜匹配成功后发起 ResearchRecipe）
+    if (automation?.restaurant_auto_research === true) {
+        try {
+            summary.research = await restaurant.runRecipeResearchStep({
+                minGold: Number(automation?.restaurant_auto_min_gold ?? 2000),
+                autoTrial: true,
+                maxTrialPerRun: 2,
+            });
+            if (summary.research?.startedRecipeId) {
+                log('餐厅', `自动研发启动：菜品 ${summary.research.startedRecipeId}`, { module: 'restaurant', event: 'recipe_research', result: 'ok' });
+            }
+        } catch (err: any) {
+            summary.errors.push(`自动研发失败: ${err?.message || err}`);
+        }
+    }
+
+    // 8. [扩展，消耗外卖道具] 使用小份外卖 80041（默认关闭）
+    if (automation?.restaurant_auto_use_takeout === true) {
+        try {
+            summary.takeout = await restaurant.autoUseTakeout(5);
+        } catch (err: any) {
+            summary.errors.push(`使用外卖失败: ${err?.message || err}`);
+        }
+    }
+
+    // 9. [扩展，社区实现补充] 开业大吉里程碑（ot=83）与餐厅相聚邀请礼（ot=110），默认关闭
+    if (automation?.restaurant_auto_claim_open_milestones === true) {
+        try {
+            summary.openMilestones = await activity.claimOpenTaskMilestones(0);
+        } catch (err: any) {
+            summary.errors.push(`开业大吉里程碑领取失败: ${err?.message || err}`);
+        }
+    }
+    if (automation?.restaurant_auto_reunion_invite_claim === true) {
+        try {
+            summary.reunionClaim = await activity.claimReunionInviteGifts([]);
+        } catch (err: any) {
+            summary.errors.push(`餐厅相聚邀请礼领取失败: ${err?.message || err}`);
+        }
+    }
+
+    const b = summary.business || {};
+    log(
+        '餐厅',
+        `餐厅自动化本轮结束：结算 ${b.settledCount || 0} 单(+${b.settledGold || 0}金/+${b.settledExp || 0}经验)、建单 ${b.createdOrders || 0}、补货${b.restocked ? '成功' : '未执行'}、清自己垃圾 ${b.cleanedTrash || 0}${summary.errors.length ? `、异常 ${summary.errors.length}` : ''}`,
+        { module: 'restaurant', result: summary.errors.length ? 'warn' : 'ok', summary },
+    );
+    return summary;
+}
+
+module.exports = {
+    RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT,
+    RESTAURANT_AUTO_INTERVAL_MINUTES_MIN,
+    RESTAURANT_AUTO_INTERVAL_MINUTES_MAX,
+    RESTAURANT_AUTO_KEYS,
+    normalizeIntervalMinutes,
+    isRestaurantAutomationEnabled,
+    restaurantAutoIntervalMs,
+    restaurantAutoConfigChanged,
+    checkRestaurantTick,
+};

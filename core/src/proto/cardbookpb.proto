@@ -182,3 +182,15 @@ message ClaimBookProgressAlbum {
     int32 book = 1;
     repeated uint32 claimed = 2;
 }
+
+// 卡册红点与变更推送（1.19 抓包实测补齐）
+message GetCardBookRedDotRequest {}
+message GetCardBookRedDotReply {
+    bool has_red_dot = 1; // 有红点 hex 0801，无红点 0B
+}
+message CardBookChangedNotify {
+    CardBookCard card = 1;
+}
+message CardBookRedDotNotify {
+    bool has_red_dot = 1;
+}

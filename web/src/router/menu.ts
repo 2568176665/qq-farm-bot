@@ -41,6 +41,13 @@ export const menuRoutes: MenuItem[] = [
     component: () => import('@/views/ActivityCenter.vue'),
   },
   {
+    path: 'restaurant',
+    name: 'restaurant',
+    label: '餐厅',
+    icon: 'i-carbon-restaurant',
+    component: () => import('@/views/Restaurant.vue'),
+  },
+  {
     path: 'friends',
     name: 'friends',
     label: '好友',

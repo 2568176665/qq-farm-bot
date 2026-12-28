@@ -152,8 +152,12 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
                 (next.automation as any)[k] = Array.isArray(v)
                     ? [...new Set(v.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))]
                     : [];
-            } else if (k === 'close_friend_auto_interval_minutes') {
-                (next.automation as any)[k] = Math.max(5, Math.min(1440, Math.floor(Number(v) || 30)));
+            } else if (k === 'close_friend_auto_interval_minutes' || k === 'restaurant_auto_interval_minutes') {
+                const min = k === 'restaurant_auto_interval_minutes' ? 1 : 5;
+                const fallback = k === 'restaurant_auto_interval_minutes' ? 3 : 30;
+                (next.automation as any)[k] = Math.max(min, Math.min(1440, Math.floor(Number(v) || fallback)));
+            } else if (k === 'restaurant_auto_min_gold') {
+                (next.automation as any)[k] = Math.max(0, Math.min(100000000, Math.floor(Number(v) || 0)));
             } else {
                 (next.automation as any)[k] = !!v;
             }

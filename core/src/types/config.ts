@@ -73,6 +73,38 @@ export interface AutomationConfig extends RanchAutomationConfig {
   travel_auto_guard_swap: boolean;
   /** 宠物旅行选狗策略：smart=最快一档随机、random=随机、fastest=固定最快 */
   travel_auto_dog_strategy?: 'smart' | 'random' | 'fastest';
+  /** 餐厅自动化主开关（默认关）：开启后按周期执行订单/补货/菜谱活动等经营管理 */
+  restaurant_auto_enabled: boolean;
+  /** 餐厅自动化检查周期（分钟） */
+  restaurant_auto_interval_minutes: number;
+  /** 自动结算到期订单（免费，收益 1034 金币 + 1104 经验） */
+  restaurant_auto_settle_orders: boolean;
+  /** 自动为空闲餐桌建单（无货币成本，消耗已补货库存） */
+  restaurant_auto_create_orders: boolean;
+  /** 自动补货（消耗餐厅金币 1034，受下方保底余额保护） */
+  restaurant_auto_restock: boolean;
+  /** 自动补货时保留的餐厅金币保底余额 */
+  restaurant_auto_min_gold: number;
+  /** 自动清理自家垃圾（零成本得餐厅经验 1104） */
+  restaurant_auto_clean_self_trash: boolean;
+  /** 自动领取开业大吉可领任务奖励 */
+  restaurant_auto_claim_open_tasks: boolean;
+  /** 自动领取爆单计划免费轨奖励 */
+  restaurant_auto_claim_boom_tiers: boolean;
+  /** 自动摆放新发放的家具（零成本，推进装修/任务） */
+  restaurant_auto_place_furniture: boolean;
+  /** 自动到好友餐厅串门清垃圾（比对好友的访问频率，默认关） */
+  restaurant_auto_visit_friends: boolean;
+  /** 参考社区实现补充的扩展自动化项 */
+  restaurant_auto_research?: boolean;
+  restaurant_auto_replace_dish?: boolean;
+  restaurant_auto_use_takeout?: boolean;
+  restaurant_auto_recall_study?: boolean;
+  restaurant_auto_mooch?: boolean;
+  restaurant_auto_claim_wage?: boolean;
+  restaurant_auto_clean_social_items?: boolean;
+  restaurant_auto_claim_open_milestones?: boolean;
+  restaurant_auto_reunion_invite_claim?: boolean;
   /** 自动收取好友赠来的明信片（重复卡会由服务端折成碎片，一并收下） */
   travel_auto_claim_card: boolean;
   /** 自动领取四川图鉴（卡册）进度达标但还没领的档位奖励 */

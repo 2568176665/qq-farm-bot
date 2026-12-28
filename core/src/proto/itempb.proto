@@ -4,6 +4,7 @@ package gamepb.itempb;
 
 import "corepb.proto";
 import "plantpb.proto";
+import "restaurantpb.proto";
 
 // ============ 背包/仓库 ============
 
@@ -46,6 +47,9 @@ message UseReply {
     UseLandReward land_reward = 5;
     UseSocialReward social_reward = 6;
     RandomPackUseRsp random_pack = 100;
+    // 以下两项为 1.19 客户端餐厅玩法实测字段（101/102 此前缺失会被静默丢弃）：
+    gamepb.restaurantpb.RestaurantSocialUseResult restaurant_social = 101; // 390001/6021/6022 好友互动结果
+    gamepb.restaurantpb.RestaurantTakeoutUseResult takeout_result = 102;     // 80041/80042/80043 外卖售出收益与库存快照
 }
 
 message RandomPackUseRsp {
@@ -85,11 +89,14 @@ message BatchUseReply {
 
 // ============ 取消"新"标记 ============
 
+// 清除物品 NEW 标记（1.19 抓包实测：req=08a9f104 单值 varint 80041，回包回显同一字段，非嵌套 Item）
 message CannelNewRequest {
-    repeated corepb.Item items = 1;
+    repeated int64 item_ids = 1 [packed = false];
 }
 
-message CannelNewReply {}
+message CannelNewReply {
+    repeated int64 item_ids = 1;
+}
 
 // ============ 锁定/解锁物品 ============
 

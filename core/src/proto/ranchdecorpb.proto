@@ -139,3 +139,15 @@ message RecallDecorReply {
     DecorPanel updated_panel = 3;
     int64 updated_at = 6;
 }
+
+// 牧场装饰掉落/奖励刷新推送（1.19 抓包实测 field 1 为 DecorPanel）
+message RanchDecorRewardNotify {
+    DecorPanel panel = 1;
+    RanchDecorRewardSlot slot_info = 2;
+}
+message RanchDecorRewardSlot {
+    int64 field_1 = 1;
+    int64 field_2 = 2;
+    int64 field_3 = 3;
+    int64 field_4 = 4; // 毫秒时间戳
+}

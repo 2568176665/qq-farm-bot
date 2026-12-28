@@ -35,6 +35,7 @@ export const MODULE_LABELS: Record<string, string> = {
   'activity-center': '活动中心',
   automation: '自动化',
   gift_code: '口令码',
+  restaurant: '餐厅',
 }
 
 export const TAG_MODULE: Record<string, string> = {
@@ -50,6 +51,7 @@ export const TAG_MODULE: Record<string, string> = {
   '错误': 'system',
   '活动': 'activity',
   '密友': 'close-friend',
+  '餐厅': 'restaurant',
   'QQ机器人': 'qqbot',
   'WS': 'system',
   '心跳': 'system',
@@ -64,6 +66,7 @@ export const LOG_MODULES: LogFilterOption[] = [
   { label: '活动', value: 'activity' },
   { label: '任务', value: 'task' },
   { label: '密友', value: 'close-friend' },
+  { label: '餐厅', value: 'restaurant' },
   { label: '商店', value: 'shop,mall' },
   { label: '宠物', value: 'dog' },
   { label: '调度', value: 'scheduler' },
@@ -126,6 +129,7 @@ export const PARENT_MODULE_QUERY: Record<string, string> = {
   activity: 'activity',
   task: 'task',
   'close-friend': 'close-friend',
+  restaurant: 'restaurant',
   'shop,mall': 'shop,mall',
   dog: 'dog',
   scheduler: 'scheduler',
@@ -273,6 +277,11 @@ const RAW_EVENTS: Array<[string, string?]> = [
   ['按土地类型种植'],
   ['偷菜失败'],
   ['redeem_gift_code'],
+  ['place_furniture', '摆放餐厅家具'],
+  ['open_task_claim', '餐厅开业大吉领奖'],
+  ['boom_order_claim', '餐厅爆单计划领奖'],
+  ['replace_dish', '餐厅自动换菜'],
+  ['recipe_research', '餐厅菜谱研发'],
   ['illustrated_claim'],
   ['ranch_giant_book_target'],
   ['ranch_giant_book_read'],

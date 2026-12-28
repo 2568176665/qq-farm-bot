@@ -3,6 +3,7 @@ syntax = "proto3";
 package gamepb.sharepb;
 
 import "corepb.proto";
+import "userpb.proto";
 
 // ============ 分享服务 ============
 
@@ -13,23 +14,25 @@ message CheckCanShareReply {
     bool can_share = 1;
 }
 
-// --- 分享上报（每日礼包：field_1=1/field_4=42；青梅酿：field_1=11/field_4=215；琼酿换万金：field_1=32/field_4=216） ---
+// --- 分享上报（每日礼包：field_1=1/field_4=42；青梅酿：field_1=11/field_4=215；琼酿换万金：field_1=32/field_4=216；1.19 场景分享实测 field_1=204/field_4=3007） ---
 message ReportShareRequest {
-    int32 field_1 = 1;
+    int64 field_1 = 1;
     int32 field_4 = 4;
 }
 
+// 回包与状态载体为 map<int64, ShareInfo> share_infos（与 ranchpb.ReportShareReply 及 BasicInfo.share_infos 一致）
 message ReportShareReply {
-    bytes result = 1;
+    map<int64, gamepb.userpb.ShareInfo> share_infos = 1;
 }
 
-// --- 分享奖励（抓包确认：field_1=true） ---
+// --- 分享奖励（1.19 抓包实测请求 field 1 为数值 share_id=204，线格式 08cc01，不是 bool） ---
 message ClaimShareRewardRequest {
-    bool field_1 = 1;
+    int64 share_id = 1;
 }
 
 message ClaimShareRewardReply {
     repeated corepb.Item items = 1;
+    map<int64, gamepb.userpb.ShareInfo> share_infos = 2;
 }
 
 // --- 获取邀请信息 ---
