@@ -22,6 +22,10 @@ const attrs = useAttrs()
 const uid = useId()
 const model = defineModel<string | number>()
 const selectValue = computed(() => model.value ?? null)
+const innerAttrs = computed(() => {
+  const { class: _class, ...rest } = attrs
+  return rest
+})
 const selectId = computed(() => props.id || (typeof attrs.id === 'string' ? attrs.id : '') || uid)
 const selectRef = ref<{ focus: () => void, focusInput?: () => void } | null>(null)
 
@@ -48,13 +52,13 @@ function updateValue(value: string | number | null) {
 </script>
 
 <template>
-  <div class="base-field">
+  <div class="base-field" :class="attrs.class">
     <label v-if="label" class="base-field__label" :for="selectId" @click="handleLabelClick">
       {{ label }}
     </label>
     <NSelect
       ref="selectRef"
-      v-bind="attrs"
+      v-bind="innerAttrs"
       :id="selectId"
       :value="selectValue"
       :options="options || []"

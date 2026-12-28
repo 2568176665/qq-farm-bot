@@ -28,7 +28,7 @@ const inputId = computed(() => props.id || (typeof attrs.id === 'string' ? attrs
 
 // id 必须落在内部原生 input 上；若只透传给 NInput/NInputNumber，会落到外层 div。
 const forwardedAttrs = computed(() => {
-  const { id: _id, inputProps: _inputProps, 'input-props': _kebabInputProps, ...rest } = attrs
+  const { id: _id, class: _class, inputProps: _inputProps, 'input-props': _kebabInputProps, ...rest } = attrs
   return rest
 })
 const nativeInputProps = computed(() => ({
@@ -58,7 +58,7 @@ const numberValue = computed<number | null>({
 </script>
 
 <template>
-  <div class="base-field">
+  <div class="base-field" :class="attrs.class">
     <label v-if="label" class="base-field__label" :for="inputId">
       {{ label }}
     </label>

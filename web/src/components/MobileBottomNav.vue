@@ -7,11 +7,22 @@ const route = useRoute()
 
 // 与侧栏使用同一份名称和图标，只在底栏放最常用的五项。
 const MOBILE_ITEMS: Array<[string, string?]> = [['dashboard'], ['personal'], ['activity-center'], ['game-mall', '商城'], ['Settings']]
-const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
-  const inRanch = route.meta.gameSpace === 'ranch'
-  const item = getSpaceMenu(inRanch).find(item => item.name === `${inRanch ? 'ranch-' : ''}${name}`)
-  return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []
-}))
+const items = computed(() => {
+  const space = route.meta.gameSpace === 'ranch' ? 'ranch' : (route.meta.gameSpace === 'restaurant' ? 'restaurant' : 'farm')
+  const menu = getSpaceMenu(space)
+  if (space === 'restaurant') {
+    const wanted: Array<[string, string?]> = [['restaurant-dashboard', '餐厅'], ['restaurant-Settings', '设置']]
+    return wanted.flatMap(([name, shortLabel]) => {
+      const item = menu.find(entry => entry.name === name)
+      return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []
+    })
+  }
+  const prefix = space === 'ranch' ? 'ranch-' : ''
+  return MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
+    const item = menu.find(entry => entry.name === `${prefix}${name}`)
+    return item ? [{ path: `/${item.path}`, label: shortLabel || item.label, icon: item.icon }] : []
+  })
+})
 </script>
 
 <template>
@@ -37,7 +48,8 @@ const items = computed(() => MOBILE_ITEMS.flatMap(([name, shortLabel]) => {
   bottom: max(12px, env(safe-area-inset-bottom));
   left: max(14px, env(safe-area-inset-left));
   display: none;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   min-height: 66px;
   padding: 7px 8px;
   border: 1px solid rgba(58, 86, 68, 0.12);

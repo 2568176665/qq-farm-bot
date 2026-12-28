@@ -6,7 +6,7 @@ export interface MenuItem {
   component: () => Promise<any>
   meta?: {
     fullBleed?: boolean
-    gameSpace?: 'ranch'
+    gameSpace?: 'ranch' | 'restaurant'
     ranchSection?: 'personal' | 'illustrated' | 'mall' | 'friends' | 'activity'
   }
 }
@@ -39,13 +39,6 @@ export const menuRoutes: MenuItem[] = [
     label: '活动',
     icon: 'i-carbon-events',
     component: () => import('@/views/ActivityCenter.vue'),
-  },
-  {
-    path: 'restaurant',
-    name: 'restaurant',
-    label: '餐厅',
-    icon: 'i-carbon-restaurant',
-    component: () => import('@/views/Restaurant.vue'),
   },
   {
     path: 'friends',
@@ -103,7 +96,16 @@ export const ranchMenuRoutes: MenuItem[] = [
   { path: 'ranch/settings', name: 'ranch-Settings', label: '设置', icon: 'i-carbon-settings', component: () => import('@/views/Settings.vue'), meta: { gameSpace: 'ranch' } },
 ]
 
-export const allMenuRoutes = [...menuRoutes, ...ranchMenuRoutes]
-export function getSpaceMenu(inRanch: boolean) {
-  return inRanch ? ranchMenuRoutes : menuRoutes
+export const restaurantMenuRoutes: MenuItem[] = [
+  { path: 'restaurant', name: 'restaurant-dashboard', label: '概览', icon: 'i-carbon-restaurant', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant' } },
+  { path: 'restaurant/settings', name: 'restaurant-Settings', label: '设置', icon: 'i-carbon-settings', component: () => import('@/views/Settings.vue'), meta: { gameSpace: 'restaurant' } },
+]
+
+export const allMenuRoutes = [...menuRoutes, ...ranchMenuRoutes, ...restaurantMenuRoutes]
+export function getSpaceMenu(space: unknown) {
+  if (space === true || space === 'ranch')
+    return ranchMenuRoutes
+  if (space === 'restaurant')
+    return restaurantMenuRoutes
+  return menuRoutes
 }

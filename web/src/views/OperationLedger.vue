@@ -185,22 +185,24 @@ watch([currentAccountId, space, days, mode, currencyFilter], () => void refresh(
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="text-xl font-semibold">
+        <h2 class="text-base text-ink font-semibold">
           {{ space === 'ranch' ? '牧场流水' : '农场流水' }}
-        </h1>
-        <div class="inline-flex border border-line rounded-lg bg-surface p-0.5 text-sm">
+        </h2>
+        <div class="inline-flex border border-line rounded-lg bg-surface2 p-1 text-sm" role="group" aria-label="流水类型">
           <button
             type="button"
-            class="rounded-md px-3 py-1 transition"
-            :class="mode === 'operation' ? 'bg-primary text-white font-medium' : 'text-ink-2 hover:text-ink'"
+            class="segmented-item"
+            :class="mode === 'operation' ? 'is-active' : ''"
+            :aria-pressed="mode === 'operation'"
             @click="mode = 'operation'"
           >
             操作流水
           </button>
           <button
             type="button"
-            class="rounded-md px-3 py-1 transition"
-            :class="mode === 'currency' ? 'bg-primary text-white font-medium' : 'text-ink-2 hover:text-ink'"
+            class="segmented-item"
+            :class="mode === 'currency' ? 'is-active' : ''"
+            :aria-pressed="mode === 'currency'"
             @click="mode = 'currency'"
           >
             货币流水

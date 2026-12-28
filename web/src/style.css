@@ -546,8 +546,13 @@ th {
 
 .base-switch {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 8px;
+}
+
+.base-switch .n-switch {
+  flex-shrink: 0;
 }
 
 .base-switch__label {
@@ -560,6 +565,7 @@ th {
   font: inherit;
   font-size: 13px;
   line-height: 1.4;
+  text-align: left;
 }
 
 .base-switch__label:disabled {

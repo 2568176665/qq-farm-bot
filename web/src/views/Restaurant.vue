@@ -42,6 +42,15 @@ const slots = computed<any[]>(() => overview.value?.slots || [])
 const activeOrders = computed<any[]>(() => overview.value?.activeOrders || [])
 const tables = computed<any[]>(() => overview.value?.tables || [])
 const recipes = computed<any[]>(() => overview.value?.recipes || [])
+const dishNameMap = computed<Map<number, string>>(() => new Map<number, string>((dishCatalog.value?.dishes || []).map((d: any) => [Number(d.recipeId), String(d.name || '')])))
+function dishName(id: number | string): string {
+  const n = Number(id)
+  if (!n) return '未上架'
+  return dishNameMap.value.get(n) || `菜品${n}`
+}
+function formatNum(n: unknown): string {
+  return Number(n || 0).toLocaleString('zh-CN')
+}
 const dishCatalog = ref<any>(null)
 const dishFilter = ref<'all' | 'researchable' | 'researching' | 'mastered'>('all')
 const showAllDishes = ref(false)
@@ -349,22 +358,13 @@ watch(connected, (v) => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl space-y-4 p-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 class="text-xl font-bold text-ink">
-          餐厅
-        </h1>
-        <p class="mt-0.5 text-xs text-ink-3">
-          1.19 餐厅玩法面板（协议字段均来自官方客户端抓包实证；餐厅金币 1034 / 餐厅点券 1036 / 经验 1104）
-        </p>
-      </div>
-      <div class="flex items-center gap-3">
-        <BaseSwitch v-model="autoRefresh" label="每 30 秒自动刷新" />
-        <BaseButton variant="primary" :loading="store.loading" @click="loadAll">
-          刷新
-        </BaseButton>
-      </div>
+  <div class="page-stack flex flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-end gap-3">
+      <BaseSwitch v-model="autoRefresh" label="每 30 秒自动刷新" />
+      <BaseButton variant="secondary" size="sm" :loading="store.loading" @click="loadAll">
+        <span class="i-carbon-renew mr-1.5 text-sm" />
+        刷新餐厅数据
+      </BaseButton>
     </div>
 
     <div v-if="store.error" class="rounded-xl border border-danger/40 bg-danger-soft p-3 text-sm text-danger">
@@ -404,48 +404,32 @@ watch(connected, (v) => {
                 Lv.{{ restaurant.level || 1 }}
               </BaseBadge>
               <BaseBadge v-if="overview.newFurniture" tone="warning">
-                待摆放家具 #{{ overview.newFurniture.instanceId }}
+                有新家具待摆放
               </BaseBadge>
             </div>
             <p class="mt-1 text-xs text-ink-3">
-              餐厅经验 {{ expNextHint.exp }}
-              <template v-if="expNextHint.next"> / {{ expNextHint.next }}（距下一级 {{ expNextHint.remaining }}）</template>
+              餐厅经验 {{ formatNum(expNextHint.exp) }}
+              <template v-if="expNextHint.next"> / {{ formatNum(expNextHint.next) }}（距下一级 {{ formatNum(expNextHint.remaining) }}）</template>
               · 装修值 {{ overview.decorScore ?? 0 }}
               · 已摆家具 {{ overview.placedFurnitureCount ?? 0 }} 件
             </p>
           </div>
-          <div class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-            <div class="rounded-xl bg-accent-soft px-3 py-2">
-              <div class="text-xs text-ink-3">
-                餐厅金币(1034)
-              </div>
-              <div class="font-bold text-accent">
-                {{ overview.currencies?.restaurantGold ?? 0 }}
-              </div>
+          <div class="grid w-full min-w-0 flex-1 grid-cols-2 gap-2.5 text-sm sm:grid-cols-4">
+            <div class="rounded-xl border border-line bg-surface2 px-3 py-2.5">
+              <div class="text-xs text-ink-3">餐厅金币</div>
+              <div class="mt-0.5 text-base font-bold text-ink">{{ formatNum(overview.currencies?.restaurantGold) }}</div>
             </div>
-            <div class="rounded-xl bg-accent-soft px-3 py-2">
-              <div class="text-xs text-ink-3">
-                餐厅点券(1036)
-              </div>
-              <div class="font-bold text-accent">
-                {{ overview.currencies?.restaurantTicket ?? 0 }}
-              </div>
+            <div class="rounded-xl border border-line bg-surface2 px-3 py-2.5">
+              <div class="text-xs text-ink-3">餐厅点券</div>
+              <div class="mt-0.5 text-base font-bold text-ink">{{ formatNum(overview.currencies?.restaurantTicket) }}</div>
             </div>
-            <div class="rounded-xl bg-accent-soft px-3 py-2">
-              <div class="text-xs text-ink-3">
-                时钟秒数(1035)
-              </div>
-              <div class="font-bold text-accent">
-                {{ overview.currencies?.clockSeconds ?? 0 }}
-              </div>
+            <div class="rounded-xl border border-line bg-surface2 px-3 py-2.5">
+              <div class="text-xs text-ink-3">时钟秒数</div>
+              <div class="mt-0.5 text-base font-bold text-ink">{{ formatNum(overview.currencies?.clockSeconds) }}</div>
             </div>
-            <div class="rounded-xl bg-accent-soft px-3 py-2">
-              <div class="text-xs text-ink-3">
-                闲置餐桌 / 总餐桌
-              </div>
-              <div class="font-bold text-accent">
-                {{ overview.idleTableCount ?? 0 }} / {{ (tables || []).length }}
-              </div>
+            <div class="rounded-xl border border-line bg-surface2 px-3 py-2.5">
+              <div class="text-xs text-ink-3">闲置餐桌 / 总餐桌</div>
+              <div class="mt-0.5 text-base font-bold text-ink">{{ overview.idleTableCount ?? 0 }} / {{ (tables || []).length }}</div>
             </div>
           </div>
         </div>
@@ -457,18 +441,20 @@ watch(connected, (v) => {
           经营操作
         </h3>
         <div class="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <BaseSwitch v-model="options.restock" label="智能补货（扣 1034）" />
+          <BaseSwitch v-model="options.restock" label="智能补货" />
           <BaseSwitch v-model="options.settle" label="结算到期订单" />
           <BaseSwitch v-model="options.create" label="空闲餐桌接单" />
           <BaseSwitch v-model="options.cleanSelf" label="清理自家垃圾" />
         </div>
         <div class="mt-2 flex flex-wrap items-center gap-2">
-          <span class="text-xs text-ink-2">补货保底餐厅金币</span>
-          <BaseInput v-model.number="options.minRestockGold" type="number" class="w-28" />
+          <label class="flex items-center gap-2 text-xs text-ink-2">
+            <span class="shrink-0 whitespace-nowrap">补货保底金币</span>
+            <BaseInput v-model.number="options.minRestockGold" type="number" class="w-28" />
+          </label>
         </div>
         <div class="mt-3 flex flex-wrap gap-2">
           <BaseButton variant="primary" :loading="store.actionLoading === 'cycle'" @click="runCycle">
-            一键经营（补货→结算→接单→清垃圾）
+            一键经营
           </BaseButton>
           <BaseButton variant="secondary" :loading="store.actionLoading === 'restock'" @click="restockAll">
             一键补货
@@ -504,7 +490,7 @@ watch(connected, (v) => {
               </BaseButton>
             </div>
           </template>
-          <span v-if="!tables.length" class="text-xs text-ink-3">布局里未找到餐桌家具（item_id=18010001）实例，无法自动建单。</span>
+          <span v-if="!tables.length" class="text-xs text-ink-3">当前布局未找到餐桌，请先在官方客户端摆放餐桌后重试。</span>
         </div>
         <div v-if="activeOrders.length" class="mt-3 overflow-x-auto">
           <table class="w-full text-left text-xs">
@@ -527,10 +513,10 @@ watch(connected, (v) => {
                   {{ o.tableInstanceId }}
                 </td>
                 <td class="py-1 pr-2">
-                  {{ o.mainRecipeId }}
+                  {{ o.mainRecipeId ? dishName(o.mainRecipeId) : '-' }}
                 </td>
                 <td class="py-1 pr-2">
-                  {{ o.sideRecipeId || '-' }}
+                  {{ o.sideRecipeId ? dishName(o.sideRecipeId) : '-' }}
                 </td>
                 <td class="py-1 pr-2">
                   {{ orderRemaining(o, now) }}
@@ -545,37 +531,40 @@ watch(connected, (v) => {
           </table>
         </div>
         <p v-else class="mt-2 text-xs text-ink-3">
-          当前没有进行中订单。空闲餐桌接单后，订单到期（抓包实测 5 秒/25 秒）即可结算获得 1034 餐厅金币与 1104 餐厅经验。
+          当前没有进行中的订单。空闲餐桌接单后，订单到期即可结算获得餐厅金币与餐厅经验。
         </p>
       </section>
 
       <!-- 槽位与库存 -->
       <section class="farm-card rounded-2xl p-4">
         <h3 class="text-sm font-bold text-ink">
-          菜品槽位（主菜 1~3 / 配餐 4~6）
+          菜品槽位
         </h3>
         <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <div v-for="slot in slots" :key="slot.slotId" class="rounded-xl border border-info-border p-3">
+          <div v-for="slot in slots" :key="slot.slotId" class="rounded-xl border border-line bg-surface1 p-3">
             <div class="flex items-center justify-between">
-              <span class="text-sm font-medium text-ink">
-                槽位 {{ slot.slotId }} · {{ slot.kind === 1 ? '主菜' : '配餐' }}
-              </span>
-              <BaseButton size="sm" variant="ghost" :loading="store.actionLoading === `restock-${slot.slotId}`" @click="restockSlot(slot)">
-                补满
-              </BaseButton>
+              <span class="text-sm font-medium text-ink">{{ slot.kind === 1 ? '主菜槽' : '配餐槽' }} {{ (slot.slotId - 1) % 3 + 1 }}</span>
+              <BaseBadge :tone="slot.stock > 0 ? 'success' : 'neutral'">
+                {{ slot.recipeId ? `库存 ${slot.stock}/${slot.maxStock}` : '空槽位' }}
+              </BaseBadge>
             </div>
-            <div class="mt-1 text-xs text-ink-2">
-              菜品 {{ slot.recipeId || '空' }} · 库存 {{ slot.stock }}/{{ slot.maxStock }}
+            <div class="mt-2 min-h-5 truncate text-sm text-ink" :class="{ 'text-ink-3': !slot.recipeId }" :title="dishName(slot.recipeId)">
+              {{ dishName(slot.recipeId) }}
             </div>
-            <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-info-border">
+            <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-surface3">
               <div
-                class="h-full rounded-full bg-accent transition-all"
-                :style="{ width: `${slot.maxStock > 0 ? Math.min(100, Math.round((slot.stock / slot.maxStock) * 100)) : 0}%` }"
+                class="h-full rounded-full bg-success transition-all"
+                :style="{ width: `${slot.recipeId && slot.maxStock > 0 ? Math.min(100, Math.round((slot.stock / slot.maxStock) * 100)) : 0}%` }"
               />
             </div>
-            <BaseButton size="sm" variant="ghost" class="mt-2" :loading="store.actionLoading === `replace-${slot.slotId}`" @click="replaceDish(slot)">
-              上架 / 换菜
-            </BaseButton>
+            <div class="mt-3 flex items-center justify-end gap-2">
+              <BaseButton size="sm" variant="secondary" :disabled="!slot.recipeId" :loading="store.actionLoading === `restock-${slot.slotId}`" @click="restockSlot(slot)">
+                补满
+              </BaseButton>
+              <BaseButton size="sm" variant="secondary" :loading="store.actionLoading === `replace-${slot.slotId}`" @click="replaceDish(slot)">
+                上架 / 换菜
+              </BaseButton>
+            </div>
           </div>
         </div>
       </section>
@@ -589,7 +578,7 @@ watch(connected, (v) => {
           <table class="w-full text-left text-xs">
             <thead class="text-ink-3">
               <tr>
-                <th class="py-1 pr-2">菜品</th>
+                <th class="py-1 pr-2">菜品名称</th>
                 <th class="py-1 pr-2">类型</th>
                 <th class="py-1 pr-2">状态</th>
                 <th class="py-1 pr-2">研究结束</th>
@@ -599,7 +588,8 @@ watch(connected, (v) => {
             <tbody>
               <tr v-for="r in recipes" :key="r.recipeId" class="border-t border-info-border">
                 <td class="py-1 pr-2">
-                  {{ r.recipeId }}
+                  <div class="font-medium text-ink">{{ dishName(r.recipeId) }}</div>
+                  <div class="text-ink-3">ID {{ r.recipeId }}</div>
                 </td>
                 <td class="py-1 pr-2">
                   {{ recipeKindLabel(r.recipeId) }}
@@ -638,10 +628,10 @@ watch(connected, (v) => {
           未读取到菜谱进度。
         </p>
         <p class="mt-2 text-xs text-ink-3">
-          试菜需填恰好 2 个材料 item_id（服务端「配方匹配」）；试菜成功后返回研究费预览，研究请求即时扣除餐厅金币 1034。盲猜组合空间大，本面板只允许你手动输入材料 ID 后提交，不做自动乱试。
+          试菜用于匹配菜谱配方（每次填 2 个食材 ID）。试菜成功后即可发起研发（会消耗餐厅金币）；每道菜的候选食材可在下方「菜谱目录」中查看。
         </p>
         <div v-if="trialRecipeId" class="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-info-border p-2">
-          <span class="text-xs text-ink-2">菜品 {{ trialRecipeId }} 试菜材料（2 个 ID，逗号分隔）</span>
+          <span class="text-xs text-ink-2">「{{ dishName(trialRecipeId) }}」试菜食材（2 个 ID，逗号分隔）</span>
           <BaseInput v-model="trialMaterialIds" placeholder="如 40099,40065" class="w-48" />
           <BaseButton size="sm" variant="primary" :loading="store.actionLoading === 'trial'" @click="submitTrial">
             提交试菜
@@ -655,7 +645,7 @@ watch(connected, (v) => {
       <!-- 餐厅道具背包 -->
       <section class="farm-card rounded-2xl p-4">
         <h3 class="text-sm font-bold text-ink">
-          餐厅道具背包（GetBag scene=3 实体道具）
+          餐厅道具背包
         </h3>
         <div class="mt-2 flex flex-wrap gap-2">
           <template v-for="item in items" :key="item.id">
@@ -671,9 +661,9 @@ watch(connected, (v) => {
       <section class="farm-card rounded-2xl p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-bold text-ink">
-            餐厅活动（ActivityService.List game_scene_id=3）
+            餐厅活动
           </h3>
-          <BaseButton size="sm" variant="ghost" :loading="store.activityLoading" @click="store.fetchActivity(currentAccountId)">
+          <BaseButton size="sm" variant="secondary" :loading="store.activityLoading" @click="store.fetchActivity(currentAccountId)">
             刷新活动
           </BaseButton>
         </div>
@@ -683,7 +673,7 @@ watch(connected, (v) => {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-sm font-semibold text-ink">
-                开业大吉（2026122801）
+                开业大吉
                 <BaseBadge v-if="openTask?.available" tone="success" class="ml-1">
                   任务 {{ openTask.tasks?.length || 0 }} · 可领 {{ claimableOpenTasks }}
                 </BaseBadge>
@@ -692,7 +682,7 @@ watch(connected, (v) => {
                 </BaseBadge>
               </div>
               <p class="text-xs text-ink-3">
-                当前活动点数 {{ openTask?.points ?? 0 }}（每领 1 个任务 +10，里程碑领奖指令本次抓包未出现）
+                当前活动点数 {{ openTask?.points ?? 0 }}（每领取 1 个任务奖励 +10 点）
               </p>
             </div>
             <BaseButton
@@ -703,7 +693,7 @@ watch(connected, (v) => {
               :loading="store.actionLoading === 'open-task'"
               @click="claimOpenTask(0)"
             >
-              一键领取可领任务（ot=82）
+              一键领取可领任务
             </BaseButton>
           </div>
           <div v-if="openTask?.tasks?.length" class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -737,7 +727,7 @@ watch(connected, (v) => {
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div class="text-sm font-semibold text-ink">
-                爆单计划（2026123001）
+                爆单计划
                 <BaseBadge v-if="boomOrder?.available" tone="success" class="ml-1">
                   积分 {{ boomOrder.points }} · 免费轨 Lv.{{ boomFreeTrack?.level ?? 0 }} · 可领 {{ claimableBoomTiers }}
                 </BaseBadge>
@@ -746,7 +736,7 @@ watch(connected, (v) => {
                 </BaseBadge>
               </div>
               <p class="text-xs text-ink-3">
-                免费轨 ot=76 领奖；进阶轨未解锁时档位也会显示可领(2)但不发奖，面板只统计免费轨；ot=101 为无收益状态上报，不调用。
+                按累计积分解锁免费轨档位奖励；未解锁的进阶轨不会自动领取。
               </p>
             </div>
             <BaseButton
@@ -757,7 +747,7 @@ watch(connected, (v) => {
               :loading="store.actionLoading === 'boom-tier'"
               @click="claimBoomTiers"
             >
-              领取免费轨档位（ot=76）
+              领取免费轨奖励
             </BaseButton>
           </div>
           <div v-if="boomFreeTrack" class="mt-2 max-h-56 overflow-y-auto">
@@ -797,7 +787,7 @@ watch(connected, (v) => {
         <!-- 餐厅相聚 -->
         <div class="mt-3 border-t border-info-border pt-3">
           <div class="text-sm font-semibold text-ink">
-            餐厅相聚（2026122901）
+            餐厅相聚
             <BaseBadge v-if="reunion?.available" tone="info" class="ml-1">
               档位 {{ reunion.tiers?.length || 0 }} · 身份礼包 {{ reunion.groupGifts?.length || 0 }}
             </BaseBadge>
@@ -806,7 +796,7 @@ watch(connected, (v) => {
             </BaseBadge>
           </div>
           <p class="text-xs text-ink-3">
-            本次抓包仅捕获查询 ot=111（field 211 {}）且两份回包逐字节一致，未抓到领奖指令，故不提供领奖按钮、不臆造参数。协议 tier 无已领/可领状态字段。
+            展示邀请好友进度与身份礼包奖励预览；邀请好友及领取请在官方客户端内操作。
           </p>
           <div v-if="reunion?.tiers?.length" class="mt-2 flex flex-wrap gap-2">
             <template v-for="g in [100, 110, 120]" :key="g">
@@ -861,7 +851,7 @@ watch(connected, (v) => {
                 <th class="py-1 pr-2">菜名</th>
                 <th class="py-1 pr-2">类型</th>
                 <th class="py-1 pr-2">解锁条件</th>
-                <th class="py-1 pr-2">研发成本(1034)</th>
+                <th class="py-1 pr-2">研发金币</th>
                 <th class="py-1 pr-2">候选食材</th>
                 <th class="py-1 pr-2">进度</th>
               </tr>
@@ -933,7 +923,7 @@ watch(connected, (v) => {
           </div>
         </div>
         <p class="mt-2 text-xs text-ink-3">
-          自动雇工会真实扣餐厅金币 1034（抓包：严小盐 6h 档 336 金币），自动学艺与自动雇佣未做自动循环；面板保留协议能力，如需自动请通过后端 API 调用。
+          提示：雇工与发起学艺会消耗餐厅金币，属于手动操作项，自动经营循环不会擅自执行。
         </p>
       </section>
 
@@ -943,12 +933,12 @@ watch(connected, (v) => {
           好友餐厅串门清垃圾
         </h3>
         <p class="mt-1 text-xs text-ink-3">
-          链路：VisitService.EnterScene(scene=3) → RestaurantSocialService.CleanTrash(host_gid) → LeaveScene。清垃圾零成本，奖励餐厅经验 1104（抓包实测好友家单次最多 10 个计奖 = +50 经验）。
+          前往好友餐厅清理垃圾可获得餐厅经验（每位好友每日奖励次数有限，清理不消耗道具）。
         </p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
-          <BaseInput v-model="visitorGid" placeholder="好友 GID（数值 gid）" class="w-48" />
+          <BaseInput v-model="visitorGid" placeholder="输入好友 GID" class="w-48" />
           <BaseButton variant="primary" :loading="visitorLoading" @click="fetchVisitor">
-            进入并清垃圾
+            进入并清理
           </BaseButton>
         </div>
         <div v-if="visitorView" class="mt-2 text-xs text-ink-2">

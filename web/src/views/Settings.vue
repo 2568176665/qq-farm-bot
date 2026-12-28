@@ -17,6 +17,7 @@ import PageTabs from '@/components/PageTabs.vue'
 import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm.vue'
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
+import PanelUserTokenCards from '@/components/settings/PanelUserTokenCards.vue'
 import AccountKeepAliveCard from '@/components/settings/AccountKeepAliveCard.vue'
 import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
 import LandTypeSeedSettings from '@/components/settings/LandTypeSeedSettings.vue'
@@ -51,6 +52,7 @@ const fertilizerLandTypeOptions = [
 const router = useRouter()
 const route = useRoute()
 const inRanch = computed(() => route.meta.gameSpace === 'ranch')
+const limitedSpaceTabs = computed(() => route.meta.gameSpace === 'ranch' || route.meta.gameSpace === 'restaurant')
 const accountStore = useAccountStore()
 const userStore = useUserStore()
 const settingStore = useSettingStore()
@@ -67,7 +69,7 @@ const queryTab = String(route.query.tab || '')
 const storedInitialTab = settingsTabKeys.includes(queryTab as SettingsTab)
   ? queryTab as SettingsTab
   : storedTab === 'user' ? 'system' : (storedTab as SettingsTab) || 'account'
-const initialTab = inRanch.value && !ranchTabKeys.includes(storedInitialTab) ? 'account' : storedInitialTab
+const initialTab = limitedSpaceTabs.value && !ranchTabKeys.includes(storedInitialTab) ? 'account' : storedInitialTab
 const activeTab = ref<SettingsTab>(initialTab)
 
 watch(activeTab, (newTab) => {
@@ -81,7 +83,7 @@ watch(activeTab, (newTab) => {
 
 watch(() => route.query.tab, (value) => {
   const nextTab = String(value || '')
-  if (inRanch.value && !ranchTabKeys.includes(nextTab as SettingsTab))
+  if (limitedSpaceTabs.value && !ranchTabKeys.includes(nextTab as SettingsTab))
     return
   if (settingsTabKeys.includes(nextTab as SettingsTab) && nextTab !== activeTab.value)
     activeTab.value = nextTab as SettingsTab
@@ -94,7 +96,7 @@ const tabs = [
   { key: 'system', label: '系统设置', icon: 'i-carbon-settings' },
 ] as const
 
-const visibleTabs = computed(() => inRanch.value ? tabs.filter(tab => ranchTabKeys.includes(tab.key)) : tabs)
+const visibleTabs = computed(() => limitedSpaceTabs.value ? tabs.filter(tab => ranchTabKeys.includes(tab.key)) : tabs)
 
 function setActiveTab(value: string) {
   if (tabs.some(tab => tab.key === value))
@@ -1304,8 +1306,8 @@ function automationDefaults(): AutomationSettingsFormModel['automation'] {
     rare_shop_stagger_minutes: 0,
     rare_shop_only_missing_illustrated: false,
     fertilizer: 'none',
-    skip_own_weed_bug: false,
-    skip_auto_social_cleanup: false,
+    auto_weed_bug: true,
+    auto_clean_social_cleanup: true,
     fertilizer_multi_season: false,
     fertilizer_land_types: [...allFertilizerLandTypes],
     fertilizer_smart_seconds: 300,
@@ -2937,6 +2939,7 @@ onBeforeUnmount(() => {
               修改管理员密码
             </BaseButton>
           </div>
+          <PanelUserTokenCards />
           <AccountKeepAliveCard @notify="(message, type) => type === 'danger' ? toast.error(message) : toast.success(message)" />
           <GameResourceSyncPanel />
           <GiftCodeRedeemPanel />

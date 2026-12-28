@@ -434,7 +434,7 @@ const currentSourceLabel = computed(() => {
     return ''
   if (s.hasOverlay && s.lastSync)
     return s.lastSync.sourceLabel
-  return s.detectedSources.length
+  return (s.detectedSources?.length ?? 0)
     ? `检测到 ${s.detectedSources.length} 个本机缓存，可直接同步`
     : '尚未同步官方资源'
 })
@@ -544,7 +544,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 同步来源：只有检测到本机缓存时才需要选择。 -->
-    <div v-if="status.detectedSources.length" class="sync-segment" role="radiogroup" aria-label="同步来源">
+    <div v-if="status.detectedSources?.length" class="sync-segment" role="radiogroup" aria-label="同步来源">
       <button
         v-for="src in status.detectedSources"
         :key="src.id"
@@ -684,14 +684,14 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="status.job.summary" class="sync-job__summary">
         {{ formatSummaryLine(status.job.summary) }}
-        <template v-if="status.job.summary.addedItemNames.length">
+        <template v-if="status.job.summary?.addedItemNames?.length">
           · 新增条目：{{ status.job.summary.addedItemNames.join('、') }}
         </template>
       </div>
       <div v-if="status.job.error" class="sync-job__error">
         {{ status.job.error }}
       </div>
-      <pre v-if="status.job.recentLogs.length" class="sync-job__log">{{ status.job.recentLogs.slice(-6).join('\n') }}</pre>
+      <pre v-if="status.job.recentLogs?.length" class="sync-job__log">{{ status.job.recentLogs.slice(-6).join('\n') }}</pre>
     </div>
 
     <div

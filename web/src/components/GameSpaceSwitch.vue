@@ -11,6 +11,8 @@ import { useAppStore } from '@/stores/app'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 
+const props = defineProps<{ target?: GameSpace }>()
+
 // 给目标页一次短暂的读取机会，较慢的请求继续使用页面自身的加载状态。
 const MIN_HOLD_MS = 320
 const MAX_HOLD_MS = 1200
@@ -21,10 +23,19 @@ const app = useAppStore()
 const ranch = useRanchStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(useAccountStore())
-const inRanch = computed(() => route.meta.gameSpace === 'ranch')
-const label = computed(() => inRanch.value ? '去农场' : '去牧场')
-const targetSpace = computed<GameSpace>(() => inRanch.value ? 'farm' : 'ranch')
-const targetSpaceLabel = computed(() => targetSpace.value === 'ranch' ? '牧场' : '农场')
+const currentSpace = computed<GameSpace>(() => route.meta.gameSpace === 'ranch' ? 'ranch' : (route.meta.gameSpace === 'restaurant' ? 'restaurant' : 'farm'))
+const inRanch = computed(() => props.target ? props.target === 'ranch' : currentSpace.value === 'ranch')
+const targetSpace = computed<GameSpace>(() => props.target || (currentSpace.value === 'ranch' ? 'farm' : 'ranch'))
+const label = computed(() => {
+  if (props.target) {
+    if (props.target === 'ranch') return '去牧场'
+    if (props.target === 'restaurant') return '去餐厅'
+    return '去农场'
+  }
+  return currentSpace.value === 'ranch' ? '去农场' : '去牧场'
+})
+const shortLabel = computed(() => targetSpace.value === 'ranch' ? '牧场' : (targetSpace.value === 'restaurant' ? '餐厅' : '农场'))
+const targetSpaceLabel = computed(() => targetSpace.value === 'ranch' ? '牧场' : (targetSpace.value === 'restaurant' ? '餐厅' : '农场'))
 
 const disabledReason = computed(() => {
   if (app.spaceSwitching)
@@ -62,11 +73,12 @@ async function waitForDestination(target: GameSpace) {
 }
 
 function destinationInfo(target: GameSpace) {
-  const baseName = String(route.name || 'dashboard').replace(/^ranch-/, '')
-  const targetName = `${target === 'ranch' ? 'ranch-' : ''}${baseName}`
-  const item = getSpaceMenu(target === 'ranch').find(entry => entry.name === targetName)
+  const baseName = String(route.name || 'dashboard').replace(/^(ranch|restaurant)-/, '')
+  const prefix = target === 'ranch' ? 'ranch-' : (target === 'restaurant' ? 'restaurant-' : '')
+  const overviewPath = target === 'ranch' ? '/ranch' : (target === 'restaurant' ? '/restaurant' : '/')
+  const item = getSpaceMenu(target).find(entry => entry.name === `${prefix}${baseName}`)
   return {
-    path: item ? `/${item.path}` : (target === 'ranch' ? '/ranch' : '/'),
+    path: item ? `/${item.path}` : overviewPath,
     fallbackToOverview: !item,
   }
 }
@@ -150,9 +162,10 @@ async function switchSpace() {
       @click="switchSpace"
     >
       <template #icon>
-        <span class="text-xl" :class="inRanch ? 'i-carbon-sprout' : 'i-carbon-arrows-horizontal'" aria-hidden="true" />
+        <span class="text-base" :class="props.target === 'restaurant' ? 'i-carbon-restaurant' : (props.target === 'ranch' ? 'i-carbon-pet-image-o' : (props.target === 'farm' ? 'i-carbon-sprout' : (inRanch ? 'i-carbon-sprout' : 'i-carbon-arrows-horizontal')))" aria-hidden="true" />
       </template>
-      {{ label }}
+      <span v-if="props.target" class="sm:hidden">{{ shortLabel }}</span>
+      <span :class="props.target ? 'hidden sm:inline' : ''">{{ label }}</span>
     </NButton>
     <span
       v-if="disabledReason"

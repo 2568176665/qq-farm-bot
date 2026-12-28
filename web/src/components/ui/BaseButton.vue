@@ -96,3 +96,15 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
     </NButton>
   </RouterLink>
 </template>
+
+<style scoped>
+.base-button.n-button--default-type {
+  --n-text-color: var(--ui-ink) !important;
+  --n-text-color-hover: var(--ui-primary) !important;
+  --n-text-color-pressed: var(--ui-primary) !important;
+}
+
+.base-button.n-button--quaternary-type {
+  background-color: transparent !important;
+}
+</style>
