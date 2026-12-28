@@ -126,11 +126,19 @@ test('互动道具：小兔子 / 烟花 会出现在「可对好友农场使用�
     assert.deepEqual(farmLevel, [6001, 6002, 6011, 6012, 5005]);
 });
 
-test('配置：巡田不清理互动道具的开关在自动化白名单内，默认关闭', () => {
-    const { DEFAULT_ACCOUNT_CONFIG, ALLOWED_AUTOMATION_KEYS } = require('../dist/models/store/shared-state');
-    // 默认 false = 跟随一键务农清理（点燃烟花还能拿经验）；打开后自动模式才跳过。
-    assert.equal(DEFAULT_ACCOUNT_CONFIG.automation.skip_auto_social_cleanup, false);
-    assert.ok(ALLOWED_AUTOMATION_KEYS.has('skip_auto_social_cleanup'));
+test('配置：巡田自动清理互动道具与自动务农开关在自动化白名单内，默认开启（正向逻辑）', () => {
+    const { DEFAULT_ACCOUNT_CONFIG, ALLOWED_AUTOMATION_KEYS, normalizeAccountConfig } = require('../dist/models/store/shared-state');
+    assert.equal(DEFAULT_ACCOUNT_CONFIG.automation.auto_clean_social_cleanup, true);
+    assert.equal(DEFAULT_ACCOUNT_CONFIG.automation.auto_weed_bug, true);
+    assert.ok(ALLOWED_AUTOMATION_KEYS.has('auto_clean_social_cleanup'));
+    assert.ok(ALLOWED_AUTOMATION_KEYS.has('auto_weed_bug'));
+    assert.ok(!ALLOWED_AUTOMATION_KEYS.has('skip_auto_social_cleanup'));
+    assert.ok(!ALLOWED_AUTOMATION_KEYS.has('skip_own_weed_bug'));
+
+    // 旧反向配置自动迁移
+    const migrated = normalizeAccountConfig({ automation: { skip_own_weed_bug: true, skip_auto_social_cleanup: true } });
+    assert.equal(migrated.automation.auto_weed_bug, false);
+    assert.equal(migrated.automation.auto_clean_social_cleanup, false);
 });
 
 // ===== 接线静态契约（本地结构：命令分发在 core/src/core/worker.ts，
@@ -166,11 +174,11 @@ test('道具放置接线：路由 / worker / provider / 开关默认值全部到
     assert.match(landAnalysis, /function isOwnerCleanableFarmSocialItem/);
 
     const sharedState = read('core/src/models/store/shared-state.ts');
-    assert.match(sharedState, /skip_auto_social_cleanup: false/);
+    assert.match(sharedState, /auto_clean_social_cleanup: true/);
 
     const types = read('core/src/types/config.ts');
-    assert.match(types, /skip_auto_social_cleanup: boolean;/);
+    assert.match(types, /auto_clean_social_cleanup: boolean;/);
 
     const scheduler = read('core/src/services/farm/scheduler.ts');
-    assert.match(scheduler, /skipAutoSocialCleanup/);
+    assert.match(scheduler, /planFarmFarmingStep/);
 });

@@ -18,6 +18,8 @@ const {
     getCurrentPhase,
     isExplicitMaturePhase,
     getCleanableFarmSocialEventItemIds,
+    buildFarmSocialEventDetails,
+    planFarmFarmingStep,
     getNormalFertilizerTargetsFromLands,
     resolveRemovableHarvestedLands,
     getLandTypeByLevel,
@@ -350,11 +352,11 @@ async function runFarmOperation(
 
     const state = getUserState();
     const status = analyzeLands(lands, isFirstFarmCheck, state.gid);
-    // 自动巡田的「一键务农」默认会连带清理农场里已放置的互动道具（烟花 / 小兔子 / 大葱），
-    // 于是刚放上去的烟花下一轮就被清掉，农场页也看不到待清理项。
-    // 打开 skip_auto_social_cleanup 后自动模式不再清理，留给农场主手动点燃；手动「一键务农」不受影响。
-    const skipAutoSocialCleanup = opType === 'all' && isAutomationOn('skip_auto_social_cleanup');
-    const socialEventItemIds: number[] = skipAutoSocialCleanup ? [] : getCleanableFarmSocialEventItemIds(landsReply);
+    // 正向开关：auto_weed_bug（巡田自动一键务农）与 auto_clean_social_cleanup（巡田自动清理放置道具）相互独立。
+    // 关闭 auto_weed_bug 只跳过地块除草浇水，不再连带跳过小兔子/烟花/大葱清理；手动一键务农不受影响。
+    const autoWeedBug = isAutomationOn('auto_weed_bug');
+    const autoCleanSocialCleanup = isAutomationOn('auto_clean_social_cleanup');
+    const socialEventItemIds: number[] = getCleanableFarmSocialEventItemIds(landsReply);
     const hasTargetLandId = targetLandIdInput !== null
         && targetLandIdInput !== undefined
         && String(targetLandIdInput).trim() !== '';
@@ -389,50 +391,53 @@ async function runFarmOperation(
     };
     if (automatic) await harvestFromRead();
 
-    // 执行一键务农 (除草+除虫+浇水) - 串行执行以降低并发压力
+    // 执行一键务农 (除草+除虫+浇水) 与农场级放置道具清理 - 两者独立解耦
     if (opType === 'all' || opType === 'clear') {
-        // 检查是否跳过一键务农（仅自动模式生效，手动clear不受影响）
-        const skipOwnWeedBug = opType === 'all' && isAutomationOn('skip_own_weed_bug');
-        let farmingLandIds = [...new Set([
-            ...status.needWeed,
-            ...status.needBug,
-            ...status.needWater,
-            ...status.needInteractionCleanup,
-        ])];
+        const plan = planFarmFarmingStep({
+            opType,
+            autoWeedBug,
+            autoCleanSocialCleanup,
+            needWeed: status.needWeed,
+            needBug: status.needBug,
+            needWater: status.needWater,
+            needInteractionCleanup: status.needInteractionCleanup,
+            growing: status.growing,
+            harvestable: status.harvestable,
+            dead: status.dead,
+            socialEventItemIds,
+            targetLandId: hasTargetLandId ? targetLandId : null,
+        });
+        if (plan.error) throw new Error(plan.error);
 
-        const validSingleLandIds = new Set<number>([
-            ...status.growing,
-            ...status.harvestable,
-            ...status.dead,
-        ]);
-        if (hasTargetLandId) {
-            if (!validSingleLandIds.has(targetLandId)) {
-                throw new Error(`土地#${targetLandId} 当前不能执行务农`);
-            }
-            const targetNeedsFarming = farmingLandIds.includes(targetLandId);
-            farmingLandIds = targetNeedsFarming || socialEventItemIds.length > 0 ? [targetLandId] : [];
-        } else if (socialEventItemIds.length > 0 && farmingLandIds.length === 0) {
-            // 青蛙属于农场级事件，但 Farming 仍需携带一块有效作物地；官方单点抓包也是该结构。
-            const fallbackLandId = status.growing[0] || status.harvestable[0] || status.dead[0] || 0;
-            if (fallbackLandId > 0) farmingLandIds = [fallbackLandId];
-        }
+        const detailList = buildFarmSocialEventDetails(landsReply)
+            .filter((d: any) => plan.socialEventItemIds.includes(Number(d.itemId)));
+        const nameCounts = new Map<string, number>();
+        for (const d of detailList) nameCounts.set(d.itemName, (nameCounts.get(d.itemName) || 0) + 1);
+        const socialLabel = Array.from(nameCounts.entries()).map(([name, n]) => `${name}${n}`).join('、') || `${plan.socialEventItemIds.length}项`;
 
-        if (!skipOwnWeedBug && farmingLandIds.length > 0) {
+        if (plan.missingCleanupLand) {
+            logWarn('清理放置道具', `农场里有待清理道具（${socialLabel}），但没有可携带清理请求的作物地，请手动处理`);
+        } else if ((plan.shouldRunFarming || plan.socialOnly) && plan.landIds.length > 0) {
             fertilizerSnapshot = undefined;
+            const labelTag = plan.socialOnly ? (hasTargetLandId ? '单点清理放置道具' : '清理放置道具') : (hasTargetLandId ? '单点务农' : '一键务农');
             try {
-                await farming(farmingLandIds, socialEventItemIds);
-                const parts: string[] = [];
-                if (status.needWeed.length) parts.push(`草${status.needWeed.length}`);
-                if (status.needBug.length) parts.push(`虫${status.needBug.length}`);
-                if (status.needWater.length) parts.push(`水${status.needWater.length}`);
-                if (status.needInteractionCleanup.length) parts.push(`道具${status.needInteractionCleanup.length}`);
-                if (socialEventItemIds.length) parts.push(`青蛙${socialEventItemIds.length}`);
-                actions.push(hasTargetLandId
-                    ? `单点务农#${targetLandId}${parts.length ? `(${parts.join('/')})` : ''}`
-                    : `一键务农${parts.join('/')}`);
-                recordOperation('farming', farmingLandIds.length);
+                await farming(plan.landIds, plan.socialEventItemIds);
+                if (plan.socialOnly) {
+                    actions.push(`${labelTag}(${socialLabel})`);
+                    recordOperation('farming', 1);
+                } else {
+                    const parts: string[] = [];
+                    if (status.needWeed.length) parts.push(`草${status.needWeed.length}`);
+                    if (status.needBug.length) parts.push(`虫${status.needBug.length}`);
+                    if (status.needWater.length) parts.push(`水${status.needWater.length}`);
+                    if (status.needInteractionCleanup.length) parts.push(`道具${status.needInteractionCleanup.length}`);
+                    if (plan.socialEventItemIds.length) parts.push(socialLabel);
+                    actions.push(hasTargetLandId
+                        ? `单点务农#${targetLandId}${parts.length ? `(${parts.join('/')})` : ''}` : `一键务农${parts.length ? `(${parts.join('/')})` : ''}`);
+                    recordOperation('farming', plan.landIds.length);
+                }
             } catch (e: any) {
-                logWarn(hasTargetLandId ? '单点务农' : '一键务农', e.message);
+                logWarn(labelTag, e.message);
                 if (hasTargetLandId || propagateErrors) throw e;
             }
         }

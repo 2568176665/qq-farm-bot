@@ -691,10 +691,12 @@ test('第37条：种子失败不标记已加载、可重试、切账号重置 lo
   assert.equal(h.s.bagSeedsLoading.value, false)
 })
 
-test('120b：否定文案开关保留绑定与值语义，附人话说明和分组小标题', () => {
-  assert.ok(formSource.includes('v-model="settings.automation.skip_own_weed_bug"'))
-  assert.ok(formSource.includes('开启 = 跳过'))
-  assert.ok(formSource.includes('v-model="settings.automation.skip_auto_social_cleanup"'))
+test('120b：一键务农与放置道具清理采用正向开关语义（开启 = 自动执行），附人话说明', () => {
+  assert.ok(formSource.includes('v-model="settings.automation.auto_weed_bug"'))
+  assert.ok(formSource.includes('v-model="settings.automation.auto_clean_social_cleanup"'))
+  assert.ok(!formSource.includes('开启 = 跳过'))
+  assert.ok(!formSource.includes('settings.automation.skip_own_weed_bug'))
+  assert.ok(!formSource.includes('settings.automation.skip_auto_social_cleanup'))
   assert.ok(formSource.includes('道具投放组'))
   assert.ok(formSource.includes('密友奖励领取组'))
   assert.ok(formSource.includes('密友玩法定时模块'))

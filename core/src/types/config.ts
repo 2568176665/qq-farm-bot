@@ -149,13 +149,15 @@ export interface AutomationConfig extends RanchAutomationConfig {
   fertilizer_multi_season: boolean;
   fertilizer_land_types: FertilizerLandType[];
   fertilizer_smart_seconds: number;
-  skip_own_weed_bug: boolean;
+  /** 巡田时自动执行一键务农（浇水/除草/除虫），默认开启；关闭不影响手动一键务农 */
+  auto_weed_bug: boolean;
   /**
    * 巡田自动务农时跳过清理农场里已放置的互动道具（烟花桶 / 小兔子 / 发疯大葱）。
    * 关掉后一键务农会连带清掉，道具留不到农场主手动点燃；但同种道具同时在场上限为 1，
    * 不清理就无法继续放置。手动「一键务农」不受该开关影响。
    */
-  skip_auto_social_cleanup: boolean;
+  /** 巡田时自动清理好友放置的烟花/小兔子/大葱等互动道具，默认开启；关闭则保留不清理 */
+  auto_clean_social_cleanup: boolean;
   show_manual_fertilizer: boolean;
   /** 宠物看护：看护时长不足目标天数时自动买狗粮并喂食 */
   pet_auto_feed: boolean;

@@ -193,7 +193,7 @@ const ranchFeedStages = [
         <section class="farm-card rounded-2xl p-4">
           <div class="mb-4 flex items-start gap-3">
             <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-success-soft text-success">
-              <span class="i-fa-solid-paw text-xl" />
+              <span class="i-carbon-pet-image-o text-xl" />
             </div>
             <div>
               <h4 class="text-base text-ink font-bold">
@@ -311,51 +311,51 @@ const ranchFeedStages = [
             </div>
           </div>
 
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div class="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.farm" class="automation-setting-item" label="自动种植收获" />
+              <BaseSwitch v-model="settings.automation.farm" label="自动种植收获" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.farm_harvest_tiangong" label="自动收获天工作物" />
             </div>
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.farm_push" class="automation-setting-item" label="推送触发巡田" />
-            </div>
             <div class="automation-setting-item automation-switch-item">
-              <BaseSwitch v-model="settings.automation.skip_own_weed_bug" label="巡田时跳过一键务农（开启 = 跳过）" />
+              <BaseSwitch v-model="settings.automation.auto_weed_bug" label="巡田时自动一键务农" />
               <p class="automation-switch-hint">
-                开启后自动巡田跳过除草、除虫、浇水等一键务农动作（手动点「一键务农」不受影响）；关闭则巡田时正常执行。
+                开启后巡田自动浇水、除草、除虫；关闭则巡田不做一键务农（不影响自动清理放置道具，手动点「一键务农」也不受影响）。
               </p>
             </div>
             <div class="automation-setting-item automation-switch-item">
-              <BaseSwitch v-model="settings.automation.skip_auto_social_cleanup" label="巡田时保留农场放置道具（开启 = 保留不清理）" />
+              <BaseSwitch v-model="settings.automation.auto_clean_social_cleanup" label="巡田时自动清理农场放置道具" />
               <p class="automation-switch-hint">
-                开启后自动巡田只保留烟花/小兔子/大葱等已放置道具留给你手动处理，不再顺手清掉；不影响除草浇水等务农。关闭则自动清理。
+                开启后巡田顺手清理好友放置的小兔子、烟花、大葱等道具并领取奖励；关闭则保留道具不清理。
               </p>
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.land_upgrade" class="automation-setting-item" label="自动升级土地" />
+              <BaseSwitch v-model="settings.automation.farm_push" label="推送触发巡田" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.task" class="automation-setting-item" label="自动做任务" />
+              <BaseSwitch v-model="settings.automation.land_upgrade" label="自动升级土地" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.farm_illustrated" class="automation-setting-item" label="自动领取图鉴奖励" />
+              <BaseSwitch v-model="settings.automation.task" label="自动做任务" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.sell" class="automation-setting-item" label="自动卖果实" />
+              <BaseSwitch v-model="settings.automation.farm_illustrated" label="自动领取图鉴奖励" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_gift" class="automation-setting-item" label="自动填充化肥" />
+              <BaseSwitch v-model="settings.automation.sell" label="自动卖果实" />
+            </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.fertilizer_gift" label="自动填充化肥" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="extraAutomation.open_companion_gift" label="自动打开同气连枝礼包" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.pet_food_auto_feed" class="automation-setting-item" label="自动投喂狗粮" />
+              <BaseSwitch v-model="settings.automation.pet_food_auto_feed" label="自动投喂狗粮" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.pet_food_auto_buy" class="automation-setting-item" label="狗粮不足时自动购买" />
+              <BaseSwitch v-model="settings.automation.pet_food_auto_buy" label="狗粮不足时自动购买" />
             </div>
             <div class="automation-setting-item">
               <HourInput
@@ -422,16 +422,16 @@ const ranchFeedStages = [
 
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_buy_organic" class="automation-setting-item" label="自动购买有机化肥" />
+              <BaseSwitch v-model="settings.automation.fertilizer_buy_organic" label="自动购买有机化肥" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_buy_normal" class="automation-setting-item" label="自动购买无机化肥" />
+              <BaseSwitch v-model="settings.automation.fertilizer_buy_normal" label="自动购买无机化肥" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.fertilizer_multi_season" class="automation-setting-item" label="多季补肥" :disabled="ripeningOnly" />
+              <BaseSwitch v-model="settings.automation.fertilizer_multi_season" label="多季补肥" :disabled="ripeningOnly" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.show_manual_fertilizer" class="automation-setting-item" label="显示手动施肥按钮" />
+              <BaseSwitch v-model="settings.automation.show_manual_fertilizer" label="显示手动施肥按钮" />
             </div>
           </div>
 
@@ -525,7 +525,7 @@ const ranchFeedStages = [
           </div>
 
           <div class="automation-setting-item">
-            <BaseSwitch v-model="settings.automation.friend" class="automation-setting-item" label="自动好友互动" />
+            <BaseSwitch v-model="settings.automation.friend" label="自动好友互动" />
           </div>
           <div v-if="settings.automation.friend" class="mt-3 rounded-lg bg-info-soft p-3">
             <div class="mb-2 text-xs text-info font-medium">
@@ -533,7 +533,7 @@ const ranchFeedStages = [
             </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_steal" class="automation-setting-item" label="自动偷菜" />
+                <BaseSwitch v-model="settings.automation.friend_steal" label="自动偷菜" />
               </div>
               <div v-if="settings.automation.friend_steal" class="flex items-end gap-2">
                 <BaseInput
@@ -546,10 +546,10 @@ const ranchFeedStages = [
                 />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_help" class="automation-setting-item" label="自动帮忙" />
+                <BaseSwitch v-model="settings.automation.friend_help" label="自动帮忙" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_bad" class="automation-setting-item" label="自动捣乱" />
+                <BaseSwitch v-model="settings.automation.friend_bad" label="自动捣乱" />
               </div>
               <div class="automation-setting-item automation-switch-item">
                 <BaseSwitch v-model="settings.automation.friend_help_exp_limit" label="经验满不帮忙（开启 = 经验满后停止帮忙）" />
@@ -558,7 +558,7 @@ const ranchFeedStages = [
                 </p>
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" class="automation-setting-item" label="护主犬经验满仍帮忙" />
+                <BaseSwitch v-model="settings.automation.friend_help_protect_dog_ignore_exp_limit" label="护主犬经验满仍帮忙" />
               </div>
             </div>
 
@@ -640,7 +640,7 @@ const ranchFeedStages = [
                   上面「自动投放道具 / 自动领取密友升级奖励」跟好友巡查走；这里开启后按下方「执行间隔」独立运行，同时处理「对选定好友放互动道具」和「领取互动 / 等级提升奖励」。
                 </p>
               </div>
-              <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" class="automation-setting-item" label="好友互动自动化（密友玩法）" />
+              <BaseSwitch v-model="settings.automation.close_friend_auto_enabled" label="好友互动自动化（密友玩法）" />
               <template v-if="settings.automation.close_friend_auto_enabled">
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div class="automation-setting-item automation-switch-item">
@@ -686,36 +686,40 @@ const ranchFeedStages = [
           </div>
 
           <div class="mt-3 rounded-lg bg-info-soft p-3 space-y-3">
-            <BaseSwitch v-model="settings.automation.friend_auto_accept" class="automation-setting-item" label="自动通过好友申请" />
+            <BaseSwitch v-model="settings.automation.friend_auto_accept" label="自动通过好友申请" />
             <template v-if="settings.automation.friend_auto_accept">
               <div class="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
                 <BaseInput v-model.number="settings.autoAcceptFriendMinLevel" label="最低等级" type="number" min="0" max="200" />
-                <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" class="automation-setting-item" label="不低于自己等级" />
+                <BaseSwitch v-model="settings.autoAcceptRequireOwnLevel" label="不低于自己等级" />
               </div>
               <p class="text-xs text-ink-3">
                 最低等级设为 0 表示不限制固定等级；开启等级条件时需同时满足所有条件。
               </p>
-              <div class="flex flex-wrap items-end gap-3">
-                <BaseSwitch v-model="settings.autoAcceptHarvestStealEnabled" class="automation-setting-item" label="收偷比过滤" />
-                <BaseInput
-                  v-model.number="settings.autoAcceptHarvestStealHarvest"
-                  label="收获"
-                  type="number"
-                  min="0"
-                  max="9999"
-                  class="w-28"
-                  :disabled="!settings.autoAcceptHarvestStealEnabled"
-                />
-                <span class="pb-2 text-xs text-ink-3">:</span>
-                <BaseInput
-                  v-model.number="settings.autoAcceptHarvestStealSteal"
-                  label="偷菜"
-                  type="number"
-                  min="1"
-                  max="9999"
-                  class="w-28"
-                  :disabled="!settings.autoAcceptHarvestStealEnabled"
-                />
+              <div class="flex flex-wrap items-end gap-4">
+                <div class="pb-1.5">
+                  <BaseSwitch v-model="settings.autoAcceptHarvestStealEnabled" label="收偷比过滤" />
+                </div>
+                <div class="flex items-end gap-2">
+                  <BaseInput
+                    v-model.number="settings.autoAcceptHarvestStealHarvest"
+                    label="收获"
+                    type="number"
+                    min="0"
+                    max="9999"
+                    class="w-24"
+                    :disabled="!settings.autoAcceptHarvestStealEnabled"
+                  />
+                  <span class="pb-2.5 text-xs text-ink-3">:</span>
+                  <BaseInput
+                    v-model.number="settings.autoAcceptHarvestStealSteal"
+                    label="偷菜"
+                    type="number"
+                    min="1"
+                    max="9999"
+                    class="w-24"
+                    :disabled="!settings.autoAcceptHarvestStealEnabled"
+                  />
+                </div>
               </div>
               <p class="text-xs text-ink-3">
                 默认按 8:1 比较收获/偷菜数量，不合格的申请会直接拒绝。
@@ -741,44 +745,44 @@ const ranchFeedStages = [
 
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_enabled" class="automation-setting-item" label="开启宠物旅行自动化" />
+              <BaseSwitch v-model="settings.automation.travel_auto_enabled" label="开启宠物旅行自动化" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" class="automation-setting-item" label="自动领取信件奖励" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_letter" label="自动领取信件奖励" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" class="automation-setting-item" label="自动领取游历结算 / 日记奖励" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_settle" label="自动领取游历结算 / 日记奖励" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" class="automation-setting-item" label="自动领取川蜀纪行战令" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_pass" label="自动领取川蜀纪行战令" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" class="automation-setting-item" label="自动领取初始道具（见面礼）" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_initial" label="自动领取初始道具（见面礼）" />
             </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.travel_auto_start_trip" label="自动出游" />
               </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_card" class="automation-setting-item" label="自动收取好友赠送的明信片" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_card" label="自动收取好友赠送的明信片" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_book_progress" class="automation-setting-item" label="自动领取图鉴进度奖励" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_book_progress" label="自动领取图鉴进度奖励" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_activate_collection" class="automation-setting-item" label="自动激活收集到的文创藏品" />
+              <BaseSwitch v-model="settings.automation.travel_auto_activate_collection" label="自动激活收集到的文创藏品" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.travel_auto_claim_collection_score" class="automation-setting-item" label="自动领取藏品评分奖励" />
+              <BaseSwitch v-model="settings.automation.travel_auto_claim_collection_score" label="自动领取藏品评分奖励" />
             </div>
           </div>
 
           <div v-if="settings.automation.travel_auto_enabled" class="mt-3 space-y-3 border-t border-info-border pt-3">
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" class="automation-setting-item" label="守护中的狗先收回再出游，出发后自动补看护" />
+                <BaseSwitch v-model="settings.automation.travel_auto_guard_swap" label="守护中的狗先收回再出游，出发后自动补看护" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_food" class="automation-setting-item" label="食物库存为 0 时自动购买" />
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_food" label="食物库存为 0 时自动购买" />
               </div>
             </div>
             <div class="max-w-xs">
@@ -795,22 +799,22 @@ const ranchFeedStages = [
 
             <div v-if="settings.automation.travel_auto_buy_food" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" class="automation-setting-item" label="金币" />
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_gold" label="金币" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" class="automation-setting-item" label="点券" />
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_coupon" label="点券" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" class="automation-setting-item" label="钻石" />
+                <BaseSwitch v-model="settings.automation.travel_auto_buy_allow_diamond" label="钻石" />
               </div>
             </div>
 
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_invite" class="automation-setting-item" label="自动邀请指定好友同游" />
+                <BaseSwitch v-model="settings.automation.travel_auto_invite" label="自动邀请指定好友同游" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.travel_auto_accept_invite" class="automation-setting-item" label="自动接受指定好友的同游邀请" />
+                <BaseSwitch v-model="settings.automation.travel_auto_accept_invite" label="自动接受指定好友的同游邀请" />
               </div>
             </div>
 
@@ -891,7 +895,7 @@ const ranchFeedStages = [
             </div>
           </div>
 
-          <BaseSwitch v-model="settings.automation.restaurant_auto_enabled" class="automation-setting-item" label="开启餐厅经营自动化" />
+          <BaseSwitch v-model="settings.automation.restaurant_auto_enabled" label="开启餐厅经营自动化" />
 
           <template v-if="settings.automation.restaurant_auto_enabled">
             <div class="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -988,15 +992,14 @@ const ranchFeedStages = [
 
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.mystery_shop_auto_buy" class="automation-setting-item" label="自动购买" />
+              <BaseSwitch v-model="settings.automation.mystery_shop_auto_buy" label="自动购买" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.automation.mystery_shop_arrival_notify" class="automation-setting-item" label="到货提醒" />
+              <BaseSwitch v-model="settings.automation.mystery_shop_arrival_notify" label="到货提醒" />
             </div>
             <div class="automation-setting-item sm:col-span-2">
               <BaseSwitch
                 v-model="settings.automation.mystery_shop_purchase_notify"
-                class="automation-setting-item"
                 label="购买提醒"
                 :disabled="!settings.automation.mystery_shop_auto_buy"
               />
@@ -1009,16 +1012,16 @@ const ranchFeedStages = [
             </div>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.mystery_shop_allow_gold" class="automation-setting-item" label="金币" />
+                <BaseSwitch v-model="settings.automation.mystery_shop_allow_gold" label="金币" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.mystery_shop_allow_coupon" class="automation-setting-item" label="点券" />
+                <BaseSwitch v-model="settings.automation.mystery_shop_allow_coupon" label="点券" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.mystery_shop_allow_gold_bean" class="automation-setting-item" label="金豆豆" />
+                <BaseSwitch v-model="settings.automation.mystery_shop_allow_gold_bean" label="金豆豆" />
               </div>
               <div class="automation-setting-item">
-                <BaseSwitch v-model="settings.automation.mystery_shop_allow_diamond" class="automation-setting-item" label="钻石" />
+                <BaseSwitch v-model="settings.automation.mystery_shop_allow_diamond" label="钻石" />
               </div>
             </div>
             <p class="text-xs text-ink-3">

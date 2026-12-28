@@ -153,9 +153,9 @@ export interface AutomationConfig {
   rare_shop_execute_time?: string
   rare_shop_stagger_minutes?: number
   rare_shop_only_missing_illustrated?: boolean
-  skip_own_weed_bug?: boolean
+  auto_weed_bug?: boolean
   /** 巡田自动务农时跳过清理已放置的互动道具（烟花桶等），留给农场主手动点燃；默认关闭。 */
-  skip_auto_social_cleanup?: boolean
+  auto_clean_social_cleanup?: boolean
   show_manual_fertilizer?: boolean
   pet_auto_feed?: boolean
   pet_auto_feed_target_days?: number

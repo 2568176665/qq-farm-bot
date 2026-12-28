@@ -176,6 +176,101 @@ function getCleanableFarmSocialEventItemIds(eventsOrReply: any): number[] {
         .map((itemId: string) => Number(itemId)))];
 }
 
+/**
+ * 一键务农与农场放置道具清理的执行计划（纯函数，供调度器与单元测试共用）。
+ * 核心原则：「巡田自动一键务农」与「巡田自动清理放置道具」相互独立——
+ * 即使用户关闭了巡田自动除草浇水，只要自动清理放置道具开着，仍用 1 块有效作物地单独提交 social_event_item_ids。
+ */
+function planFarmFarmingStep(input: {
+    opType: string;
+    autoWeedBug: boolean;
+    autoCleanSocialCleanup: boolean;
+    needWeed?: number[];
+    needBug?: number[];
+    needWater?: number[];
+    needInteractionCleanup?: number[];
+    growing?: number[];
+    harvestable?: number[];
+    dead?: number[];
+    extraValidLandIds?: number[];
+    socialEventItemIds?: number[];
+    targetLandId?: number | null;
+}): {
+    shouldRunFarming: boolean;
+    landIds: number[];
+    socialEventItemIds: number[];
+    socialOnly: boolean;
+    error?: string;
+    missingCleanupLand?: boolean;
+} {
+    const opType = input.opType;
+    const socialIds = (opType === "all" && !input.autoCleanSocialCleanup) ? [] : [...new Set(input.socialEventItemIds || [])];
+    const weedBugAllowed = opType !== "all" || input.autoWeedBug;
+    const empty = { landIds: [] as number[], socialEventItemIds: [] as number[] };
+
+    const farmingLandIds = [...new Set([
+        ...(input.needWeed || []),
+        ...(input.needBug || []),
+        ...(input.needWater || []),
+        ...(input.needInteractionCleanup || []),
+    ].map(Number).filter(n => n > 0))];
+
+    const growing = input.growing || [];
+    const harvestable = input.harvestable || [];
+    const dead = input.dead || [];
+    const validSingleLandIds = new Set<number>([...growing, ...harvestable, ...dead, ...(input.extraValidLandIds || [])]);
+
+    const hasTarget = input.targetLandId !== null && input.targetLandId !== undefined;
+    const targetLandId = Number(input.targetLandId);
+
+    if (hasTarget) {
+        if (!validSingleLandIds.has(targetLandId)) {
+            return { ...empty, shouldRunFarming: false, socialOnly: false, error: `土地#${targetLandId} 当前不能执行务农` };
+        }
+        if (weedBugAllowed) {
+            const landIds = (farmingLandIds.includes(targetLandId) || socialIds.length > 0) ? [targetLandId] : [];
+            return {
+                shouldRunFarming: landIds.length > 0,
+                landIds,
+                socialEventItemIds: landIds.length ? socialIds : [],
+                socialOnly: false,
+            };
+        }
+        // 指定地块但关闭了自动务农：只在该地块携带社交道具
+        const landIds = socialIds.length > 0 ? [targetLandId] : [];
+        return {
+            shouldRunFarming: false,
+            landIds,
+            socialEventItemIds: landIds.length ? socialIds : [],
+            socialOnly: socialIds.length > 0,
+        };
+    }
+
+    if (weedBugAllowed && farmingLandIds.length > 0) {
+        return {
+            shouldRunFarming: true,
+            landIds: farmingLandIds,
+            socialEventItemIds: socialIds,
+            socialOnly: false,
+        };
+    }
+
+    if (socialIds.length > 0) {
+        const fallback = [...growing, ...harvestable, ...dead, ...(input.extraValidLandIds || [])].find(id => Number(id) > 0);
+        if (fallback) {
+            return {
+                shouldRunFarming: false,
+                landIds: [Number(fallback)],
+                socialEventItemIds: socialIds,
+                socialOnly: true,
+            };
+        }
+        return { ...empty, socialEventItemIds: socialIds, shouldRunFarming: false, socialOnly: true, missingCleanupLand: true };
+    }
+
+    return { ...empty, shouldRunFarming: false, socialOnly: false };
+}
+
 function buildFarmSocialEventDetails(eventsOrReply: any): any[] {
     const events: any[] = Array.isArray(eventsOrReply)
         ? eventsOrReply
@@ -1170,6 +1265,7 @@ module.exports = {
     getPlantInteractionEffects,
     hasOwnerCleanableInteraction,
     getCleanableFarmSocialEventItemIds,
+    planFarmFarmingStep,
     isOwnerCleanableFarmSocialItem,
     buildFarmSocialEventDetails,
     buildLandDetail,

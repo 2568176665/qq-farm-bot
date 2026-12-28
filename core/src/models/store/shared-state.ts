@@ -155,9 +155,10 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_multi_season: true,
         fertilizer_land_types: [...DEFAULT_FERTILIZER_LAND_TYPES],
         fertilizer_smart_seconds: 300,
-        skip_own_weed_bug: true,
-        // 默认跟随一键务农清理：点燃烟花能拿经验，留着反而挡住下一次放置。
-        skip_auto_social_cleanup: false,
+        // 正向开关（开启 = 自动执行）：巡田自动一键务农，默认开启。
+        auto_weed_bug: true,
+        // 正向开关（开启 = 自动清理）：巡田顺手清理烟花/小兔子/大葱等放置道具，默认开启。
+        auto_clean_social_cleanup: true,
         show_manual_fertilizer: true,
         // 宠物看护：看护剩余时长不足目标天数时自动买狗粮并喂食；默认只花金币，点券需另开开关，钻石永不自动花。
         pet_auto_feed: true,
@@ -590,7 +591,15 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         if (src.automation.ranch_activate_shed === undefined && src.automation.ranch_upgrade === false && src.automation.ranch_buy === false) {
             cfg.automation.ranch_activate_shed = false;
         }
+        // 旧反向开关（skip_own_weed_bug / skip_auto_social_cleanup）自动迁移为正向开关，保持用户已有偏好。
+        if (src.automation.auto_weed_bug === undefined && src.automation.skip_own_weed_bug !== undefined) {
+            cfg.automation.auto_weed_bug = !src.automation.skip_own_weed_bug;
+        }
+        if (src.automation.auto_clean_social_cleanup === undefined && src.automation.skip_auto_social_cleanup !== undefined) {
+            cfg.automation.auto_clean_social_cleanup = !src.automation.skip_auto_social_cleanup;
+        }
         for (const [k, v] of Object.entries(migrateRanchFriendMasterAutomation(migrateRanchMarketAutomation(src.automation)))) {
+            if (k === "skip_own_weed_bug" || k === "skip_auto_social_cleanup") continue;
             if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
             if (k === 'fertilizer') {
                 cfg.automation.fertilizer = normalizeFertilizerMode(v, cfg.automation.fertilizer);

@@ -127,7 +127,12 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     const next = getAccountConfigSnapshot(accountId);
 
     if (cfg.automation && typeof cfg.automation === 'object') {
-        for (const [k, v] of Object.entries(migrateRanchMarketAutomation(cfg.automation))) {
+        const patch: Record<string, any> = { ...migrateRanchMarketAutomation(cfg.automation) };
+        if (patch.auto_weed_bug === undefined && patch.skip_own_weed_bug !== undefined) patch.auto_weed_bug = !patch.skip_own_weed_bug;
+        if (patch.auto_clean_social_cleanup === undefined && patch.skip_auto_social_cleanup !== undefined) patch.auto_clean_social_cleanup = !patch.skip_auto_social_cleanup;
+        delete patch.skip_own_weed_bug;
+        delete patch.skip_auto_social_cleanup;
+        for (const [k, v] of Object.entries(patch)) {
             if ((next.automation as any)[k] === undefined) continue;
             if (k === 'fertilizer') {
                 next.automation.fertilizer = normalizeFertilizerMode(v, next.automation.fertilizer);
