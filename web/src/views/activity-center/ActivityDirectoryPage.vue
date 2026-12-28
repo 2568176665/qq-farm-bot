@@ -979,10 +979,11 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
 }
 
 .activity-entry__topline {
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 17px;
 }
 
@@ -1039,6 +1040,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
 }
 
 .activity-entry__footer {
+  justify-content: flex-end;
   margin-top: auto;
   padding-top: 15px;
   color: var(--ui-muted);

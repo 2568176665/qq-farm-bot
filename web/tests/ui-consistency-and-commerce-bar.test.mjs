@@ -105,6 +105,8 @@ test("一致性补充：多选框方形、活动卡不直显原始 ID 与 2099 �
   assert.ok(!directory.includes("<small>{{ activity.id }}</small>"), "活动卡片不应直接显示 10 位原始 ID")
   assert.ok(directory.includes("endTime - serverNow.value > LONG_TERM_MS)"), "长期开放判断不应受 activityStatus 限制而漏掉 2099")
   assert.ok(directory.includes("游戏内参与"), "仅游戏内可参与的活动应给出明确引导而非一律「暂不可进入」")
+  assert.match(directory, /\.activity-entry__topline\s*\{[^}]*justify-content:\s*space-between/, "活动卡片顶栏必须左右两端对齐（图标在左、状态徽章在右）")
+  assert.match(directory, /\.activity-entry__footer\s*\{[^}]*justify-content:\s*flex-end/, "活动卡片底栏操作文字保持右对齐")
   const farm = read("src/components/FarmPanel.vue")
   assert.ok(farm.includes('一键务农清理') && farm.includes('handleOperate(\'clear\')'))
   assert.ok(!farm.includes('i-carbon-pet-image"'))
