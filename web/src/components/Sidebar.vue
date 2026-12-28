@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { Account } from '@/stores/account'
-import type { ThemeMode, ThemePresetKey } from '@/styles/theme-presets'
 import { useDateFormat, useIntervalFn, useMediaQuery, useNow } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NTooltip } from 'naive-ui/es/tooltip'
@@ -21,7 +20,6 @@ import { useAppUpdateStore } from '@/stores/app-update'
 import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
-import { THEME_MODE_OPTIONS } from '@/styles/theme-presets'
 
 const accountStore = useAccountStore()
 const statusStore = useStatusStore()
@@ -46,7 +44,7 @@ const sidebarTooltipTheme = {
   padding: '8px 10px',
 }
 
-type Flyout = 'account' | 'user' | 'theme' | 'token'
+type Flyout = 'account' | 'user' | 'token'
 const flyout = ref<Flyout | null>(null)
 const sidebar = ref<HTMLElement | null>(null)
 const accountSearch = ref<HTMLInputElement | null>(null)
@@ -192,14 +190,6 @@ async function toggleFlyout(name: Flyout) {
       accountSearch.value?.focus()
     }
   }
-}
-
-function selectThemeMode(mode: ThemeMode) {
-  appStore.setThemeMode(mode)
-}
-
-function selectThemePreset(preset: ThemePresetKey) {
-  appStore.setThemePreset(preset)
 }
 
 function dismissFlyout() {
@@ -865,96 +855,6 @@ async function copyToken() {
       </div>
     </div>
 
-    <!-- Appearance & Color Presets -->
-    <div class="sidebar-theme relative border-t border-line px-3 py-2">
-      <NTooltip
-        :disabled="!isSidebarCollapsed || flyout === 'theme'"
-        placement="right"
-        :show-arrow="false"
-        :theme-overrides="sidebarTooltipTheme"
-      >
-        <template #trigger>
-          <button
-            type="button"
-            class="sidebar-theme__trigger w-full flex items-center justify-between rounded-xl px-3 py-2 transition-colors hover:bg-surface2 dark:hover:bg-surface3"
-            :aria-expanded="flyout === 'theme'"
-            :aria-label="isSidebarCollapsed ? '外观与配色' : undefined"
-            @click="toggleFlyout('theme')"
-          >
-            <div class="flex items-center gap-2">
-              <div class="i-carbon-color-palette text-base" :style="{ color: 'var(--theme-primary)' }" />
-              <span v-show="!isSidebarCollapsed" class="text-xs text-ink-3 font-medium">外观与配色</span>
-            </div>
-            <div v-show="!isSidebarCollapsed" class="flex items-center gap-1.5">
-              <span
-                class="h-2.5 w-2.5 rounded-full"
-                :style="{ background: 'var(--theme-gradient)' }"
-                aria-hidden="true"
-              />
-              <span class="text-xs text-ink-3">{{ appStore.themePreset.name }}</span>
-              <div
-                class="i-carbon-chevron-down text-ink-3 transition-transform duration-200"
-                :class="{ 'rotate-180': flyout === 'theme' }"
-              />
-            </div>
-          </button>
-        </template>
-        <div class="sidebar-tooltip-content">
-          <strong>外观与配色</strong>
-          <span>{{ appStore.themePreset.name }} · {{ appStore.resolvedTheme === 'dark' ? '暗色' : '亮色' }}</span>
-        </div>
-      </NTooltip>
-
-      <div
-        v-show="flyout === 'theme'"
-        class="theme-panel sidebar-dropdown absolute bottom-full left-0 right-0 z-50 mb-2 p-3"
-        role="dialog"
-        aria-label="外观与配色设置"
-      >
-        <div class="theme-popover-title">
-          外观
-        </div>
-        <div role="group" aria-label="外观模式" class="theme-mode-list">
-          <button
-            v-for="option in THEME_MODE_OPTIONS"
-            :key="option.value"
-            type="button"
-            class="theme-mode-option"
-            :class="{ 'is-active': appStore.themeMode === option.value }"
-            :aria-pressed="appStore.themeMode === option.value"
-            @click="selectThemeMode(option.value)"
-          >
-            <span class="theme-mode-icon" :class="option.icon" aria-hidden="true" />
-            <span class="theme-mode-label">{{ option.label }}</span>
-            <span v-if="appStore.themeMode === option.value" class="theme-mode-check i-carbon-checkmark" />
-          </button>
-        </div>
-        <div class="theme-popover-title theme-preset-title">
-          配色
-        </div>
-        <div role="group" aria-label="主题配色" class="theme-grid">
-          <button
-            v-for="swatch in appStore.themeSwatches"
-            :key="swatch.key"
-            type="button"
-            class="theme-swatch"
-            :class="{ 'is-active': appStore.themeKey === swatch.key }"
-            :aria-pressed="appStore.themeKey === swatch.key"
-            :title="swatch.name"
-            :style="{ background: swatch.gradient }"
-            @click="selectThemePreset(swatch.key)"
-          >
-            <span class="theme-swatch-name">{{ swatch.name }}</span>
-            <span v-if="appStore.themeKey === swatch.key" class="theme-swatch-check i-carbon-checkmark" />
-          </button>
-        </div>
-        <div class="theme-color-note">
-          <span class="theme-color-dot" aria-hidden="true" />
-          <span>{{ appStore.themePreset.name }} · {{ appStore.resolvedTheme === 'dark' ? '暗色' : '亮色' }}</span>
-        </div>
-      </div>
-    </div>
-
     <!-- Footer Status -->
     <div class="sidebar-footer relative mt-auto p-4">
       <template v-if="!isSidebarCollapsed">
@@ -1210,141 +1110,6 @@ async function copyToken() {
     var(--ui-shadow-lg);
   -webkit-backdrop-filter: blur(18px) saturate(145%);
   backdrop-filter: blur(18px) saturate(145%);
-}
-
-.sidebar-theme__trigger {
-  min-height: 36px;
-  color: var(--ui-muted);
-}
-
-.sidebar-theme__trigger:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--ui-primary) 55%, transparent);
-  outline-offset: 2px;
-}
-
-.theme-panel {
-  max-height: min(30rem, calc(100vh - 10rem));
-  overflow-y: auto;
-}
-
-.theme-popover-title {
-  margin-bottom: 0.375rem;
-  padding: 0 0.25rem;
-  color: var(--text-3);
-  font-size: 0.75rem;
-  font-weight: var(--fw-600);
-  letter-spacing: 0.06em;
-}
-
-.theme-preset-title {
-  margin-top: 0.625rem;
-}
-
-.theme-mode-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.theme-mode-option {
-  display: flex;
-  height: 2.25rem;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0 0.625rem;
-  border-radius: var(--r-sm);
-  color: var(--text-2);
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.theme-mode-option:hover {
-  background: var(--surface-2);
-  color: var(--text-1);
-}
-
-.theme-mode-option.is-active {
-  background: color-mix(in srgb, var(--theme-primary) 12%, transparent);
-  color: var(--theme-primary);
-  font-weight: var(--fw-600);
-}
-
-.theme-mode-icon {
-  flex: none;
-  font-size: 1rem;
-}
-
-.theme-mode-label {
-  flex: 1;
-  text-align: left;
-}
-
-.theme-mode-check {
-  flex: none;
-  font-size: 0.875rem;
-}
-
-.theme-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.375rem;
-}
-
-.theme-swatch {
-  position: relative;
-  display: flex;
-  height: 2.25rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-sm);
-  color: var(--on-primary);
-  transition:
-    transform 120ms ease,
-    box-shadow 120ms ease;
-}
-
-.theme-swatch:hover {
-  transform: translateY(-1px);
-}
-
-.theme-swatch.is-active {
-  box-shadow:
-    0 0 0 2px var(--ui-surface-strong),
-    0 0 0 4px var(--theme-primary);
-}
-
-.theme-swatch-name {
-  font-size: 0.8125rem;
-  font-weight: var(--fw-600);
-}
-
-.theme-swatch-check {
-  position: absolute;
-  top: 0.2rem;
-  right: 0.25rem;
-  font-size: 0.75rem;
-}
-
-.theme-color-note {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  margin-top: 0.5rem;
-  padding: 0.5rem 0.25rem 0;
-  border-top: 1px solid var(--surface-border);
-  color: var(--text-3);
-  font-size: 0.75rem;
-}
-
-.theme-color-dot {
-  height: 0.625rem;
-  width: 0.625rem;
-  flex: none;
-  border-radius: var(--r-pill);
-  background: var(--theme-gradient);
 }
 
 .sidebar-footer {
@@ -1612,24 +1377,6 @@ nav a:hover {
       var(--ui-shadow-lg);
     -webkit-backdrop-filter: blur(18px) saturate(145%);
     backdrop-filter: blur(18px) saturate(145%);
-  }
-
-  .app-sidebar.is-collapsed .sidebar-theme {
-    padding: 8px 11px;
-  }
-
-  .app-sidebar.is-collapsed .sidebar-theme__trigger {
-    min-height: 42px;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .app-sidebar.is-collapsed .theme-panel {
-    width: 280px;
-    right: auto;
-    left: calc(100% + 12px);
-    bottom: 0;
-    margin-bottom: 0;
   }
 
   .app-sidebar.is-collapsed .sidebar-footer {

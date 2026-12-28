@@ -1,14 +1,12 @@
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import { getApiErrorMessage } from '@/api'
-import { useAppStore } from '@/stores/app'
 import { useToastStore } from '@/stores/toast'
 import App from './App.vue'
 import router from './router'
 import '@unocss/reset/tailwind.css'
 import 'virtual:uno.css'
 import './style.css'
-import './styles/tokens.css'
 
 const app = createApp(App)
 const pinia = createPinia()
@@ -46,9 +44,5 @@ window.onerror = (message, _source, _lineno, _colno, error) => {
     return
   toast.error(`系统错误: ${getApiErrorMessage(error || message, String(message))}`)
 }
-
-// 主题只存储在浏览器本地，启动时挂载前统一应用，并注册 system 模式监听。
-const appStore = useAppStore()
-appStore.initTheme()
 
 app.mount('#app')
