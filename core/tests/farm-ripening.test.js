@@ -29,6 +29,7 @@ function loadSrc(relativePath, overrides = {}) {
 }
 
 const { PlantPhase } = require('../dist/config/config');
+const realLandAnalysis = require('../dist/services/farm/land-analysis');
 const { getServerTimeSec } = require('../dist/utils/utils');
 const { DEFAULT_ACCOUNT_CONFIG, globalConfig, normalizeAccountConfig } = require('../dist/models/store/shared-state');
 const { applyConfigSnapshot, ensureAccountConfig, getAccountConfigSnapshot } = require('../dist/models/store/account-config');
@@ -68,7 +69,7 @@ test('manual land upgrade acts only on the requested eligible land', async () =>
             upgradeLand: async id => { calls.push(`upgrade:${id}`); return { land: { level: 2 } }; },
             unlockLand: async id => { calls.push(`unlock:${id}`); },
         },
-        './land-analysis': { analyzeLands: () => status, getCleanableFarmSocialEventItemIds: () => [] },
+        './land-analysis': { ...realLandAnalysis, analyzeLands: () => status, getCleanableFarmSocialEventItemIds: () => [] },
     });
     await runFarmOperation('upgrade', 1, true);
     await runFarmOperation('upgrade', 2, true);
@@ -171,8 +172,8 @@ test('patrol reuses its land read and rechecks once for harvest only after succe
                 harvest: async ids => { calls.push(`harvest:${ids.join(',')}`); return {}; },
             },
             './land-analysis': {
+                ...realLandAnalysis,
                 analyzeLands: () => calls.includes('ripen') ? { ...status, harvestable: [1] } : status,
-                getCleanableFarmSocialEventItemIds: () => [], resolveRemovableHarvestedLands: async () => ({ growing: [] }),
             },
             './ripening': {
                 isRipeningOnlyMode: mode => mode === 'normal_ripen',
@@ -205,8 +206,8 @@ test('ripened harvest clears the leftovers and replants in the same cycle', asyn
                 harvest: async () => { calls.push('harvest'); return {}; },
             },
             './land-analysis': {
+                ...realLandAnalysis,
                 analyzeLands: () => calls.includes('ripen') ? { ...status, harvestable: [1] } : status,
-                getCleanableFarmSocialEventItemIds: () => [],
                 resolveRemovableHarvestedLands: async () => ({ removable: [...removable], growing: [] }),
             },
             './ripening': {

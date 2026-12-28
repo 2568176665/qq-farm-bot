@@ -20,6 +20,7 @@ const {
 const { normalizeTravelSwitches } = require('../../config/travel-activity-window');
 const { normalizeQingMeiSwitches } = require('../../config/qingmei-activity-window');
 const { normalizeSnowWishSwitches } = require('../../config/snow-wish-activity-window');
+const { applyNormalizedAutomationEntry } = require('../../config/automation-field-rules');
 
 const STORE_FILE: string = getDataFile('store.json');
 const ACCOUNTS_FILE: string = getDataFile('accounts.json');
@@ -601,43 +602,8 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         for (const [k, v] of Object.entries(migrateRanchFriendMasterAutomation(migrateRanchMarketAutomation(src.automation)))) {
             if (k === "skip_own_weed_bug" || k === "skip_auto_social_cleanup") continue;
             if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
-            if (k === 'fertilizer') {
-                cfg.automation.fertilizer = normalizeFertilizerMode(v, cfg.automation.fertilizer);
-            } else if (k === 'fertilizer_land_types') {
-                cfg.automation.fertilizer_land_types = normalizeFertilizerLandTypes(v, cfg.automation.fertilizer_land_types);
-            } else if (k.startsWith('ranch_')) {
-                (cfg.automation as any)[k] = normalizeRanchSetting(k, v);
-            } else if (k === 'fertilizer_smart_seconds') {
-                cfg.automation.fertilizer_smart_seconds = Math.max(30, Math.min(3600, Number(v) || 300));
-            } else if (k === 'rare_shop_execute_time') {
-                const match = /^(\d{1,2}):(\d{2})$/.exec(String(v || '').trim());
-                const hour = Number(match?.[1]);
-                const minute = Number(match?.[2]);
-                cfg.automation.rare_shop_execute_time = match && hour < 24 && minute < 60
-                    ? `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` : '';
-            } else if (k === 'rare_shop_stagger_minutes') {
-                cfg.automation.rare_shop_stagger_minutes = Math.max(0, Math.min(59, Math.floor(Number(v) || 0)));
-            } else if (k === 'travel_auto_dog_strategy') {
-                (cfg.automation as any)[k] = v === 'smart' || v === 'random' || v === 'fastest' ? v : 'fastest';
-            } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
-                // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
-                (cfg.automation as any)[k] = Array.isArray(v)
-                    ? [...new Set(v.map(uid => String(uid).trim()).filter(uid => /^[1-9]\d{4,19}$/.test(uid)))]
-                    : [];
-            } else if (k === 'close_friend_auto_interval_minutes') {
-                cfg.automation.close_friend_auto_interval_minutes = Math.max(5, Math.min(1440, Math.floor(Number(v) || 30)));
-            } else if (k === 'close_friend_auto_gids') {
-                // 选定好友也是数组且只认合法 GID，不能落到末尾的 `!!v`。
-                cfg.automation.close_friend_auto_gids = normalizeKnownFriendGids(v, []);
-            } else if (k === 'mystery_shop_buy_types') {
-                cfg.automation.mystery_shop_buy_types = normalizeMysteryShopBuyTypes(v);
-            } else if (k === 'mystery_shop_seed_tiers') {
-                cfg.automation.mystery_shop_seed_tiers = normalizeMysteryShopSeedTiers(v);
-            } else if (k === 'mystery_shop_seed_ids') {
-                cfg.automation.mystery_shop_seed_ids = normalizeMysteryShopSeedIds(v);
-            } else {
-                (cfg.automation as any)[k] = !!v;
-            }
+            // 统一走 automation-field-rules 的非布尔规则表，杜绝多处手写分支漏项后被 !!v 折成布尔。
+            applyNormalizedAutomationEntry(cfg.automation as Record<string, any>, k, v, DEFAULT_ACCOUNT_CONFIG.automation);
         }
     }
 

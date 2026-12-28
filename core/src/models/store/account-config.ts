@@ -5,6 +5,7 @@ const sharedState = require('./shared-state');
 const { assertEmailClaimHour } = require('../../utils/hour-of-day');
 const { normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
 const { readKnownFriendGidsCache, writeKnownFriendGidsCache } = require('./gid-cache');
+const { applyNormalizedAutomationEntry } = require('../../config/automation-field-rules');
 
 const {
     globalConfig,
@@ -97,15 +98,13 @@ function readAccount(accountId?: unknown): Readonly<AccountConfig> {
 
 function getAutomation(accountId?: unknown): AutomationConfig {
     const { automation } = readAccount(accountId);
-    return {
-        ...automation,
-        fertilizer_land_types: [...automation.fertilizer_land_types],
-        close_friend_auto_gids: [...automation.close_friend_auto_gids],
-        travel_auto_invite_uids: [...automation.travel_auto_invite_uids],
-        travel_auto_accept_uids: [...automation.travel_auto_accept_uids],
-        ranch_coop_cub_priority: [...automation.ranch_coop_cub_priority],
-        ranch_shed_cub_priority: [...automation.ranch_shed_cub_priority],
-    };
+    // 所有数组字段统一返回浅拷贝，避免手写漏掉某个新数组键时外部 push/splice 直接改脏内存配置。
+    const cloned = { ...automation };
+    for (const key of Object.keys(cloned) as Array<keyof AutomationConfig>) {
+        const value = cloned[key];
+        if (Array.isArray(value)) (cloned as any)[key] = [...value];
+    }
+    return cloned;
 }
 
 function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof globalConfig.ui } {
@@ -133,39 +132,8 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
         delete patch.skip_own_weed_bug;
         delete patch.skip_auto_social_cleanup;
         for (const [k, v] of Object.entries(patch)) {
-            if ((next.automation as any)[k] === undefined) continue;
-            if (k === 'fertilizer') {
-                next.automation.fertilizer = normalizeFertilizerMode(v, next.automation.fertilizer);
-            } else if (k === 'fertilizer_land_types') {
-                (next.automation as any)[k] = normalizeFertilizerLandTypes(v, next.automation.fertilizer_land_types);
-            } else if (k.startsWith('ranch_')) {
-                (next.automation as any)[k] = normalizeRanchSetting(k, v);
-            } else if (k === 'fertilizer_smart_seconds') {
-                (next.automation as any)[k] = Math.max(30, Math.min(3600, Number(v) || 300));
-            } else if (k === 'rare_shop_execute_time' || k === 'rare_shop_stagger_minutes') {
-                // setAccountConfigSnapshot normalizes these values before saving.
-                (next.automation as any)[k] = v;
-            } else if (k === 'travel_auto_dog_strategy') {
-                (next.automation as any)[k] = v === 'smart' || v === 'random' || v === 'fastest' ? v : 'fastest';
-            } else if (k === 'travel_auto_invite_uids' || k === 'travel_auto_accept_uids') {
-                // 同游白名单是数组项，不显式归一会被末尾的 `!!v` 折成 true。
-                (next.automation as any)[k] = Array.isArray(v)
-                    ? [...new Set(v.map(uid => String(uid ?? '').trim()).filter(uid => /^[1-9]\d{4,19}$/.test(uid)))]
-                    : [];
-            } else if (k === 'close_friend_auto_gids') {
-                // 选定好友同上：必须是数字 GID 数组，不能被折成布尔。
-                (next.automation as any)[k] = Array.isArray(v)
-                    ? [...new Set(v.map(Number).filter((n: number) => Number.isFinite(n) && n > 0))]
-                    : [];
-            } else if (k === 'close_friend_auto_interval_minutes' || k === 'restaurant_auto_interval_minutes') {
-                const min = k === 'restaurant_auto_interval_minutes' ? 1 : 5;
-                const fallback = k === 'restaurant_auto_interval_minutes' ? 3 : 30;
-                (next.automation as any)[k] = Math.max(min, Math.min(1440, Math.floor(Number(v) || fallback)));
-            } else if (k === 'restaurant_auto_min_gold') {
-                (next.automation as any)[k] = Math.max(0, Math.min(100000000, Math.floor(Number(v) || 0)));
-            } else {
-                (next.automation as any)[k] = !!v;
-            }
+            if (k === 'skip_own_weed_bug' || k === 'skip_auto_social_cleanup') continue;
+            applyNormalizedAutomationEntry(next.automation as Record<string, any>, k, v, sharedState.DEFAULT_ACCOUNT_CONFIG.automation);
         }
     }
 

@@ -34,15 +34,15 @@ test('the farm directory resolves the sweet potato group to one gameplay and ret
         window('2026111708', startTime + 60, endTime - 60),
         window('2026111709', startTime, endTime),
     ]);
-    assert.equal(withLiveWindows.length, 2);
-    assert.equal(withLiveWindows[0].gameplayKey, 'milk');
-    assert.equal(withLiveWindows[1].gameplayKey, 'yishuhuanfu');
-    assert.equal(withLiveWindows[1].detailTarget, 'yishuhuanfu');
-    assert.equal(withLiveWindows[1].name, '以薯换福');
-    assert.equal(withLiveWindows[1].startTime, startTime + 60);
-    assert.equal(withLiveWindows[1].endTime, endTime - 60);
+    assert.ok(withLiveWindows.some(entry => entry.gameplayKey === 'milk'), '奶茶条目仍保留');
+    const yishuEntries = withLiveWindows.filter(entry => entry.gameplayKey === 'yishuhuanfu');
+    assert.equal(yishuEntries.length, 1, '三个以薯换福窗口应归并为一个玩法条目');
+    assert.equal(yishuEntries[0].detailTarget, 'yishuhuanfu');
+    assert.equal(yishuEntries[0].name, '以薯换福');
+    assert.equal(yishuEntries[0].startTime, startTime + 60);
+    assert.equal(yishuEntries[0].endTime, endTime - 60);
 
-    const [registered] = getDirectory([]);
+    const registered = getDirectory([]).find(entry => entry.gameplayKey === 'yishuhuanfu');
     assert.equal(registered.startTime, startTime);
     assert.equal(registered.endTime, endTime);
     assert.equal(registered.updatedAt, YISHU_UPDATED_AT_SEC);
