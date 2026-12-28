@@ -270,14 +270,14 @@
 
 | 字段 | 名 | 类型 | 含义 | 等级 |
 | --- | --- | --- | --- | --- |
-| 1 | `food` | `Item` | `{id:food_id, count}`，取 `TravelFood.food_id` | 实测 |
-| 2 | `toy` | `Item` | `{id:toy_id, count}`，取 `TravelToy.toy_id`；不投递就省略该子消息 | 实测 |
+| 1 | `food` | `Item` | `{id:food_id, count}`，取 `TravelFood.food_id`；受邀方省略 | 实测 |
+| 2 | `toy` | `Item` | `{id:toy_id, count}`，取 `TravelToy.toy_id`；不投递就省略该子消息；受邀方省略 | 实测 |
 | 3 | `dog_id` | `int64` | 出游狗 id，取 `TravelDog.dog_id` | 实测 |
 | 4 | `companion_uid` | `int64` | 同游邀请人 uid；单人发 0 | 实测 |
-| 5 | `companion_flag` | `int64` | 同游发 1；单人发 0 | 实测 |
+| 5 | `companion_flag` | `int64` | 同游时发对方真实行程号（`ListReceivedInvites.state`，field 1）；单人发 0 | 实测（2026-12-28 1.19.0.2 修正） |
 | 6 | `invite_code` | `string` | 同游邀请码 uuid；单人发空串 | 实测 |
 
-- 单人包实测 28B；同游包 68B。
+- 单人包实测 28B；旧版同游包 68B 固定 `5=1` 已作废，受邀方出发不带 `food/toy` 子消息。
 - 回包 `{1:TravelData}`（718B），`trip.3/4` 写入出发时刻。
 - **出发是否受理**：看 `trip.3/4/5/6` 任一 > 0，或 `dog_states` 有 `state=2`；不看 `status`。
 
@@ -292,7 +292,7 @@
 
 > `AcceptInvite` 复用同一对结构，未抓到过真实包；失败时服务端会回非 0 `error_code` + 方法名。
 > 抓包实证：`travel2/h2-travel.txt` 里接受方（uid 1220537209）点接受后，真正让同游成立的是
-> `PlaceItem` 68B 帧的 `{4:companion_uid=1220537209, 5:1, 6:invite_code=...}`，不是独立 AcceptInvite 帧。
+> `PlaceItem` 帧的 `{4:companion_uid, 5:对方行程号, 6:invite_code}`（2026-12-28 1.19.0.2 修正 field 5 语义，并省略 `food/toy`），不是独立 AcceptInvite 帧。
 > 收到邀请只有「不点」或带着邀请码出发，游戏没有拒绝按钮，故不提供 `RefuseInvite`。
 
 #### `ClaimLetter` 领信件奖励

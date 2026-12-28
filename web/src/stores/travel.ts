@@ -255,6 +255,8 @@ export interface TravelInviteDto {
   /** 收到邀请时：整段行程秒数 / 分钟数（界面「总时长 3.3时」） */
   durationSec: number
   durationMin: number
+  /** 收到邀请时：对方行程号（同游出发回填到 companionTrip） */
+  trip?: number
   inviteCode: string
   invitedAt: number
   gifts: TravelItemDto[]
@@ -592,6 +594,7 @@ export const useTravelStore = defineStore('travel', () => {
       toyId?: string
       dogId?: string
       companionUid?: string
+      companionTrip?: number
       inviteCode?: string
     },
   ) {

@@ -7,7 +7,7 @@ const props = defineProps<{
   activity: TravelActivityDto | null
   pending?: Record<string, boolean>
   /** 接受邀请后待出发的同游伙伴，出发时原样带给服务端 */
-  companion?: { uid: string, inviteCode: string, nickname: string } | null
+  companion?: { uid: string, inviteCode: string, nickname: string, trip: number } | null
   /** 当前账号头像/昵称：旅行中要与同行好友一起展示，区分单人和结伴 */
   selfAvatar?: string
   selfName?: string
@@ -21,9 +21,9 @@ const props = defineProps<{
   section?: 'main' | 'coop'
 }>()
 const emit = defineEmits<{
-  'place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }]
+  'place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, companionTrip?: number, inviteCode?: string }]
   /** 先收回看家的狗再出发（守护与旅行互斥） */
-  'recall-place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }]
+  'recall-place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, companionTrip?: number, inviteCode?: string }]
   'withdraw-dog': []
   'deploy-dog': [string]
   'claim-letter': []
@@ -36,7 +36,7 @@ const emit = defineEmits<{
   'invite': [uid: string]
   'accept': [uid: string]
   'initial': []
-  'join': [{ uid: string, inviteCode: string, nickname: string }]
+  'join': [{ uid: string, inviteCode: string, nickname: string, trip: number }]
   'unjoin': []
 }>()
 
@@ -670,6 +670,7 @@ function placePayload() {
     toyId: toyId.value,
     dogId: dogId.value,
     companionUid: props.companion?.uid,
+    companionTrip: props.companion?.trip,
     inviteCode: props.companion?.inviteCode,
   }
 }
@@ -1144,7 +1145,7 @@ function submitInvite() {
                     type="button"
                     class="mini"
                     title="只把该好友填入出发准备，不会调用接受邀请接口"
-                    @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) })"
+                    @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid), trip: Number(row.trip) || 0 })"
                   >
                     去准备
                   </button>

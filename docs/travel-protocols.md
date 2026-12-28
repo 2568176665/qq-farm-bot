@@ -347,7 +347,7 @@ POST /api/activity-center/travel/pass/claim   # operate_type 76
 POST /api/activity-center/travel/initial/claim
 ```
 
-**同游接受方法仍未抓到**：`AcceptInvite` 与参数 `{uid: varint}` 是按 `SendInvite` 同构假设写的，集中在 `travel.ts` 的 `ACCEPT_INVITE_METHOD` 常量。但 2026-12-11 抓包已证实，接受方真正让同游成立的动作是 `PlaceItem` 带 `{4:companion_uid, 5:1, 6:invite_code}`（68B），并没有独立的 AcceptInvite 帧。游戏收到邀请只有「不点」或「接受」，**没有拒绝动作**，所以项目已删除 `RefuseInvite` 的前后端分支。失败时后端会把服务端 `code` 与 `error_message` 原样抛给前端，便于定位。
+**同游接受方法仍未抓到**：`AcceptInvite` 与参数 `{uid: varint}` 是按 `SendInvite` 同构假设写的，集中在 `travel.ts` 的 `ACCEPT_INVITE_METHOD` 常量。但抓包已证实，接受方真正让同游成立的动作是 `PlaceItem` 带 `{4:companion_uid, 5:对方行程号, 6:invite_code}`（旧版抓包固定 5=1 已作废；受邀方省略 food/toy 子消息），并没有独立的 AcceptInvite 帧。游戏收到邀请只有「不点」或「接受」，**没有拒绝动作**，所以项目已删除 `RefuseInvite` 的前后端分支。失败时后端会把服务端 `code` 与 `error_message` 原样抛给前端，便于定位。
 
 明信片的「已收录」没有独立接口，服务用背包（`ItemService.Bag`）里 `type=37` 的道具判定；卡片星级取 `ItemInfo.rarity`。
 
