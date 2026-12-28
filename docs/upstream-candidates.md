@@ -203,3 +203,23 @@ git remote add m404 https://github.com/muyuewang/qq-farm-bot-404.git
 跳过项：`li` `97e0d6a00`（`pet-care-auto.ts` 与本地 `dog-food-auto.ts` 重合）、`li` `2f16671f5`（本地 `travelpb.proto` 用 Reply 作为空请求体）、`hb268` `f735dc48b`（本地 `BaseSelect` 已封装 Naive UI `NSelect`，自带 Teleport）、`m404` `0670ec932`（本地无 `AccountFeatureSettings.vue`）、`DefaultLayout.vue` / `ChuanshuTripTab.vue`（本地已有对应溢出修复）；`m404` `2c103685a` 琼酿特惠礼包与面板重构、`li` `381d68b52` 全站 72 处 `color-mix()` fallback 与 `104b5ac63` 国内代理未整批引入，后续按需评估。
 
 > 本地克隆是 partial clone（`blob:none`），早期删掉的 promisor remote 让部分历史 blob 缺失，`git fsck` 会报 broken link：只影响本地 remote-tracking 历史，不影响当前分支与推送。
+
+## 2026-12-28 上游与 Fork 批量合入记录
+
+| 来源 | 合入内容 | 落地提交 |
+| --- | --- | --- |
+| `m404` `110e455b` / `26d9316a` | 客户端 `1.19.0.2_20261228`、QQ TSDK `1798376485`、微信 TSDK `1798375661` 与合成凭据向量重算 | `900fcbb0` |
+| `m404` `d07a70a0`（PR #131） | 按已种作物与土地加成的农场理论时均经验/金币 | `35fb61ed` |
+| `li` `386aa2fc`、`xhf` 明信片角标、`m404` `331133b5`（仅超时） | 结伴出发前端豁免食物/玩具必选（并修复模板多余闭合标签）、明信片持有张数角标、背包批量锁定 40s/45s 超时预算 | `a59826b2`（模板修正随 `deb77aa1`） |
+| `xhf` `a2931531`、`m404` `a0490d48`（PR #126） | KickoutReason 0~11 中文映射、维护类踢下线（3/4/5）独立长窗口重连名额与 5/10/15 分钟退避、`ManualAuth code=0` 空 message 不误滚 OAuth token；login_buffer 连续 3 次 `-101` 升级要求重扫，结构化 `wxCode/wxStage` 错误分类 | `e61cf8fb` |
+| `chenanmo` `c9f77467` / `816716d9` | 留言板完整互动（列表/发言/回复/点赞/删除/置顶、好友页新增留言板页签），保留本地已验证的 `gamepb.msgboardpb.MsgBoardService` 与 `GetMsgBoardProfile` 字段；藏品激活/升星/评分领取以回包为准并回读，修复缺 `own_count` 与金币/背包差额硬校验导致的误报「结果无法确认」 | `a9d7cc56` |
+| `m404` `bc65a9f1`（PR #132） | 明暗/跟随系统主题模式（`ui_theme_mode`）与 8 套配色（`ui_theme_preset`）、防闪烁内联脚本与系统主题监听，兼容本地侧栏与旧 `theme_mode` 迁移 | `356c8bee` |
+| `li` 星尘兑换、`xhf` `c8253a54` / `91443185`、牧场罐头顶桶与好友等级排序/巡查随机间隔、`li` PR #56、`li` `89f94011`、`m404` `82af4abe` | 雪乡星尘兑换商店（手动两步确认、限购与星尘余额校验，`snow-wish` 路由放行 `exchange`）；松果换金券独立开关 `ranch_market_pinecone_gold`（默认关，不随旧总开关迁移）；成体「闪耀成色」展示；罐头桶满跨轮记忆与剩余容量默认填入数；好友牧场按等级降序抚摸与每日零点重置进度；牧场巡查间隔上限随机；同气连枝礼包（101351）与牧场闪耀礼包（300001）自动开箱（含防刷背包冷却）；智能催熟批量提交与催熟后收获（复用本地班次） | `fad1d002`、`deb77aa1` |
+| `li` `85e24670`（密友 4 级帮收/帮种） | `CheckCanHelp` 资格复核、兼容本地 12-24 抓包空 body 语义；`relationLevelOf` 优先读真实等级字段 `status`(f6)；自动巡查默认关闭（`friend_close_help_harvest` / `friend_close_help_plant` 默认 false，尊重不偷名单与夜间静默），手动按钮走既有 `/api/friend/:gid/op`；未搬 `privilege_setting`(f15) 避免与本地 `remark` 字段号冲突 | `deb77aa1` |
+
+本轮评估后跳过项：
+- `li` PR #55 大小号收获联动（`0c753baf`）：约 1850 行且作者明确提示同设备/同 IP 关联封号风险，暂不引入。
+- `m404` 稀有商店广告自动刷新/失败退避（`aa09acab`）及稀有种子自动广告刷新（`chenanmo` `eac0752a`）：本地安全策略刻意关闭广告自动刷新（`rare-shop-auto-safety.test.js` 锁定），不改本地策略。
+- `m404` 金币/金豆豆购买宠物卡（`955389ec`）、场景装扮槽位名修复（`3d3a0c3c`）：本地 `PetPanel.vue` / `DecorPanel.vue` 已有等价实现。
+- `m404` `bag_smart` 种植策略（`da53e6a1`，`planting.ts` +564 行策略大改）、货币流水全活动显式归因重构（`6166df88`）：改动面过大或涉及活动文件本地结构差异，留待专项评估。
+- 外部项目借鉴项（外挂嫌疑分 `cheat-detect`、守护狗资本模式、点券礼包动态筛选）：属于新增策略模块，未混入本轮上游对齐。
