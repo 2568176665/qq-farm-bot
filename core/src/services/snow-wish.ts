@@ -252,7 +252,7 @@ async function sendOperate(requestType: string, activityId: number, operateType:
         operate_type: operateType,
         [paramsField]: params,
     }).finish();
-    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: '雪乡围炉祈愿' });
     const reply = types.ActivityOperateReply.decode(response.body);
     if (toNum(reply.activity_id) !== activityId || toNum(reply.operate_type) !== operateType || !reply[paramsField]) {
         fail('SNOW_WISH_RESPONSE_INVALID', '操作回包不完整，请刷新确认结果，勿重复提交');
@@ -403,7 +403,7 @@ async function exchangeSnowWishGoods(goodsIdInput: any, countInput: any = 1): Pr
         operate_type: SHOP_EXCHANGE_OPERATE,
         exchange_shop_operate: { goods_id: goodsIdText, count },
     })).finish();
-    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', requestBody);
+    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', requestBody, { ledgerLabel: '雪乡星尘兑换' });
     const reply = types.ActivityOperateReply.decode(response.body);
     if (toNum(reply.activity_id) !== SHOP_ACTIVITY_ID || toNum(reply.operate_type) !== SHOP_EXCHANGE_OPERATE) {
         fail('SNOW_WISH_RESPONSE_INVALID', '兑换回包活动或操作类型不匹配，请刷新确认，勿重复提交');

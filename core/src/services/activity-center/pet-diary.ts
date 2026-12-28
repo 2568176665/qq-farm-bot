@@ -44,7 +44,7 @@ function createPetDiaryService(deps: any) {
 
     async function rpc(method: string, type: string, replyType: string, input: any) {
         const request = types[type].fromObject(input);
-        const { body } = await sendMsgAsync('gamepb.activitypb.ActivityService', method, Buffer.from(types[type].encode(request).finish()));
+        const { body } = await sendMsgAsync('gamepb.activitypb.ActivityService', method, Buffer.from(types[type].encode(request).finish()), { ledgerLabel: method === 'Operate' ? '萌宠成长日记' : undefined });
         return types[replyType].decode(body);
     }
     async function operate(activityId: string, command: number, selector?: string, params: any = {}) {

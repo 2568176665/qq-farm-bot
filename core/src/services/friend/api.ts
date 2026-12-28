@@ -271,6 +271,7 @@ export async function stealHarvest(friendGid: number, landIds: number[]): Promis
         // 1001040 已在底层标记为预期错误：不再打 `[系统] ... code=1001040 果实被人摘走` 的原始协议告警。
         const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
             expectedErrorCodes: [STEAL_GONE_CODE],
+            ledgerLabel: '偷菜收获',
         });
         const reply: any = types.HarvestReply.decode(replyBody);
         schedulerRef().updateOperationLimits(reply.operation_limits);
@@ -331,6 +332,7 @@ export async function helpHarvest(friendGid: number, landIds: number[]): Promise
     try {
         const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
             expectedErrorCodes: [STEAL_GONE_CODE],
+            ledgerLabel: '密友帮收',
         });
         const reply: any = types.HarvestReply.decode(replyBody);
         schedulerRef().updateOperationLimits(reply.operation_limits);
@@ -360,7 +362,7 @@ export async function helpPlant(friendGid: number, seedId: number, landIds: numb
         host_gid: toLong(friendGid),
         reason: 2,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Plant', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Plant', body, { ledgerLabel: '密友帮种' });
     const reply: any = types.PlantReply.decode(replyBody);
     schedulerRef().updateOperationLimits(reply.operation_limits);
     const confirmed = resolveCloseHelpConfirmedLandIds(reply, ids);

@@ -120,7 +120,7 @@ export function createInviteGiftsService(deps: any) {
             const body = types.ExchangeShopRequest.encode({
                 activity_id: activityId, operate_type: 1, exchange_shop_operate: { goods_id: goodsId, count: 1 },
             }).finish();
-            const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+            const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: '邀请有礼' });
             const reply = types.InviteExchangeReply.decode(response.body);
             if ((num(reply.activity_id) && str(reply.activity_id) !== activityId)
                 || (num(reply.operate_type) && num(reply.operate_type) !== 1)) throw uncertain();

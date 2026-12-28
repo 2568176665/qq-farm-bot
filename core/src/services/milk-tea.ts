@@ -61,7 +61,7 @@ async function group() {
 async function rpc(action: string, params: any = {}) {
     const [cmd, field, id] = operations[action];
     const request = { activity_id: id, operate_type: cmd, [field]: params };
-    const reply = await sendMsgAsync(SERVICE, 'Operate', types.MilkTeaOperateRequest.encode(request).finish());
+    const reply = await sendMsgAsync(SERVICE, 'Operate', types.MilkTeaOperateRequest.encode(request).finish(), { ledgerLabel: '奶茶活动' });
     const decoded = types.MilkTeaOperateReply.decode(reply.body);
     if (String(decoded.activity_id) !== id || toNum(decoded.operate_type) !== cmd || !decoded[field]) {
         fail('操作回包不完整，请刷新确认结果，勿重复提交');

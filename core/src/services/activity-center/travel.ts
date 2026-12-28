@@ -2142,7 +2142,7 @@ function createTravelService(deps: any) {
                 activity_id: ACTIVITY_ID,
                 operate_type: 76,
             })).finish();
-            const { body, meta } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', Buffer.from(request));
+            const { body, meta } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', Buffer.from(request), { ledgerLabel: '川蜀纪行·通行证领奖' });
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
                 const detail = String(meta?.error_message || '');

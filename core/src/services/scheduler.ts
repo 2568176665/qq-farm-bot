@@ -1,6 +1,6 @@
 export {};
 const { createModuleLogger } = require('./logger');
-const { classForSchedulerNamespace, runWithRequestClass } = require('../utils/request-context');
+const { classForSchedulerNamespace, runWithRequestClass, runWithLedgerSource } = require('../utils/request-context');
 
 const schedulerLogger = createModuleLogger('scheduler');
 
@@ -127,6 +127,8 @@ function createScheduler(namespace = 'default'): Scheduler {
     const defaultRequestClass = classForSchedulerNamespace(name);
 
     function runTask(taskFn: () => Promise<void> | void): Promise<void> | void {
+        // 基础设施命名空间（network/ace/worker_manager，defaultRequestClass 为 null）不打自动化标签。
+        if (defaultRequestClass) return runWithLedgerSource('自动', () => runWithRequestClass(defaultRequestClass, taskFn));
         return runWithRequestClass(defaultRequestClass, taskFn);
     }
 

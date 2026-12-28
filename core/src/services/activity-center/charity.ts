@@ -286,6 +286,7 @@ function createCharityActivityService(deps: any) {
             'gamepb.activitypb.ActivityService',
             'Operate',
             body,
+            { ledgerLabel: '公益小红花' },
         );
         const reply = types.ActivityOperateReply.decode(replyBody);
         if (int64String(reply?.activity_id) !== CHARITY_RED_FLOWER_ACTIVITY_ID) {

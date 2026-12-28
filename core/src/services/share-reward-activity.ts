@@ -112,7 +112,7 @@ async function getShareRewardActivity(activityId: unknown) {
 
 async function sendOperation(instance: { activityId: string }, operation: { cmd: number; field: string }, params: any) {
     const body = types.AutumnOperateRequest.encode({ activity_id: instance.activityId, operate_type: operation.cmd, [operation.field]: params }).finish();
-    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: '有福同享' });
     const reply = types.ActivityOperateReply.decode(response.body);
     if (String(reply.activity_id) !== instance.activityId || toNum(reply.operate_type) !== operation.cmd || !reply[operation.field]) {
         fail('SHARE_REWARD_RESPONSE_INVALID', '操作回包不完整，请刷新确认结果，勿重复提交');

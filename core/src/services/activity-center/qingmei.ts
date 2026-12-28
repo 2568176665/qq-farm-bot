@@ -94,7 +94,7 @@ function createQingMeiActivityService(deps: any) {
             'gamepb.activitypb.ActivityService',
             'Operate',
             body,
-            { expectedErrorCodes },
+            { expectedErrorCodes, ledgerLabel: '琼酿换万金' },
         );
         return types.ActivityOperateReply.decode(replyBody);
     }

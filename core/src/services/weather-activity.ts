@@ -693,7 +693,7 @@ async function exchangeWeatherCollectorBottle(): Promise<any> {
                 count: 1,
             },
         })).finish());
-        const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+        const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: '雨落成诗·兑换天气瓶' });
         const reply = types.ActivityOperateReply.decode(replyBody);
         return {
             outcome: 'exchanged',
@@ -739,7 +739,7 @@ async function useWeatherCollectorBottle(friendGidInput: unknown): Promise<any> 
                     'gamepb.activitypb.ActivityService',
                     'Operate',
                     body,
-                    { expectedErrorCodes: [1034040] },
+                    { expectedErrorCodes: [1034040], ledgerLabel: '雨落成诗·采集天气' },
                 );
                 reply = types.ActivityOperateReply.decode(replyBody);
             } catch (error: any) {
@@ -902,7 +902,7 @@ async function advanceWeatherResearch(nodeIdInput: unknown): Promise<any> {
             operate_type: ADVANCE_RESEARCH_OPERATE_TYPE,
             weather_research_operate: { node_id: nodeId },
         })).finish());
-        const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+        const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: '雨落成诗·推进研究' });
         const reply = types.ActivityOperateReply.decode(replyBody);
         pendingSnapshot = null;
         return {

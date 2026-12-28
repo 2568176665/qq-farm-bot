@@ -113,7 +113,7 @@ async function performOperation(key: string, action: string, input: any): Promis
     const state = await getAutumnActivity(key);
     const params = parameters(action, state, input);
     const body = types.AutumnOperateRequest.encode({ activity_id: event.id, operate_type: operation.cmd, [operation.field]: params }).finish();
-    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: `秋日·${event.title}` });
     const reply = types.ActivityOperateReply.decode(response.body);
     if (toNum(reply.activity_id) !== event.id || toNum(reply.operate_type) !== operation.cmd || !reply[operation.field]) {
         fail('AUTUMN_RESPONSE_INVALID', '操作回包不完整，请刷新确认结果，勿重复提交');

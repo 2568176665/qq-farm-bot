@@ -17,7 +17,7 @@ async function buy(npcId: number): Promise<any> {
     const body: Uint8Array = types.MysteryShopBuyRequest
         .encode(types.MysteryShopBuyRequest.create({ npc_id: npcId }))
         .finish();
-    const { body: replyBody } = await sendMsgAsync(MYSTERY_SHOP_SERVICE, 'Buy', body);
+    const { body: replyBody } = await sendMsgAsync(MYSTERY_SHOP_SERVICE, 'Buy', body, { ledgerLabel: '神秘商人购买' });
     return types.MysteryShopBuyReply.decode(replyBody);
 }
 

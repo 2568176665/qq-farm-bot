@@ -215,6 +215,7 @@ function createQixiActivityService(deps: any) {
                 'gamepb.activitypb.ActivityService',
                 'Operate',
                 body,
+                { ledgerLabel: '七夕·鹊桥奖励' },
             );
             const reply = types.ActivityOperateReply.decode(replyBody);
             if (int64String(reply.activity_id) !== activity.bridgeActivityId) {
@@ -269,6 +270,7 @@ function createQixiActivityService(deps: any) {
                 'gamepb.activitypb.ActivityService',
                 'Operate',
                 body,
+                { ledgerLabel: '七夕·赠送香囊' },
             );
             const reply = types.ActivityOperateReply.decode(replyBody);
             if (int64String(reply.activity_id) !== activity.giftActivityId) {

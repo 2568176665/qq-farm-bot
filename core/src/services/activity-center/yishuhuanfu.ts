@@ -298,6 +298,7 @@ function createYishuHuanfuActivityService(deps: any) {
             'gamepb.activitypb.ActivityService',
             'Operate',
             body,
+            { ledgerLabel: '以薯换福' },
         );
         const reply = types.ActivityOperateReply.decode(replyBody);
         if (int64String(reply.activity_id) !== YSHF_ACTIVITY_ID) {

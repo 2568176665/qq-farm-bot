@@ -48,6 +48,125 @@ const METHOD_REASONS: Record<string, string> = {
 
 const lastPrunedDay = new Map<string, string>();
 
+const RECENT_WINDOW_MS = 2000;
+/** 只读/心跳/纯状态标记方法；不含 Refresh 一刀切（RefreshShopBuy 是真花钱购买），RefreshShopInfo 单独列出。 */
+const READ_ONLY_METHOD = /^(Get|All|Query|List|Fetch|Load|Check|Heartbeat|Sync|Ping|Bag|ShopInfo|TaskInfo|CareerInfoGet|AntiData|Mark|Set|Clear|Report|ClientReport|Request)/;
+const NON_MONETARY_REFRESH_METHODS = new Set(['RefreshShopInfo', 'RefreshVipInfo']);
+const ASCII_IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.]*$/;
+
+/** 已登记的写方法（Service.Method → 稳定中文标签）；只放真实可能涉及货币变动的方法。 */
+const METHOD_LABELS: Record<string, string> = {
+    'PlantService.Harvest': '收获作物',
+    'PlantService.Plant': '种植',
+    'PlantService.Fertilize': '施肥',
+    'PlantService.RemovePlant': '铲除作物',
+    'PlantService.Reclaim': '开垦土地',
+    'PlantService.UnlockLand': '解锁土地',
+    'ShopService.BuyGoods': '商店购买',
+    'ShopService.RefreshShopBuy': '稀有商店购买',
+    'ShopService.RotationBuyGoods': '集市购买',
+    'ShopService.RefreshVipBuy': '会员商店购买',
+    'MallService.BuyGoods': '商城购买',
+    'TaskService.ClaimTaskReward': '领取任务奖励',
+    'TaskService.BatchClaimTaskReward': '批量领取任务奖励',
+    'TaskService.ClaimAllRewards': '一键领取任务奖励',
+    'IllustratedService.ClaimReward': '领取图鉴奖励',
+    'IllustratedService.ClaimIllustratedReward': '领取图鉴奖励',
+    'IllustratedService.ClaimAllRewards': '一键领取图鉴奖励',
+    'CollectionService.UpgradeCollection': '藏品激活/升星',
+    'CollectionService.ClaimCollectionReward': '领取藏品评分奖励',
+    'CollectionService.SwitchSceneDisplay': '更换展台藏品',
+    'ItemService.UseItem': '使用道具',
+    'ItemService.SellItem': '出售物品',
+    'ItemService.Sell': '出售物品',
+    'ItemService.ExchangeItem': '道具兑换',
+    'ItemService.BatchUseItem': '批量使用道具',
+    'ItemService.ClaimWarehouseReward': '领取仓库奖励',
+    'EmailService.ClaimAttachment': '领取邮件附件',
+    'EmailService.ClaimAllAttachment': '一键领取邮件附件',
+    'FriendService.SendGift': '赠送好友礼物',
+    'FriendService.AcceptGift': '领取好友礼物',
+    'InteractService.Steal': '偷菜收获',
+    'CloseFriendService.ApplyCloseFriend': '申请密友关系',
+    'CloseFriendService.AcceptCloseFriend': '接受密友申请',
+    'CloseFriendService.ClaimCloseFriendReward': '领取密友奖励',
+    'CloseFriendService.SendCloseFriendGift': '赠送密友礼物',
+    'TravelService.BuyGoods': '购买行囊食物',
+    'TravelService.PlaceItem': '宠物出发行囊',
+    'TravelService.ClaimSettle': '领取游历结算',
+    'TravelService.ClaimLetter': '领取宠物来信',
+    'TravelService.ClaimInitialItem': '领取出行初始道具',
+    'CardBookService.UnlockCardByFragment': '明信片碎片解锁',
+    'CardBookService.GiftCard': '赠送明信片',
+    'CardBookService.ClaimBookProgressReward': '领取明信片图鉴奖励',
+    'CardBookService.ClaimCardGift': '收取好友赠卡',
+    'DogService.ActivateDog': '激活宠物犬',
+    'DogService.BuyFood': '购买狗粮',
+    'DogService.AddFood': '投喂狗粮',
+    'DogService.BuyDog': '购买宠物犬',
+    'MysteryShopService.Buy': '神秘商人购买',
+    'SkinService.BuySkin': '购买装扮',
+    'SkinService.BuyDecor': '购买场景装扮',
+    'SkinService.EquipSkin': '装备场景装扮',
+    'AnimalService.BuyAnimal': '购买牧场幼崽',
+    'AnimalService.SellAnimal': '出售牧场动物',
+    'AnimalService.FeedAnimal': '喂养牧场动物',
+    'AnimalService.BuyFeed': '购买动物饲料',
+    'RanchService.BuyGoods': '牧场集市购买',
+    'RanchDecorService.BuyGoods': '购买牧场装扮',
+    'HomesteadService.BuildFacility': '家园设施建造',
+    'HomesteadService.UpgradeFacility': '家园设施升级',
+    'FeedMachineService.MakeFeed': '生产饲料',
+    'PayService.ExchangeGoldBean': '金豆兑换',
+    'QQVipService.ClaimReward': '领取会员奖励',
+    'SeasonService.ClaimReward': '领取赛季奖励',
+    'GiftCodeService.RedeemGiftCode': '兑换码领奖',
+    'SolarTermsService.ClaimSolarTerms': '领取节气奖励',
+    'SolarTermsV2Service.ClaimReward': '领取节气奖励',
+    'MutantService.Cultivate': '变异培育',
+    'MsgBoardService.PostMessage': '发表留言',
+};
+
+/** 服务短名 → 中文业务名（未单列的写方法兜底为「XX操作」）。 */
+const SERVICE_LABELS: Record<string, string> = {
+    PlantService: '种植',
+    ShopService: '商店',
+    MallService: '商城',
+    ActivityService: '活动',
+    TaskService: '任务',
+    IllustratedService: '图鉴',
+    CollectionService: '藏品',
+    ItemService: '道具',
+    EmailService: '邮件',
+    FriendService: '好友',
+    InteractService: '好友互动',
+    VisitorService: '访客',
+    VisitService: '好友访问',
+    CloseFriendService: '密友',
+    TravelService: '宠物旅行',
+    CardBookService: '明信片',
+    DogService: '宠物犬',
+    MysteryShopService: '神秘商人',
+    SkinService: '装扮',
+    AnimalService: '牧场',
+    RanchService: '牧场',
+    HomesteadService: '家园',
+    FeedMachineService: '饲料机',
+    RanchDecorService: '牧场装扮',
+    RanchLabService: '牧场实验室',
+    PayService: '充值',
+    QQVipService: '会员',
+    SeasonService: '赛季',
+    GiftCodeService: '兑换码',
+    SolarTermsService: '节气',
+    SolarTermsV2Service: '节气',
+    MutantService: '变异培育',
+    CareerService: '生涯',
+    ShareService: '分享',
+    MsgBoardService: '留言板',
+    WeatherService: '天气',
+};
+
 function accountKey(accountId: string): string {
     const id = String(accountId || '').trim();
     if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) return id;
@@ -66,18 +185,69 @@ function dateKeyOf(ts: number): string {
     return formatDateKeyInTimeZone(ts, CONFIG.timeZone);
 }
 
+function serviceShortName(serviceName: unknown): string {
+    return String(serviceName || '').split('.').pop() || '';
+}
+
+/** 只读查询、心跳、上报、标记已读等方法不可能解释货币变化；已登记写方法优先按写处理。 */
+export function isNonMonetaryMethod(methodName: string, serviceName = ''): boolean {
+    const name = String(methodName || '');
+    if (!name) return false;
+    const svc = serviceShortName(serviceName || (String(name).includes('.') ? name : ''));
+    const shortMethod = String(name).split('.').pop() || name;
+    if (svc && Object.hasOwn(METHOD_LABELS, `${svc}.${shortMethod}`)) return false;
+    return NON_MONETARY_REFRESH_METHODS.has(shortMethod) || READ_ONLY_METHOD.test(shortMethod);
+}
+
+/**
+ * 把请求来源转成稳定中文 reason（不含数量/价格，前端按 reason 聚合即成分类统计）：
+ * 显式中文标签原样保留；RPC 来源先查 Service.Method 映射，再查服务中文名，绝不外露英文方法名。
+ */
 export function describeReason(source?: string): string {
     const raw = String(source || '').trim();
-    if (!raw) return '余额变化';
-    const method = raw.split('.').pop() || raw;
-    if (METHOD_REASONS[method]) return METHOD_REASONS[method];
-    if (/Ranch/i.test(raw)) return '牧场操作';
-    if (/Travel/i.test(raw)) return '宠物旅行';
-    if (/Activity/i.test(raw)) return '活动操作';
-    if (/Mall|Shop/i.test(raw)) return '商城交易';
+    if (!raw || raw === 'item_notify' || raw === 'basic_notify') return '余额推送';
     if (raw === 'login_sync') return '登录同步';
-    if (raw === 'item_notify' || raw === 'basic_notify') return '余额推送';
-    return method;
+    if (!ASCII_IDENTIFIER.test(raw)) return raw;
+
+    const parts = raw.split('.');
+    const method = parts[parts.length - 1] || '';
+    const svc = parts.length >= 2 ? parts[parts.length - 2] : '';
+    const mapped = (svc && METHOD_LABELS[`${svc}.${method}`]) || METHOD_REASONS[method];
+    if (mapped) return mapped;
+    if (isNonMonetaryMethod(method, svc)) return '其他变动（未匹配到对应请求）';
+    const service = SERVICE_LABELS[svc];
+    if (service) return `${service}操作`;
+    return '其他变动（未登记的请求）';
+}
+
+/**
+ * 推送到达时从「在途请求」和「2 秒内最近完成请求」中选归因来源：
+ * 在途显式标签 > 最近显式标签 > 在途写请求 > 最近写请求 > ''（调用方用推送兜底文案）。
+ * 返回显式标签字符串或可用于 describeReason 的 serviceName.methodName。
+ */
+export function pickLedgerSourceFromTraces(pending: any[], recent: any[], nowMono: number): string {
+    const hasLabel = (t: any) => t && String(t.ledgerLabel || '').trim().length > 0;
+    const labelOf = (t: any) => String(t.ledgerLabel).trim();
+    const newest = (a: any, b: any) => (Number(b.at) || 0) - (Number(a.at) || 0);
+    const pend = (Array.isArray(pending) ? pending : []).filter(t => t && t.methodName);
+    const rec = (Array.isArray(recent) ? recent : [])
+        .filter(t => t && t.methodName && Number(nowMono) - (Number(t.at) || 0) <= RECENT_WINDOW_MS);
+
+    const pExp = pend.filter(hasLabel).sort(newest);
+    if (pExp.length) return labelOf(pExp[0]);
+    const rExp = rec.filter(hasLabel).sort(newest);
+    if (rExp.length) return labelOf(rExp[0]);
+
+    const writes = (list: any[]) => list
+        .filter(t => !isNonMonetaryMethod(t.methodName, t.serviceName || ''))
+        .slice()
+        .sort(newest);
+    const pWrites = writes(pend);
+    const rWrites = writes(rec);
+    const chosen = pWrites.length ? pWrites : rWrites;
+    if (!chosen.length) return '';
+    const first = chosen[0];
+    return first.serviceName ? `${first.serviceName}.${first.methodName}` : String(first.methodName);
 }
 
 function pruneOldFiles(dir: string, accountId: string, now: number): void {
@@ -171,7 +341,14 @@ export function readCurrencyLedger(
                 try {
                     const row = JSON.parse(line);
                     if (!row || !CURRENCIES.includes(row.currency) || !Number.isFinite(row.delta)) continue;
-                    all.push(row);
+                    // 历史条目若曾把裸英文方法名存进 reason，读取时按完整 source 用当前映射重写。
+                    const legacyReason = String(row.reason || '').trim();
+                    let entry = row;
+                    if (!legacyReason || ASCII_IDENTIFIER.test(legacyReason)) {
+                        const from = String(row.source || '').includes('.') ? row.source : (legacyReason || row.source);
+                        entry = { ...row, reason: describeReason(from) };
+                    }
+                    all.push(entry);
                 } catch {}
             }
         }

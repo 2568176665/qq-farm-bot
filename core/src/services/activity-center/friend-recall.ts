@@ -67,7 +67,7 @@ export function createFriendRecallService(deps: any) {
     async function operation(id: string, key: Action) {
         const [cmd, field] = OPERATIONS[key];
         const input = types.FriendRecallOperateRequest.encode({ id, cmd, [field]: {} }).finish();
-        const { body, meta } = await sendMsgAsync(SERVICE, 'Operate', input);
+        const { body, meta } = await sendMsgAsync(SERVICE, 'Operate', input, { ledgerLabel: '故友重逢' });
         if (Number(meta?.error_code || 0)) throw uncertain();
         const reply = types.FriendRecallOperateReply.decode(body);
         // 部分回执省略默认值。只接受对应的业务字段，显式冲突的活动和指令始终拒绝。

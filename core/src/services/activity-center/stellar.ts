@@ -427,7 +427,7 @@ function createStellarActivityService(deps: any) {
             operate_type: QUERY_SHOP_OPERATE_TYPE,
         });
         const body = Buffer.from(types.QueryActivityRequest.encode(request).finish());
-        const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body);
+        const { body: replyBody } = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', body, { ledgerLabel: '星砂商店兑换' });
         const reply = types.ActivityOperateReply.decode(replyBody);
         if (int64String(reply.activity_id) !== int64String(shopActivity.activity_id)) {
             throw businessError('SHOP_RESPONSE_INVALID', '活动商店查询返回了不匹配的活动 ID');
@@ -727,7 +727,7 @@ function createStellarActivityService(deps: any) {
                     'gamepb.activitypb.ActivityService',
                     'Operate',
                     body,
-                    { expectedErrorCodes: [1034038] }
+                    { expectedErrorCodes: [1034038], ledgerLabel: '点亮星座' }
                 ));
             } catch (error: any) {
                 if (!(error instanceof GatewayError)

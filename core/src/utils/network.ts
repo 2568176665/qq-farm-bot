@@ -34,7 +34,7 @@ const {
     resolveRequestClass,
     selectDispatchIndex,
 } = require('./request-priority');
-const { getAmbientRequestClass } = require('./request-context');
+const { getAmbientRequestClass, getLedgerSource } = require('./request-context');
 const { startAceRuntime, stopAceRuntime, getAceDiagnostics } = require('../services/ace');
 
 // ============ 事件发射器 (用于推送通知) ============
@@ -74,6 +74,8 @@ interface SendMsgOptions {
     requestClass?: RequestClass;
     criticalLane?: CriticalLane;
     expectReply?: boolean;
+    /** 显式货币流水标签（稳定中文业务名，不含数量/价格）；随请求在途传递，不受后续 RPC 插队覆盖。 */
+    ledgerLabel?: string;
 }
 
 interface PendingRequest {
@@ -82,6 +84,7 @@ interface PendingRequest {
     serviceName?: string;
     methodName?: string;
     startedMono?: number;
+    ledgerLabel?: string;
     requestClass: RequestClass;
     criticalLane?: CriticalLane;
 }
@@ -105,6 +108,7 @@ interface QueuedRequest {
     criticalLane?: CriticalLane;
     enqueuedAt: number;
     expectReply: boolean;
+    ledgerLabel?: string;
 }
 
 class GatewayError extends Error {
@@ -155,14 +159,60 @@ const networkScheduler = createScheduler('network');
 const gatewayTokens = new GatewayTokenProvider();
 let lastHeartbeatMono = performance.now();
 let lastInboundMono = performance.now();
-let lastOutboundRpc = { source: '', at: 0 };
+// 货币归因使用在途请求 + 2 秒内最近完成请求多候选竞争，不再用「8 秒内最后出站 RPC」单槽位覆盖。
+const MAX_RECENT_LEDGER_REQUESTS = 16;
+const recentCompletedRequests: Array<{ serviceName: string; methodName: string; at: number; ledgerLabel?: string }> = [];
+
+function rememberCompletedRequest(pending: PendingRequest | undefined): void {
+    if (!pending || !pending.methodName) return;
+    recentCompletedRequests.push({
+        serviceName: pending.serviceName || '',
+        methodName: pending.methodName,
+        at: performance.now(),
+        ledgerLabel: pending.ledgerLabel,
+    });
+    if (recentCompletedRequests.length > MAX_RECENT_LEDGER_REQUESTS) recentCompletedRequests.shift();
+}
+
+function rememberNoReplyRequest(request: QueuedRequest): void {
+    recentCompletedRequests.push({
+        serviceName: request.serviceName || '',
+        methodName: request.methodName,
+        at: performance.now(),
+        ledgerLabel: request.ledgerLabel,
+    });
+    if (recentCompletedRequests.length > MAX_RECENT_LEDGER_REQUESTS) recentCompletedRequests.shift();
+}
+
+function composeLedgerLabel(label: unknown): string | undefined {
+    const clean = String(label || '').trim();
+    if (!clean) return undefined;
+    const prefix = getLedgerSource();
+    if (!prefix || clean.startsWith(`${prefix}·`)) return clean;
+    return `${prefix}·${clean}`;
+}
+
+function currentLedgerSource(fallback: string): string {
+    const pendingTraces: any[] = [];
+    for (const p of pendingCallbacks.values()) {
+        if (!p || !p.methodName) continue;
+        pendingTraces.push({
+            serviceName: p.serviceName || '',
+            methodName: p.methodName,
+            at: Number(p.startedMono) || 0,
+            ledgerLabel: p.ledgerLabel,
+        });
+    }
+    const { pickLedgerSourceFromTraces } = require('../services/currency-ledger');
+    const traced = pickLedgerSourceFromTraces(pendingTraces, recentCompletedRequests, performance.now());
+    return traced || fallback;
+}
 
 function recordCurrencyBalance(currency: 'gold' | 'coupon' | 'diamond' | 'goldBean', value: number, fallback: string): void {
     const accountId = process.env.FARM_ACCOUNT_ID;
     if (!accountId || !Number.isFinite(value) || value < 0) return;
     try {
-        const fresh = lastOutboundRpc.source && Date.now() - lastOutboundRpc.at < 8000;
-        const source = fresh ? lastOutboundRpc.source : fallback;
+        const source = fallback === 'login_sync' ? 'login_sync' : currentLedgerSource(fallback);
         require('../services/currency-ledger').observeBalance(accountId, currency, value, source);
     } catch {}
 }
@@ -286,14 +336,17 @@ function drainRequestQueue(): void {
         const seq = clientSeq;
         request.seq = seq;
         if (isBackgroundPacedClass(request.requestClass)) lastBackgroundSentMono = performance.now();
+        let tracedDone = false;
         const pending: PendingRequest | undefined = request.expectReply ? {
             serviceName: request.serviceName,
             methodName: request.methodName,
             startedMono: performance.now(),
+            ledgerLabel: request.ledgerLabel,
             requestClass: request.requestClass,
             criticalLane: request.criticalLane,
             expectedErrorCodes: request.expectedErrorCodes,
             callback: (err, body, meta) => {
+                if (!tracedDone) { tracedDone = true; rememberCompletedRequest(pending); }
                 if (err) settleQueuedRequest(request, err);
                 else settleQueuedRequest(request, undefined, { body: body!, meta });
                 drainRequestQueue();
@@ -303,6 +356,7 @@ function drainRequestQueue(): void {
             if (sent) {
                 trafficMeter.recordOutbound(request.requestClass, request.methodName);
                 if (!request.expectReply) {
+                    rememberNoReplyRequest(request);
                     settleQueuedRequest(request, undefined, { body: Buffer.alloc(0), meta: {} });
                     drainRequestQueue();
                 }
@@ -468,9 +522,6 @@ async function sendMsg(context: ConnectionContext, serviceName: string, methodNa
     if (pending) pendingCallbacks.set(seq, pending);
     const write = async () => {
         const encoded = await encodeMsg(serviceName, methodName, bodyBytes, seq);
-        if (!/Heartbeat|AntiData|GetAllFriends|ListSentInvites|ListReceivedInvites/i.test(methodName)) {
-            lastOutboundRpc = { source: `${serviceName}.${methodName}`, at: Date.now() };
-        }
         if (hooks?.settled || (pending && pendingCallbacks.get(seq) !== pending)) return false;
         if (hooks?.prepareSend) {
             await hooks.prepareSend();
@@ -558,6 +609,7 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
             methodName,
             bodyBytes,
             expectedErrorCodes,
+            ledgerLabel: composeLedgerLabel(options.ledgerLabel),
             resolve,
             reject,
             timeoutKey: `request_timeout_${requestId}`,
@@ -600,10 +652,10 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
     });
 }
 
-async function sendMsgNoReply(serviceName: string, methodName: string, bodyBytes: Buffer): Promise<void> {
+async function sendMsgNoReply(serviceName: string, methodName: string, bodyBytes: Buffer, options: { ledgerLabel?: string; priority?: RequestPriority; requestClass?: RequestClass } = {}): Promise<void> {
     // 即使调用方不需要回包，也必须经过同一调度器，不能绕过心跳/ACE保护和并发上限。
     // 不写死班次，交给环境班次判定：后台任务发的通知不该被当成前台流量。
-    await sendMsgAsync(serviceName, methodName, bodyBytes, { expectReply: false });
+    await sendMsgAsync(serviceName, methodName, bodyBytes, { ...options, expectReply: false });
 }
 
 // ============ 消息处理 ============
@@ -1458,6 +1510,14 @@ module.exports = {
     detachHostedSession: () => hosted ? hosted.release('detach') : cleanup(),
     buildLoginBody, buildHeartbeatBody,
     sendMsgAsync, sendMsgNoReply,
+    // 仅供单元测试观察/驱动在途与最近完成请求归因，业务代码勿用。
+    _ledgerTraceTestHooks: {
+        pendingCallbacks,
+        recentCompletedRequests,
+        rememberCompletedRequest,
+        rememberNoReplyRequest,
+        currentLedgerSource,
+    },
     getGatewayLoad, isGatewayIdleForBackground, waitForGatewayIdle,
     GatewayError, GatewayBusyError,
     getUserState, loginGameScene, invalidateGameScene, applyShareInfos, getDailyShareInfo,

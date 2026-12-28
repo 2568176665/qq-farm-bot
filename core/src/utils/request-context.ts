@@ -20,6 +20,8 @@ interface RequestContextStore {
 }
 
 const storage: any = new AsyncLocalStorage();
+/** 货币流水的来源前缀（如「自动」），由后台自动化入口设置，请求发出时快照进 ledgerLabel。 */
+const ledgerSourceStorage: any = new AsyncLocalStorage();
 
 /** 把 fn 跑在指定班次里；班次非法时原样执行，不额外包一层。 */
 function runWithRequestClass<T>(requestClass: any, fn: () => T): T {
@@ -31,6 +33,18 @@ function runWithRequestClass<T>(requestClass: any, fn: () => T): T {
 function getAmbientRequestClass(): string | null {
     const store: RequestContextStore | undefined = storage.getStore();
     return store && store.requestClass ? store.requestClass : null;
+}
+
+/** 在指定流水来源前缀下执行 fn；嵌套时内层覆盖外层（独立 AsyncLocalStorage，不影响班次上下文）。 */
+function runWithLedgerSource<T>(source: string, fn: () => T): T {
+    const normalized = String(source || '').trim();
+    if (!normalized) return fn();
+    return ledgerSourceStorage.run({ source: normalized }, fn);
+}
+
+function getLedgerSource(): string {
+    const store = ledgerSourceStorage.getStore();
+    return store && store.source ? String(store.source) : '';
 }
 
 /**
@@ -54,5 +68,7 @@ function classForSchedulerNamespace(namespace: any): string | null {
 module.exports = {
     runWithRequestClass,
     getAmbientRequestClass,
+    runWithLedgerSource,
+    getLedgerSource,
     classForSchedulerNamespace,
 };
