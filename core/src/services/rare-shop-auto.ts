@@ -1,19 +1,27 @@
 export {};
 /**
- * 稀有商店自动化：按设置购买当前货架中的稀有种子。
+ * 稀有商店自动化：每个货架轮次看一次广告刷新货架，再把新刷出来的稀有种子买下来。
  *
- * 一天一次是按系统时区自然日判定的，状态写在 data/rare-shop-state.json。
+ * 刷新一次按货架轮次判定（优先用服务端 nextRefreshTime 作为轮次键，缺失时退回自然日），
+ * 状态按账号保存在 data/rare-shop-state-<hash>.json。
+ * 执行顺序刻意是「先买当前货架 → 再看广告刷新 → 再买新货架」：
+ * 官方提示未购买货架会被刷新替换，先买不会浪费当前这一架。
+ * 失败退避：广告次数用完、暂不可用或未完成观看时本轮次不再自动刷新；其它临时错误按 1h / 4h 退避，连续 3 次失败后本轮次停止刷新，自动购买照常执行。
  */
 
 import type { PushNotification } from '../config/notification-types';
 
 const { getDataFile } = require('../config/runtime-paths');
 const { readJsonFileStrict, writeJsonFileAtomic } = require('./json-db');
-const { getSystemDateKey, log, logWarn } = require('../utils/utils');
+const { getSystemDateKey, getServerTimeSec, log, logWarn } = require('../utils/utils');
 
 const crypto = require('node:crypto');
 const GOLD_ITEM_ID = 1001;
 const RARE_SHOP_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+/** 未知临时错误连续失败上限；达到后本轮次不再自动重试广告刷新，自动购买仍会执行。 */
+const RARE_SHOP_MAX_REFRESH_FAILURES = 3;
+/** 第 1、2 次失败后的退避时长；第三次直接停止本轮次自动刷新。 */
+const RARE_SHOP_REFRESH_BACKOFF_MS = [60 * 60 * 1000, 4 * 60 * 60 * 1000];
 
 const RARE_SHOP_AUTOMATION_KEYS = [
     'rare_shop_auto_refresh',
@@ -30,6 +38,10 @@ interface RareShopState {
     refreshed: boolean;
     refreshedAt: number;
     bought: string[];
+    /** 当前轮次广告刷新的连续未知失败次数，成功或换轮次时清零。 */
+    refreshFailures: number;
+    /** 退避截止时间（毫秒时间戳），未到点前不自动重试。 */
+    nextRefreshAt: number;
 }
 
 interface RareShopDecision {
@@ -47,6 +59,8 @@ interface TickOptions {
     unlockedIllustratedSeedIds?: Set<number> | null;
     /** 货架轮次键；不传时由 shop.nextRefreshTime（缺失则 dateKey）推导。 */
     cycleKey?: string;
+    /** 测试用时间注入；生产缺省取 Date.now()。 */
+    nowMs?: number;
 }
 
 interface StateOptions {
@@ -55,7 +69,7 @@ interface StateOptions {
 }
 
 function emptyState(): RareShopState {
-    return { date: '', cycleKey: '', refreshed: false, refreshedAt: 0, bought: [] };
+    return { date: '', cycleKey: '', refreshed: false, refreshedAt: 0, bought: [], refreshFailures: 0, nextRefreshAt: 0 };
 }
 
 /** 货架轮次键：优先用服务端 nextRefreshTime（秒或毫秒均可，统一取秒），缺失时退回自然日。 */
@@ -132,6 +146,8 @@ function normalizeState(raw: any, dateKey: string, cycleKey?: string): RareShopS
         refreshed: sameCycle && raw.refreshed === true,
         refreshedAt: sameCycle && Number(raw.refreshedAt) > 0 ? Number(raw.refreshedAt) : 0,
         bought: sameCycle ? [...new Set(bought)] : [],
+        refreshFailures: sameCycle ? Math.min(RARE_SHOP_MAX_REFRESH_FAILURES, Math.max(0, Number(raw.refreshFailures) || 0)) : 0,
+        nextRefreshAt: sameCycle && Number(raw.nextRefreshAt) > 0 ? Number(raw.nextRefreshAt) : 0,
     };
 }
 
@@ -154,7 +170,10 @@ function decideRareShopTick(shop: any, automation: any = {}, state: RareShopStat
         if (onlyMissing && (!(unlockedIllustrated instanceof Set) || unlockedIllustrated.has(Math.max(0, Number(slot?.reward?.id) || 0)))) return false;
         return !bought.has(slotKey(slot));
     });
-    return { shouldRefresh: false, buyCandidates, dateKey, cycleKey };
+    const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
+    const maxedOut = normalized.refreshFailures >= RARE_SHOP_MAX_REFRESH_FAILURES;
+    const coolingDown = normalized.nextRefreshAt > nowMs;
+    return { shouldRefresh: !normalized.refreshed && !maxedOut && !coolingDown, buyCandidates, dateKey, cycleKey };
 }
 
 function readState(options: StateOptions = {}): Record<string, any> {
@@ -241,7 +260,10 @@ async function checkRareShopTick(options: StateOptions & {
     automation?: any;
     accountId?: string;
     getShop?: () => Promise<any>;
+    refresh?: () => Promise<any>;
     buy?: (index: number, count: number, expected: any) => Promise<any>;
+    /** 测试用时间注入；生产缺省取 Date.now()。 */
+    nowMs?: number;
 } = {}): Promise<{ skipped?: string; refreshed?: boolean; bought: any[]; notifications: PushNotification[] }> {
     const automation = options.automation || require('../models/store').getAutomation() || {};
     if (!isRareShopAutomationEnabled(automation)) return { skipped: 'disabled', bought: [], notifications: [] };
@@ -255,14 +277,18 @@ async function checkRareShopTick(options: StateOptions & {
     if (executeMinutes > 0 && currentMinutesOfDay() < executeMinutes) {
         return { skipped: 'waiting', bought: [], notifications: [] };
     }
+    const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
     const tickOptions: TickOptions = {
         accountId,
+        nowMs,
         unlockedIllustratedSeedIds: automation.rare_shop_only_missing_illustrated === true
             ? await loadUnlockedIllustratedSeedIds()
             : null,
     };
     const commerce = require('./commerce');
     const getShop = options.getShop || commerce.getRareShop;
+    // commerce.refreshRareShop 内部走已验证的手动广告链路（RequestAd → ReportAd → 等待换架确认）并返回装饰后的新货架。
+    const refresh = options.refresh || (() => commerce.refreshRareShop());
     const buy = options.buy || ((index: number, count: number, expected: any) => commerce.purchaseRareShop(index, count, expected));
 
     let shop: any;
@@ -281,9 +307,61 @@ async function checkRareShopTick(options: StateOptions & {
     const decision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
     if (decision.skipped === 'waiting') {
         // 还没到配置的执行时刻：保持状态不动，下一轮（30 分钟后）再看。
-        return { skipped: 'waiting', bought: [], notifications: [] };
+        return { skipped: 'waiting', refreshed: false, bought: [], notifications: [] };
     }
     const bought = await buySlots(decision.buyCandidates, buy, state, accountId, options);
+
+    let refreshed = false;
+    if (decision.shouldRefresh) {
+        try {
+            const afterShop = await refresh();
+            refreshed = true;
+            shop = afterShop || shop;
+            state.refreshed = true;
+            state.refreshedAt = getServerTimeSec() * 1000;
+            // 广告换架成功后把状态切到新货架轮次：新轮次不会再自动广告刷新，但库存已重置，允许购买新货架商品。
+            state.cycleKey = resolveCycleKey(shop, dateKey);
+            state.refreshFailures = 0;
+            state.nextRefreshAt = 0;
+            state.bought = [];
+            tickOptions.cycleKey = state.cycleKey;
+            saveAccountState(accountId, state, options);
+            log('商城', '稀有商店已通过广告自动刷新货架', {
+                module: 'shop', event: '稀有商店广告刷新', result: 'success',
+            });
+            const nextDecision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
+            bought.push(...await buySlots(nextDecision.buyCandidates, buy, state, accountId, options));
+        } catch (error: any) {
+            // 本期次数已用完 / 旧版不可用 / 广告未完成观看：标记本轮次已处理，避免反复重试；自动购买不受影响。
+            const code = String(error?.code || '');
+            const periodUsed = code === 'RARE_SHOP_AD_PERIOD_USED';
+            const unavailable = code === 'RARE_SHOP_AD_UNAVAILABLE';
+            const notCompleted = code === 'RARE_SHOP_AD_NOT_COMPLETED';
+            if (periodUsed || unavailable || notCompleted) {
+                log('商城', periodUsed
+                    ? '本周期看广告刷新次数已用完，本轮次不再重试；自动购买继续正常执行'
+                    : unavailable
+                        ? '看广告刷新暂不可用，本轮次不再重试；自动购买继续正常执行'
+                        : '广告未观看完成，本轮次不再自动刷新；可稍后手动观看广告或关闭自动刷新，自动购买继续正常执行', {
+                    module: 'shop', event: '稀有商店广告刷新', result: 'skipped',
+                });
+                state.refreshed = true;
+                state.refreshedAt = getServerTimeSec() * 1000;
+                state.cycleKey = cycleKey;
+                state.nextRefreshAt = 0;
+            } else {
+                state.refreshFailures = Math.min(RARE_SHOP_MAX_REFRESH_FAILURES, state.refreshFailures + 1);
+                const exhausted = state.refreshFailures >= RARE_SHOP_MAX_REFRESH_FAILURES;
+                const delayMs = RARE_SHOP_REFRESH_BACKOFF_MS[state.refreshFailures - 1] || 0;
+                state.nextRefreshAt = exhausted ? 0 : nowMs + delayMs;
+                logWarn('商城', exhausted
+                    ? `稀有商店广告刷新连续失败 ${state.refreshFailures} 次，本轮次不再重试；自动购买继续正常执行`
+                    : `稀有商店广告刷新失败（第 ${state.refreshFailures}/${RARE_SHOP_MAX_REFRESH_FAILURES} 次）: ${error?.message || error}，${Math.round(delayMs / 60000)} 分钟后重试`, {
+                    module: 'shop', event: '稀有商店广告刷新', result: 'error',
+                });
+            }
+        }
+    }
 
     saveAccountState(accountId, state, options);
 
@@ -299,11 +377,13 @@ async function checkRareShopTick(options: StateOptions & {
             content: lines.join('、'),
         } as PushNotification);
     }
-    return { refreshed: false, bought, notifications };
+    return { refreshed, bought, notifications };
 }
 
 module.exports = {
     RARE_SHOP_CHECK_INTERVAL_MS,
+    RARE_SHOP_MAX_REFRESH_FAILURES,
+    RARE_SHOP_REFRESH_BACKOFF_MS,
     RARE_SHOP_AUTOMATION_KEYS,
     GOLD_ITEM_ID,
     emptyState,
