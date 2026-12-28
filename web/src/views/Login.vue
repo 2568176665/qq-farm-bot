@@ -588,7 +588,7 @@ onBeforeUnmount(stopCountdownTimer)
 .default-credential-tip code {
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--ui-surface3, rgba(107, 114, 128, 0.12));
+  background: var(--surface-3);
   color: var(--ui-ink);
   font-family: ui-monospace, Consolas, monospace;
 }

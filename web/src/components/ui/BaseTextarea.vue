@@ -17,7 +17,7 @@ const uid = useId()
 const model = defineModel<string>()
 const inputId = computed(() => props.id || (typeof attrs.id === 'string' ? attrs.id : '') || uid)
 const forwardedAttrs = computed(() => {
-  const { id: _id, inputProps: _inputProps, 'input-props': _kebabInputProps, ...rest } = attrs
+  const { id: _id, class: _class, inputProps: _inputProps, 'input-props': _kebabInputProps, ...rest } = attrs
   return rest
 })
 const nativeInputProps = computed(() => ({
@@ -28,7 +28,7 @@ const nativeInputProps = computed(() => ({
 </script>
 
 <template>
-  <div class="base-field">
+  <div class="base-field" :class="attrs.class">
     <label v-if="label" class="base-field__label" :for="inputId">
       {{ label }}
     </label>

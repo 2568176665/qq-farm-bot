@@ -164,7 +164,7 @@ async function loadAnimalOptions() {
   animalOptionsLoading.value = true
   animalOptionsError.value = ''
   try {
-    const { data } = await api.get('/api/ranch/automation-options', { skipErrorToast: true } as any)
+    const { data } = await api.get('/api/ranch/automation-options', { skipErrorToast: true })
     if (!data?.ok || !Array.isArray(data.data) || !data.data.length)
       throw new Error(getApiErrorMessage(data, '牧场动物选项读取失败'))
     ranchAnimalOptions.value = data.data

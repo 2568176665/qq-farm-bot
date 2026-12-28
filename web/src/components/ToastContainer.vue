@@ -142,7 +142,7 @@ function iconClass(type: string) {
   align-self: center;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--ui-surface3, rgba(107, 114, 128, 0.12));
+  background: var(--surface-3);
   color: var(--ui-primary);
   font-size: 12px;
   font-weight: var(--fw-600, 600);

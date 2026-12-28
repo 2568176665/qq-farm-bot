@@ -395,7 +395,7 @@ async function ensurePlantConfigLoaded() {
     return
   plantConfigLoaded = true
   try {
-    const res = await api.get('/game-config/Plant.json', { skipErrorToast: true } as any)
+    const res = await api.get('/game-config/Plant.json', { skipErrorToast: true })
     const plants = Array.isArray(res?.data) ? res.data : []
     plantNameBySeedId.value = new Map(
       plants
@@ -1805,7 +1805,7 @@ async function loadSystemConfig() {
   systemConfigLoading.value = true
   systemConfigError.value = ''
   try {
-    const { data } = await api.get('/api/settings/system-config', { skipErrorToast: true } as any)
+    const { data } = await api.get('/api/settings/system-config', { skipErrorToast: true })
     if (data?.ok === false || !data?.ok || !data.data) {
       throw new Error(getApiErrorMessage(data, '系统配置加载失败'))
     }

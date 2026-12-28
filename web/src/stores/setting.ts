@@ -135,6 +135,11 @@ export interface AutomationConfig {
   travel_auto_accept_uids?: string[]
   fertilizer_gift?: boolean
   open_companion_gift?: boolean
+  friend_close_help_harvest?: boolean
+  friend_close_help_plant?: boolean
+  mystery_shop_buy_types?: string[]
+  mystery_shop_seed_tiers?: number[]
+  mystery_shop_seed_ids?: number[]
   ranch_open_shiny_gift?: boolean
   ranch_market_pinecone_gold?: boolean
   ranch_check_max_minutes?: number

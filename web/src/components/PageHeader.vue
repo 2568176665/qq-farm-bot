@@ -72,7 +72,7 @@ function toggleNavigation() {
 }
 
 .space-switch-group :deep(.game-space-switch:hover) {
-  background-color: var(--ui-surface2) !important;
+  background-color: var(--surface-2) !important;
 }
 
 @media (max-width: 480px) {

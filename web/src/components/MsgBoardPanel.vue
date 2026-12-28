@@ -204,7 +204,7 @@ onBeforeUnmount(() => store.reset())
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看留言板" icon="i-carbon-user-avatar" />
     <EmptyState v-else-if="!isConnected" title="账号未运行" description="启动账号后会读取留言板" icon="i-carbon-connection-signal-off" />
     <EmptyState v-else-if="error && !data" title="留言板读取失败" :description="error" tone="error" icon="i-carbon-warning-alt">
-      <BaseButton secondary :loading="loading" @click="refresh">
+      <BaseButton variant="secondary" :loading="loading" @click="refresh">
         重新读取
       </BaseButton>
     </EmptyState>
@@ -229,7 +229,7 @@ onBeforeUnmount(() => store.reset())
               {{ data.isSelf ? '这里是好友和访客给你的留言' : `GID ${data.ownerGid}` }}
             </p>
           </div>
-          <BaseButton secondary size="sm" :loading="loading" :disabled="!!pending" aria-label="刷新留言板" title="刷新留言板" @click="refresh">
+          <BaseButton variant="secondary" size="sm" :loading="loading" :disabled="!!pending" aria-label="刷新留言板" title="刷新留言板" @click="refresh">
             刷新
           </BaseButton>
         </div>
@@ -421,7 +421,7 @@ onBeforeUnmount(() => store.reset())
         </article>
 
         <div v-if="data.hasMore" class="text-center">
-          <BaseButton secondary :loading="loadingMore" :disabled="!!pending" @click="loadMore">
+          <BaseButton variant="secondary" :loading="loadingMore" :disabled="!!pending" @click="loadMore">
             加载更多
           </BaseButton>
         </div>
@@ -485,8 +485,8 @@ onBeforeUnmount(() => store.reset())
   justify-content: center;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--ui-surface-2, #eef2f7);
-  color: var(--ui-text-muted, #94a3b8);
+  background: var(--surface-2);
+  color: var(--ui-muted);
   font-size: 18px;
 }
 
@@ -513,9 +513,9 @@ onBeforeUnmount(() => store.reset())
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
-  background: var(--ui-surface-2, #f1f5f9);
+  background: var(--surface-2);
   padding: 1px 8px;
-  color: var(--ui-text-muted, #64748b);
+  color: var(--ui-muted);
   font-size: 11px;
   line-height: 1.6;
 }
@@ -541,7 +541,7 @@ onBeforeUnmount(() => store.reset())
   border: 0;
   background: transparent;
   padding: 2px 0;
-  color: var(--ui-text-muted, #64748b);
+  color: var(--ui-muted);
   font-size: 12px;
   cursor: pointer;
   transition: color 0.15s ease;
@@ -582,7 +582,7 @@ onBeforeUnmount(() => store.reset())
 .msgboard-reply-box {
   margin-top: 10px;
   border-radius: 10px;
-  background: var(--ui-surface-2, #f8fafc);
+  background: var(--surface-2);
   padding: 10px;
 }
 </style>

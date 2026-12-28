@@ -149,7 +149,7 @@ function confirm() {
   max-width: calc(100vw - 32px);
 }
 .buy-body { display: flex; flex-direction: column; gap: 14px; }
-.buy-item { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-divider, rgba(128,128,128,0.2)); }
+.buy-item { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-border); }
 .buy-item__info { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .buy-item__name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
 .buy-item__rarity {

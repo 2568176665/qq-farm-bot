@@ -589,7 +589,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   min-height: 34px;
   padding: 0 12px;
   border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-btn, 6px);
+  border-radius: var(--ui-radius-control);
   color: var(--ui-primary);
   background: var(--ui-surface);
   font-size: 13px;
@@ -613,7 +613,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
 
 .rules-modal__line {
   margin: 0 0 8px;
-  color: var(--ui-ink-2, var(--ui-ink));
+  color: var(--text-2);
   font-size: 14px;
   line-height: 1.6;
 }

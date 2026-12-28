@@ -47,7 +47,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const response = await api.get('/api/illustrated/mutations', { skipErrorToast: true } as any)
+    const response = await api.get('/api/illustrated/mutations', { skipErrorToast: true })
     if (!response.data?.ok)
       throw new Error(response.data?.error || '变异宝典读取失败')
     catalog.value = response.data.data

@@ -3078,7 +3078,7 @@ function submitInvite() {
 }
 .ask__ok {
   border: 1px solid var(--ui-primary);
-  color: var(--ui-on-primary, #fff);
+  color: #fff;
   background: var(--ui-primary);
 }
 .ask__ok:hover {
@@ -3291,7 +3291,7 @@ function submitInvite() {
   border-radius: var(--ui-radius-control);
   font-size: 13px;
   font-weight: var(--fw-600);
-  color: var(--ui-on-primary, #fff);
+  color: #fff;
   background: var(--ui-primary);
   cursor: pointer;
   transition: filter 140ms ease, background-color 140ms ease;

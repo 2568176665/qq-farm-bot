@@ -73,7 +73,7 @@ api.interceptors.response.use((response) => {
     appUpdate.observeBuildId(observedBuildId)
 
   const responseData = response?.data
-  const skipToast = (response?.config as any)?.skipErrorToast
+  const skipToast = response?.config?.skipErrorToast
   if (responseData && typeof responseData === 'object' && responseData.ok === false) {
     const message = getApiErrorMessage(responseData, '')
     if (message) {

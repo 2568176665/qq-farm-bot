@@ -166,7 +166,7 @@ async function loadLoginSettings() {
   const requestVersion = ++loginSettingsRequestVersion
   loginSettingsLoaded.value = false
   try {
-    const response = await api.get('/api/settings/login-config', { skipErrorToast: true } as any)
+    const response = await api.get('/api/settings/login-config', { skipErrorToast: true })
     if (requestVersion !== loginSettingsRequestVersion)
       return
     const data = response.data?.data
@@ -245,7 +245,7 @@ function resetWxLogin() {
   wxFlowVersion += 1
   stopWxPolling()
   if (oldTaskId) {
-    void api.delete(`/api/wx-login/tasks/${oldTaskId}`, { skipErrorToast: true } as any).catch(() => undefined)
+    void api.delete(`/api/wx-login/tasks/${oldTaskId}`, { skipErrorToast: true }).catch(() => undefined)
   }
   if (wxQrObjectUrl) {
     URL.revokeObjectURL(wxQrObjectUrl)
@@ -304,7 +304,7 @@ async function applyWxQrTask(task: any, flowVersion: number) {
   if (!taskId)
     throw new Error('未创建登录任务')
   if (flowVersion !== wxFlowVersion) {
-    void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true } as any).catch(() => undefined)
+    void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true }).catch(() => undefined)
     return false
   }
   wxTaskId.value = taskId
@@ -355,7 +355,7 @@ async function confirmWxLogin(taskId: string, flowVersion: number) {
   if (!isWxFlowActive(taskId, flowVersion))
     return
   wxStatus.value = '正在建立登录会话…'
-  const response = await api.post(`/api/wx-login/tasks/${taskId}/confirm`, undefined, { skipErrorToast: true } as any).catch((error: any) => {
+  const response = await api.post(`/api/wx-login/tasks/${taskId}/confirm`, undefined, { skipErrorToast: true }).catch((error: any) => {
     if (isWxFlowActive(taskId, flowVersion))
       wxError.value = getApiErrorMessage(error, '微信授权确认失败，请重新获取二维码')
     return null
@@ -452,7 +452,7 @@ async function loadWxChannels() {
     return
   wxChannelsRequested.value = true
   try {
-    const response = await api.get('/api/wx-login/channels', { skipErrorToast: true } as any)
+    const response = await api.get('/api/wx-login/channels', { skipErrorToast: true })
     const payload = response.data?.data || {}
     wxChannels.value = Array.isArray(payload.channels) ? payload.channels : []
     if (!wxChannel.value)
@@ -506,7 +506,7 @@ async function startWxLogin() {
     if (!taskId)
       throw new Error('未创建登录任务')
     if (flowVersion !== wxFlowVersion) {
-      void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true } as any).catch(() => undefined)
+      void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true }).catch(() => undefined)
       return
     }
     if (task?.switch_message)

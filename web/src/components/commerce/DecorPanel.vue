@@ -214,7 +214,7 @@ onMounted(load)
 .decor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
 .decor-item {
   display: flex; flex-direction: column; align-items: center; gap: 5px;
-  padding: 10px 6px; border: 1px solid var(--ui-divider, rgba(128,128,128,0.2));
+  padding: 10px 6px; border: 1px solid var(--ui-border);
   border-radius: 10px; text-align: center; transition: border-color .15s, background .15s;
 }
 .decor-item--equipped { border-color: #e8801a; background: rgba(232,128,26,0.08); }
@@ -231,7 +231,7 @@ onMounted(load)
 .activity-slot { border-left: 3px solid #b874d6; }
 .activity-item { position: relative; }
 .activity-item--locked { opacity: 0.66; }
-.activity-item--locked .decor-item__name { color: var(--ui-ink-soft, inherit); }
+.activity-item--locked .decor-item__name { color: var(--ui-muted); }
 .decor-item__tag .activity-badge {
   display: inline-block; padding: 1px 6px; border-radius: 8px;
   font-size: 10px; color: #fff; background: linear-gradient(135deg, #b874d6, #7d5bd0);

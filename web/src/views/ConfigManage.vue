@@ -255,7 +255,7 @@ async function loadList(tab: ConfigSection, url: string, target: { value: any[] 
   loadingMap[tab] = true
   loadErrors[tab] = ''
   try {
-    const { data } = await api.get(url, { skipErrorToast: true } as any)
+    const { data } = await api.get(url, { skipErrorToast: true })
     if (seq !== loadSeq[tab])
       return
     if (!data?.ok || !Array.isArray(data.data)) {

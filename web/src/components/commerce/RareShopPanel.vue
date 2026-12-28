@@ -479,8 +479,8 @@ onBeforeUnmount(() => {
 }
 
 .shop-message.is-success {
-  border-color: var(--ui-success-soft, var(--ui-border));
-  color: var(--ui-success, var(--ui-ink));
+  border-color: var(--success);
+  color: var(--success);
 }
 
 .shop-message button {

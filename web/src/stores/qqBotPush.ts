@@ -151,7 +151,7 @@ export const useQqBotPushStore = defineStore('qqBotPush', () => {
   async function fetchDetails(): Promise<QqBotPushDetails> {
     detailsError.value = ''
     try {
-      const { data } = await api.get('/api/settings/qq-bot-push/details', { skipErrorToast: true } as any)
+      const { data } = await api.get('/api/settings/qq-bot-push/details', { skipErrorToast: true })
       if (data?.ok && data?.data) {
         lastDetails = data.data
         return data.data
@@ -171,7 +171,7 @@ export const useQqBotPushStore = defineStore('qqBotPush', () => {
   }
 
   async function testSend() {
-    const { data } = await api.post('/api/settings/qq-bot-push/test', {}, { skipErrorToast: true } as any)
+    const { data } = await api.post('/api/settings/qq-bot-push/test', {}, { skipErrorToast: true })
     return data
   }
 

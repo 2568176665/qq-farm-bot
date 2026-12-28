@@ -509,7 +509,7 @@ async function handleRedeem() {
 }
 
 .giftcode-history__chip code {
-  font-family: var(--ui-font-mono);
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 12px;
 }
 
@@ -665,7 +665,7 @@ async function handleRedeem() {
   border-radius: 6px;
   background: var(--ui-surface);
   color: var(--ui-ink);
-  font-family: var(--ui-font-mono);
+  font-family: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   font-size: 12px;
   font-weight: var(--fw-600);
 }

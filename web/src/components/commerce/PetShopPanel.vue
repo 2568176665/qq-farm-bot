@@ -166,7 +166,7 @@ onMounted(load)
 .pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; }
 .pet-item {
   display: flex; flex-direction: column; align-items: center; gap: 5px;
-  padding: 10px 6px; border: 1px solid var(--ui-divider, rgba(128,128,128,0.2));
+  padding: 10px 6px; border: 1px solid var(--ui-border);
   border-radius: 10px; text-align: center;
 }
 .pet-item--owned { border-color: #2a9d4b; background: rgba(42,157,75,0.08); }

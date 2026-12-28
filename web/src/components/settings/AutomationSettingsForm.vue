@@ -56,8 +56,8 @@ const emit = defineEmits<{
 }>()
 
 const settings = defineModel<AutomationSettingsFormModel>({ required: true })
-// 后端新增开关由运行时下发；setting store 的接口不在本批修改白名单内，这里用宽松视图绑定同一响应式对象。
-const extraAutomation = computed(() => settings.value.automation as unknown as Record<string, any>)
+// 动态循环键（数组配置映射出的字符串键名）通过索引视图绑定同一响应式对象；具名字段直接走 store 类型。
+const extraAutomation = computed<Record<string, any>>(() => settings.value.automation)
 
 const friendStore = useFriendStore()
 const friendItemOptions = computed(() => (Array.isArray(friendStore.friends) ? friendStore.friends : [])
@@ -440,7 +440,7 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.fertilizer_gift" label="自动填充化肥" />
             </div>
             <div class="automation-setting-item">
-              <BaseSwitch v-model="extraAutomation.open_companion_gift" label="自动打开同气连枝礼包" />
+              <BaseSwitch v-model="settings.automation.open_companion_gift" label="自动打开同气连枝礼包" />
             </div>
             <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.pet_food_auto_feed" label="自动投喂狗粮" />
@@ -1288,7 +1288,7 @@ const ranchFeedStages = [
   border: 1px solid var(--ui-border);
   border-radius: 999px;
   background: var(--ui-surface-soft);
-  color: var(--ui-text-2, var(--ui-ink));
+  color: var(--ui-ink);
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;

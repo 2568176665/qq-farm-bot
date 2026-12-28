@@ -424,7 +424,7 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
     catalogAccountId.value = targetId
     loadingCatalog.value = true
     try {
-      const { data } = await api.get(`${ACTIVITY_API}/catalog`, { headers: headers(targetId), skipErrorToast: true } as any)
+      const { data } = await api.get(`${ACTIVITY_API}/catalog`, { headers: headers(targetId), skipErrorToast: true })
       if (gen !== generation || catalogAccountId.value !== targetId)
         return false
       const payload = record(responsePayload(data?.data))
@@ -466,7 +466,7 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
     recordsAccountId.value = targetId
     loadingRecords.value = true
     try {
-      const { data } = await api.get(`${ACTIVITY_API}/records`, { headers: headers(targetId), skipErrorToast: true } as any)
+      const { data } = await api.get(`${ACTIVITY_API}/records`, { headers: headers(targetId), skipErrorToast: true })
       if (gen !== generation || recordsAccountId.value !== targetId)
         return false
       const payload = record(responsePayload(data?.data))
@@ -500,7 +500,7 @@ export const useYishuHuanfuStore = defineStore('yishuhuanfu', () => {
       return false
     const gen = generation
     try {
-      const { data } = await api.get(`${ACTIVITY_API}/shop`, { headers: headers(targetId), skipErrorToast: true } as any)
+      const { data } = await api.get(`${ACTIVITY_API}/shop`, { headers: headers(targetId), skipErrorToast: true })
       if (gen !== generation || !isCurrent(targetId, gen) || !state.value)
         return false
       const payload = record(responsePayload(data?.data))

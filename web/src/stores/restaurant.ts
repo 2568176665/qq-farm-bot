@@ -43,7 +43,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     loading.value = true
     error.value = ''
     try {
-      const { data } = await api.get('/api/restaurant/overview', { ...accountHeaders(acc), skipErrorToast: true } as any)
+      const { data } = await api.get('/api/restaurant/overview', { ...accountHeaders(acc), skipErrorToast: true })
       if (data?.ok)
         overview.value = data.data
       else
@@ -63,7 +63,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
       return
     activityLoading.value = true
     try {
-      const { data } = await api.get('/api/restaurant/activity', { ...accountHeaders(acc), skipErrorToast: true } as any)
+      const { data } = await api.get('/api/restaurant/activity', { ...accountHeaders(acc), skipErrorToast: true })
       if (data?.ok)
         activity.value = data.data
     }
@@ -80,7 +80,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     if (!acc)
       return
     try {
-      const { data } = await api.get('/api/restaurant/recipes', { ...accountHeaders(acc), skipErrorToast: true } as any)
+      const { data } = await api.get('/api/restaurant/recipes', { ...accountHeaders(acc), skipErrorToast: true })
       if (data?.ok)
         recipes.value = data.data
     }
@@ -103,7 +103,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     actionLoading.value = key
     actionError.value = ''
     try {
-      const { data } = await api.post(path, body, { ...accountHeaders(acc), skipErrorToast: true } as any)
+      const { data } = await api.post(path, body, { ...accountHeaders(acc), skipErrorToast: true })
       if (!data?.ok)
         actionError.value = getApiErrorMessage(data, '操作失败')
       return data?.ok ? data.data : null

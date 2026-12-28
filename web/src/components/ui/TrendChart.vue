@@ -66,7 +66,7 @@ const bars = computed(() => {
             :width="item.barW"
             :height="item.h1"
             rx="2"
-            fill="var(--ui-success, #18a058)"
+            fill="var(--success)"
           >
             <title>{{ item.point.label }} 收入: {{ (item.point.income || 0).toLocaleString() }}</title>
           </rect>

@@ -203,7 +203,7 @@ async function loadStatus(options: { silent?: boolean } = {}): Promise<boolean> 
     pollError.value = ''
   }
   try {
-    const { data } = await api.get('/api/system/game-resources/status', { skipErrorToast: true, timeout: 15_000 } as any)
+    const { data } = await api.get('/api/system/game-resources/status', { skipErrorToast: true, timeout: 15_000 })
     if (data?.ok && data.data) {
       status.value = data.data
       syncDefaultSourceSelection(data.data)
@@ -234,7 +234,7 @@ async function handleScanLocalSources() {
   scanning.value = true
   actionError.value = ''
   try {
-    const { data } = await api.post('/api/system/game-resources/scan', {}, { skipErrorToast: true, timeout: 20_000 } as any)
+    const { data } = await api.post('/api/system/game-resources/scan', {}, { skipErrorToast: true, timeout: 20_000 })
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '扫描本机缓存失败'))
     status.value = data.data
@@ -374,7 +374,7 @@ async function handleStartSync() {
       ...(selectedSource.value === 'settings' ? { settingsJson: settingsText.value.trim() } : {}),
       forceAllImages: forceAllImages.value,
     }
-    const { data } = await api.post('/api/system/game-resources/sync', payload, { skipErrorToast: true, timeout: 30_000 } as any)
+    const { data } = await api.post('/api/system/game-resources/sync', payload, { skipErrorToast: true, timeout: 30_000 })
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '启动官方资源同步失败'))
     status.value = data.data
@@ -398,7 +398,7 @@ async function handleConfirmReset() {
   resetting.value = true
   actionError.value = ''
   try {
-    const { data } = await api.post('/api/system/game-resources/reset', {}, { skipErrorToast: true, timeout: 30_000 } as any)
+    const { data } = await api.post('/api/system/game-resources/reset', {}, { skipErrorToast: true, timeout: 30_000 })
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '恢复内置资源失败'))
     status.value = data.data.status

@@ -2057,8 +2057,8 @@ function toggleCollectionDisplay() {
   cursor: pointer;
 }
 .holders__act:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--ui-accent, #b98a3f) 60%, transparent);
-  color: var(--ui-accent, #b98a3f);
+  border-color: color-mix(in srgb, var(--ui-warning) 60%, transparent);
+  color: var(--ui-warning);
 }
 .holders__act:disabled {
   opacity: 0.42;

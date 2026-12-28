@@ -44,8 +44,11 @@ function handleLabelClick(event: MouseEvent) {
 }
 
 function updateValue(value: string | number | null) {
-  if (value === null)
+  if (value === null) {
+    // clearable 清空必须同步清空 model；change 保持非空签名以兼容既有回调类型。
+    model.value = undefined
     return
+  }
   model.value = value
   emit('change', value)
 }

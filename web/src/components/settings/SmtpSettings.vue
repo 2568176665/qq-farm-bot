@@ -68,7 +68,7 @@ async function load() {
   error.value = ''
   loadError.value = ''
   try {
-    const { data } = await api.get('/api/admin/smtp', { skipErrorToast: true } as any)
+    const { data } = await api.get('/api/admin/smtp', { skipErrorToast: true })
     if (data?.ok && data.data) {
       form.value = { ...form.value, ...data.data, pass: '' }
       testTo.value = form.value.user || ''
@@ -108,7 +108,7 @@ async function save(): Promise<boolean> {
     // 留空表示沿用已保存的授权码：后端拿到遮罩值回写会把真密码冲掉，所以不传。
     if (form.value.pass.trim())
       payload.pass = form.value.pass.trim()
-    const { data } = await api.post('/api/admin/smtp', payload, { skipErrorToast: true } as any)
+    const { data } = await api.post('/api/admin/smtp', payload, { skipErrorToast: true })
     if (data?.ok) {
       form.value = { ...form.value, ...data.data, pass: '' }
       savedSnapshot.value = currentSnapshot()
@@ -133,7 +133,7 @@ async function runTest() {
   message.value = ''
   error.value = ''
   try {
-    const { data } = await api.post('/api/admin/smtp/test', { to: testTo.value.trim() }, { skipErrorToast: true } as any)
+    const { data } = await api.post('/api/admin/smtp/test', { to: testTo.value.trim() }, { skipErrorToast: true })
     if (data?.ok)
       message.value = data.message || '测试邮件已发送'
     else
