@@ -6,7 +6,8 @@
  * 有福同享（2026122204）是独立活动，走 /api/activities/share-reward/2026122204 与独立卡片，不在这里。
  * 数据源 GET /api/activities/snow-wish（core/src/services/snow-wish.ts 的 getSnowWishState）。
  * 写动作 POST /api/activities/snow-wish/:action：
- *   claim-ticket 商城 1065 领每日免费券、wish 真实消耗祈愿券（单抽 10 / 十连 100）。
+ *   claim-ticket 商城 1065 领每日免费券、wish 真实消耗祈愿券（单抽 10 / 十连 100）、
+ *   exchange 星尘兑换商店手动兑换（body { goodsId, count }，消耗星尘 1055）。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import api from '@/api'
@@ -34,6 +35,33 @@ interface SnowWishTicketMall {
   limitCount: number
 }
 
+interface SnowWishShopGoods {
+  goodsId: number
+  name: string
+  desc?: string
+  items: SnowWishReward[]
+  costs: SnowWishReward[]
+  stardustCost: number
+  purchaseLimit: number
+  purchasedCount: number
+  remaining: number | null
+  limitReached: boolean
+  affordable: boolean
+  exchangeable: boolean
+  canExchange: boolean
+  reason?: string
+}
+
+interface SnowWishShop {
+  activityId: number
+  name: string
+  available: boolean
+  active: boolean
+  stardustBalance: number
+  stardust?: { id: number, count: number, name: string, image?: string }
+  goods: SnowWishShopGoods[]
+}
+
 interface SnowWishState {
   id: string
   title: string
@@ -52,6 +80,7 @@ interface SnowWishState {
   canTenWish: boolean
   dailyWishLimit?: number
   ticketMall?: SnowWishTicketMall | null
+  shop?: SnowWishShop | null
 }
 
 interface WishResultPayload {
@@ -75,6 +104,8 @@ const pendingAction = ref('')
 const actionError = ref('')
 const actionNotice = ref('')
 const lastWish = ref<WishResultPayload | null>(null)
+const shopQuantities = ref<Record<number, number>>({})
+const confirmGoodsId = ref<number | null>(null)
 let clockTimer: ReturnType<typeof setInterval> | null = null
 let loadSequence = 0
 
@@ -107,6 +138,44 @@ const dailyUsedPercent = computed(() => {
 const canSingle = computed(() => Boolean(state.value?.active) && ticketCount.value >= SINGLE_COST)
 const canTen = computed(() => Boolean(state.value?.active) && ticketCount.value >= TEN_COST)
 const ticketClaimable = computed(() => Boolean(state.value?.ticketMall?.available))
+const shopGoods = computed(() => state.value?.shop?.goods || [])
+const stardustBalance = computed(() => Number(state.value?.shop?.stardustBalance || 0))
+
+function quantityOf(goodsId: number): number {
+  const value = Number(shopQuantities.value[goodsId])
+  return Number.isInteger(value) && value >= 1 ? value : 1
+}
+function maxGoodsQuantity(goods: SnowWishShopGoods): number {
+  return goods.remaining !== null && goods.remaining !== undefined
+    ? Math.min(999, Math.max(1, goods.remaining))
+    : 999
+}
+function adjustQuantity(goods: SnowWishShopGoods, delta: number) {
+  const next = Math.min(maxGoodsQuantity(goods), Math.max(1, quantityOf(goods.goodsId) + delta))
+  shopQuantities.value = { ...shopQuantities.value, [goods.goodsId]: next }
+}
+function onQuantityInput(goods: SnowWishShopGoods, event: Event) {
+  const raw = Number((event.target as HTMLInputElement).value)
+  if (Number.isInteger(raw) && raw >= 1)
+    shopQuantities.value = { ...shopQuantities.value, [goods.goodsId]: Math.min(maxGoodsQuantity(goods), raw) }
+}
+function exchangeCostTotal(goods: SnowWishShopGoods): number {
+  return Number(goods.stardustCost || 0) * quantityOf(goods.goodsId)
+}
+function canExchangeQty(goods: SnowWishShopGoods): boolean {
+  const count = quantityOf(goods.goodsId)
+  if (!state.value?.active || !state.value.shop?.active || !goods.exchangeable)
+    return false
+  if (goods.remaining !== null && goods.remaining !== undefined && count > goods.remaining)
+    return false
+  return stardustBalance.value >= exchangeCostTotal(goods)
+}
+async function confirmExchange(goods: SnowWishShopGoods) {
+  if (!canExchangeQty(goods) || busy.value)
+    return
+  const count = quantityOf(goods.goodsId)
+  await runAction('exchange', { goodsId: goods.goodsId, count })
+}
 const wishRewards = computed(() => {
   const payload = lastWish.value
   if (!payload)
@@ -263,11 +332,20 @@ function applyActionFeedback(action: string, data: any) {
     actionNotice.value = data.claimed
       ? `已领取每日祈愿券${rewardText(data.rewards) ? `：${rewardText(data.rewards)}` : ''}`
       : String(data.reason || '今日祈愿券已领取')
+    return
+  }
+  if (action === 'exchange') {
+    confirmGoodsId.value = null
+    if (data.goodsId)
+      shopQuantities.value = { ...shopQuantities.value, [Number(data.goodsId)]: 1 }
+    actionNotice.value = data.message || `兑换成功${rewardText(data.rewards) ? `：${rewardText(data.rewards)}` : ''}`
   }
 }
 
 watch(accountId, () => {
   lastWish.value = null
+  shopQuantities.value = {}
+  confirmGoodsId.value = null
   actionNotice.value = ''
   actionError.value = ''
   void load()
@@ -415,6 +493,87 @@ onUnmounted(() => {
             {{ pendingAction === 'claim-ticket' ? '领取中…' : ticketClaimable ? '领取每日祈愿券' : '今日已领取' }}
           </button>
         </div>
+      </section>
+
+      <section class="snow-wish__panel snow-wish__shop">
+        <div class="snow-wish__shop-head">
+          <h2>星尘兑换 <small class="snow-wish__panel-note">{{ state.shop?.name || '雪乡星尘商店' }}</small></h2>
+          <div class="snow-wish__stardust">
+            <img v-if="state.shop?.stardust?.image" :src="state.shop.stardust.image" alt="" class="snow-wish__item-icon">
+            <span>星尘 <strong>{{ stardustBalance }}</strong></span>
+          </div>
+        </div>
+        <p class="snow-wish__panel-desc">
+          仅手动兑换，不自动消耗星尘。星尘主要通过「有福同享」等活动产出。
+        </p>
+        <div v-if="shopGoods.length" class="snow-wish__shop-grid">
+          <div v-for="goods in shopGoods" :key="goods.goodsId" class="snow-wish__shop-card">
+            <div class="snow-wish__shop-title">
+              {{ goods.name }}
+            </div>
+            <div class="snow-wish__shop-items">
+              <div v-for="item in goods.items" :key="`${goods.goodsId}-${item.id}`" class="snow-wish__shop-item">
+                <img v-if="item.image" :src="item.image" :alt="item.name" class="snow-wish__item-icon">
+                <span>{{ item.name }} ×{{ item.count }}</span>
+              </div>
+            </div>
+            <div class="snow-wish__shop-meta">
+              <span>单价 {{ goods.stardustCost }} 星尘</span>
+              <span v-if="goods.remaining !== null">限购 {{ goods.purchasedCount }}/{{ goods.purchaseLimit }} · 剩 {{ goods.remaining }}</span>
+              <span v-else>不限购 · 已兑 {{ goods.purchasedCount }}</span>
+            </div>
+            <div class="snow-wish__shop-meta">
+              <span class="snow-wish__shop-status" :class="{ 'is-ok': goods.canExchange }">
+                {{ goods.canExchange ? '可兑换' : (goods.reason || '暂不可兑换') }}
+              </span>
+            </div>
+            <div class="snow-wish__shop-buy">
+              <div class="snow-wish__qty">
+                <button type="button" :disabled="busy || quantityOf(goods.goodsId) <= 1" aria-label="减少兑换数量" @click="adjustQuantity(goods, -1)">
+                  -
+                </button>
+                <input
+                  type="number"
+                  min="1"
+                  :max="maxGoodsQuantity(goods)"
+                  :value="quantityOf(goods.goodsId)"
+                  aria-label="兑换数量"
+                  @input="onQuantityInput(goods, $event)"
+                >
+                <button type="button" :disabled="busy || quantityOf(goods.goodsId) >= maxGoodsQuantity(goods)" aria-label="增加兑换数量" @click="adjustQuantity(goods, 1)">
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                class="snow-wish__btn"
+                :disabled="!canExchangeQty(goods) || busy"
+                @click="confirmGoodsId = confirmGoodsId === goods.goodsId ? null : goods.goodsId"
+              >
+                {{ confirmGoodsId === goods.goodsId ? '收起确认' : '确认兑换' }}
+              </button>
+            </div>
+            <div v-if="confirmGoodsId === goods.goodsId" class="snow-wish__shop-confirm">
+              <p>确认消耗 {{ exchangeCostTotal(goods) }} 星尘兑换 {{ quantityOf(goods.goodsId) }} 份？</p>
+              <div class="snow-wish__actions">
+                <button
+                  type="button"
+                  class="snow-wish__btn is-primary"
+                  :disabled="busy || !canExchangeQty(goods)"
+                  @click="confirmExchange(goods)"
+                >
+                  {{ pendingAction === 'exchange' ? '兑换中…' : `确认扣星尘（${exchangeCostTotal(goods)}）` }}
+                </button>
+                <button type="button" class="snow-wish__btn" :disabled="busy" @click="confirmGoodsId = null">
+                  取消
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p v-else class="snow-wish__empty">
+          {{ state.shop?.available ? '当前暂无星尘兑换商品' : '星尘兑换商店暂未开放' }}
+        </p>
       </section>
 
       <section class="snow-wish__panel">
@@ -775,6 +934,137 @@ onUnmounted(() => {
   font-size: 11.5px;
   color: var(--ui-muted);
 }
+.snow-wish__shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.snow-wish__shop-head h2 {
+  margin: 0;
+}
+.snow-wish__stardust {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ui-ink);
+}
+.snow-wish__stardust strong {
+  color: var(--ui-primary);
+}
+.snow-wish__shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.snow-wish__shop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px solid var(--ui-border);
+  border-radius: 11px;
+  background: var(--ui-bg-soft);
+}
+.snow-wish__shop-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-ink);
+  word-break: break-all;
+}
+.snow-wish__shop-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.snow-wish__shop-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ui-ink);
+}
+.snow-wish__item-icon {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  object-fit: contain;
+}
+.snow-wish__shop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  font-size: 10.5px;
+  color: var(--ui-muted);
+}
+.snow-wish__shop-status {
+  color: var(--ui-muted);
+}
+.snow-wish__shop-status.is-ok {
+  color: var(--ui-primary);
+}
+.snow-wish__shop-buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+.snow-wish__qty {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ui-surface-solid);
+}
+.snow-wish__qty button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  font-size: 14px;
+  color: var(--ui-ink);
+  background: transparent;
+  cursor: pointer;
+}
+.snow-wish__qty button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.snow-wish__qty input {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ui-ink);
+  background: transparent;
+  -moz-appearance: textfield;
+}
+.snow-wish__qty input::-webkit-outer-spin-button,
+.snow-wish__qty input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+.snow-wish__shop-confirm {
+  padding-top: 8px;
+  border-top: 1px dashed var(--ui-border);
+}
+.snow-wish__shop-confirm p {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ui-ink);
+}
+.snow-wish__shop-confirm .snow-wish__actions {
+  margin-top: 8px;
+}
 .snow-wish__foot {
   margin: 0;
   font-size: 10.5px;
@@ -790,6 +1080,12 @@ onUnmounted(() => {
   }
   .snow-wish__grid {
     grid-template-columns: 1fr 1fr;
+  }
+  .snow-wish__shop-grid {
+    grid-template-columns: 1fr;
+  }
+  .snow-wish__shop-buy {
+    justify-content: flex-start;
   }
 }
 </style>

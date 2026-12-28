@@ -100,3 +100,47 @@ message WishOperateRequest {
     WishSetSkipAnimReq wish_set_skip_anim = 233;
     WishSetSettleShownReq wish_set_settle_shown = 234;
 }
+
+// 雪乡围炉 · 星尘兑换商店（子活动 2026122202，type 3，operate_type=1 ExchangeShop）。
+// 请求/回包信封复用 activitypb.proto 的 ExchangeShopRequest（exchange_shop_operate = 101）
+// 与 ActivityOperateReply（weather_exchange_result = 101，rewards = 104）。
+// 商品条目对应客户端 ShopGoodsInfo：item / cost 为 repeated（ActivityItem），字段 4 为限购上限
+// （purchase_limit，沿用旧字段名 status），字段 5 为已购次数（purchased_count，沿用旧字段名 owned）。
+// 本地 activitypb.proto 的 StarSandGoods 仍按旧星砂口径（item/cost 单项、owned 为 bool）定义且
+// 本文件已被 activitypb.proto 引用，因此这里用独立消息名按新口径解码同一份 GetGroup 回包字节。
+// 不 import activitypb.proto 以避免循环 import，ActivityItem / ActivityContent 在同一 root 内按包名解析。
+message SnowWishShopGoods {
+    int64 goods_id = 1;
+    repeated ActivityItem item = 2;
+    repeated ActivityItem cost = 3;
+    int64 status = 4;
+    int64 owned = 5;
+    int64 sort_order = 6;
+    bytes name = 7;
+    bytes desc = 8;
+    int64 diamond_cost_count = 9;
+    int64 background_type = 10;
+    int64 restriction_type = 11;
+    bytes category = 12;
+    repeated ActivityItem cond_hints = 13;
+    int64 bonus_need = 14;
+    repeated ActivityItem bonus_reward = 15;
+    int64 bonus_progress = 16;
+    bool is_hide = 17;
+    bool blocked_by_ownership = 18;
+}
+
+message SnowWishShopGoodsList {
+    repeated SnowWishShopGoods goods = 1;
+}
+
+message SnowWishShopEntry {
+    ActivityContent activity = 1;
+    repeated SnowWishShopEntry children = 2;
+    SnowWishShopGoodsList catalog = 102;
+    ActivityBodyWish wish = 133;
+}
+
+message SnowWishShopGroupReply {
+    SnowWishShopEntry group = 1;
+}

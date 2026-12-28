@@ -119,7 +119,7 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     // 写动作：claim-ticket 商城 1065 领每日券、share / claim-daily / claim-milestones 有福同享、
     // wish 真实消耗祈愿券（body {count:1|10}）。探测接口仅在 SNOW_WISH_PROBE=1 时挂载。
     // 祈愿面板只留祈愿与每日免费券；有福同享是独立活动，走 /api/activities/share-reward/2026122204
-    const SNOW_WISH_ACTIONS = new Set(['claim-ticket', 'wish']);
+    const SNOW_WISH_ACTIONS = new Set(['claim-ticket', 'wish', 'exchange']);
     app.get('/api/activities/snow-wish', withAccount((accountId: string) => (
         ctx.provider.getSnowWishState(accountId)
     )));

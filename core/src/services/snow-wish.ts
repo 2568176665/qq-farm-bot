@@ -9,9 +9,12 @@ const { getItemById, getItemImageById } = require('../config/gameConfig');
 
 // 雪乡围炉（2026-12-24 10:00 ~ 2027-01-10 23:59:59 UTC+8），活动组 2026122200
 // 子活动：2026122201 祈愿(type 36)、2026122202 兑换商店(type 3)、2026122204 有福同享(type 24)、2026122205 随机掉落(type 6)
-// 有福同享（2026122204）是独立活动卡片，走 share-reward-activity.ts，本文件只管祈愿与每日免费券。
+// 有福同享（2026122204）是独立活动卡片，走 share-reward-activity.ts，本文件管祈愿、每日免费券与星尘兑换商店手动兑换。
 const SNOW_GROUP_ID = 2026122200;
 const WISH_ACTIVITY_ID = 2026122201;
+const SHOP_ACTIVITY_ID = 2026122202;
+const SHOP_EXCHANGE_OPERATE = 1; // ExchangeShop 兑换 operate_type
+const STARDUST_ITEM_ID = 1055; // 星尘：星尘兑换商店货币
 const TICKET_ITEM_ID = 1056; // 祈愿券：单抽 10 张，十连 100 张
 const SINGLE_TICKET_COST = 10;
 const TEN_TICKET_COST = 100;
@@ -40,12 +43,98 @@ function findEntry(entry: any, id: number): any {
 async function fetchSnowGroup(): Promise<any> {
     const body = types.GetGroupRequest.encode({ group_id: SNOW_GROUP_ID }).finish();
     const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'GetGroup', body);
-    return types.GetGroupReply.decode(response.body).group;
+    // 用 SnowWishShopGroupReply 解码同一份回包，拿到 ShopGoodsInfo 口径的 catalog（repeated item/cost、int64 已购次数）。
+    const ShopGroupReply = types.GetGroupReply?.root?.lookupType('gamepb.activitypb.SnowWishShopGroupReply');
+    return (ShopGroupReply || types.GetGroupReply).decode(response.body).group;
 }
 
 function bagItems(bagReply: any): any[] {
     if (bagReply?.item_bag?.items?.length) return bagReply.item_bag.items;
     return bagReply?.items || [];
+}
+
+function bagBalances(bagReply: any): Map<number, number> {
+    const balances = new Map<number, number>();
+    for (const item of bagItems(bagReply)) {
+        const id = toNum(item?.id ?? item?.item_id);
+        if (id > 0) balances.set(id, (balances.get(id) || 0) + toNum(item?.count));
+    }
+    return balances;
+}
+
+function bytesText(value: any): string {
+    if (!value) return '';
+    if (typeof value === 'string') return value;
+    try { return Buffer.from(value).toString('utf8'); } catch { return ''; }
+}
+
+function asList(value: any): any[] {
+    return Array.isArray(value) ? value : (value ? [value] : []);
+}
+
+// 商品窗口：子活动有独立 begin_time/end_time 时按子活动窗口，缺省回落到主活动 active。
+function shopWindowActive(entry: any, mainActive: boolean, now: number): boolean {
+    if (!entry) return false;
+    const start = toNum(entry.activity?.begin_time);
+    const end = toNum(entry.activity?.end_time);
+    if (start && now < start) return false;
+    if (end && now >= end) return false;
+    return mainActive;
+}
+
+function normalizeShop(entry: any, balances: Map<number, number>, active: boolean): any {
+    const rows = Array.isArray(entry?.catalog?.goods) ? entry.catalog.goods : [];
+    const stardust = rewardView({ id: STARDUST_ITEM_ID, count: balances.get(STARDUST_ITEM_ID) || 0 });
+    const goods = rows.filter((row: any) => !row.is_hide && toNum(row.goods_id) > 0).map((row: any) => {
+        const items = asList(row.item).map((it: any) => rewardView({ id: it.item_id ?? it.id, count: it.count }));
+        const costs = asList(row.cost).map((it: any) => rewardView({ id: it.item_id ?? it.id, count: it.count }));
+        const goodsId = toNum(row.goods_id);
+        const purchaseLimit = toNum(row.status); // ShopGoodsInfo 字段 4：限购上限（<=0 或 >=9999 视为不限购）
+        const purchasedCount = toNum(row.owned); // ShopGoodsInfo 字段 5：已购次数
+        const hasLimit = purchaseLimit > 0 && purchaseLimit < 9999;
+        const remaining = hasLimit ? Math.max(0, purchaseLimit - purchasedCount) : null;
+        const limitReached = hasLimit && purchasedCount >= purchaseLimit;
+        const blockedByOwnership = Boolean(row.blocked_by_ownership);
+        const stardustEntry = costs.find((it: any) => it.id === STARDUST_ITEM_ID);
+        const stardustCost = stardustEntry ? stardustEntry.count : (costs.length === 1 ? costs[0].count : 0);
+        const affordable = costs.length > 0 && costs.every((it: any) => (balances.get(it.id) || 0) >= it.count);
+        const exchangeable = items.length > 0 && costs.length > 0 && !blockedByOwnership && !limitReached;
+        const canExchange = active && exchangeable && affordable;
+        const shortCost = costs.find((it: any) => (balances.get(it.id) || 0) < it.count);
+        const reason = !active ? '活动尚未开放或已经结束'
+            : blockedByOwnership ? '该奖励已拥有或不可重复兑换'
+                : limitReached ? '已达限购上限'
+                    : !exchangeable ? '商品暂不可兑换'
+                        : !affordable ? `${shortCost?.name || '兑换货币'}不足`
+                            : '';
+        return {
+            goodsId,
+            name: bytesText(row.name) || items.map((it: any) => it.name).join(' + ') || `商品 #${goodsId}`,
+            desc: bytesText(row.desc),
+            items,
+            costs,
+            stardustCost,
+            purchaseLimit,
+            purchasedCount,
+            remaining,
+            limitReached,
+            blockedByOwnership,
+            affordable,
+            exchangeable,
+            canExchange,
+            reason,
+            order: toNum(row.sort_order),
+        };
+    }).sort((a: any, b: any) => a.order - b.order || a.goodsId - b.goodsId);
+    return {
+        activityId: SHOP_ACTIVITY_ID,
+        name: bytesText(entry?.activity?.name) || '星尘兑换商店',
+        available: Boolean(entry),
+        active,
+        stardustBalance: balances.get(STARDUST_ITEM_ID) || 0,
+        stardust,
+        goods,
+    };
 }
 
 function countTicket(bagReply: any): number {
@@ -117,7 +206,11 @@ async function getSnowWishState(): Promise<any> {
     const endTime = toNum(head.end_time);
     const active = startTime <= now && endTime > now;
     const wish = entry.wish || {};
-    const tickets = countTicket(await getBag({ fresh: true }));
+    const bagReply = await getBag({ fresh: true });
+    const tickets = countTicket(bagReply);
+    const balances = bagBalances(bagReply);
+    const shopEntry = findEntry(group, SHOP_ACTIVITY_ID);
+    const shopActive = shopWindowActive(shopEntry, active, now);
     return {
         id: String(WISH_ACTIVITY_ID),
         title: head.name || '雪乡围炉',
@@ -138,6 +231,7 @@ async function getSnowWishState(): Promise<any> {
         canSingleWish: active && tickets >= SINGLE_TICKET_COST,
         canTenWish: active && tickets >= TEN_TICKET_COST,
         ticketMall: ticketGoodsView(await findTicketGoods()),
+        shop: normalizeShop(shopEntry, balances, shopActive),
     };
 }
 
@@ -256,9 +350,98 @@ async function doWish(count: unknown): Promise<any> {
     };
 }
 
+/** 手动星尘兑换：ExchangeShop（operate_type=1，exchange_shop_operate=101），由 operateSnowWishActivity 串行调用。 */
+async function exchangeSnowWishGoods(goodsIdInput: any, countInput: any = 1): Promise<any> {
+    const goodsIdText = String(goodsIdInput ?? '').trim();
+    const count = countInput === undefined || countInput === null || countInput === '' ? 1 : Number(countInput);
+    if (!/^[1-9]\d*$/.test(goodsIdText) || !Number.isSafeInteger(Number(goodsIdText))) {
+        fail('INVALID_SHOP_GOODS_ID', '商品编号无效');
+    }
+    if (!Number.isInteger(count) || count < 1) {
+        fail('INVALID_EXCHANGE_COUNT', '兑换数量必须是正整数');
+    }
+    const goodsIdNum = Number(goodsIdText);
+
+    const group = await fetchSnowGroup();
+    const now = getServerTimeSec();
+    const wishEntry = findEntry(group, WISH_ACTIVITY_ID);
+    const wishHead = wishEntry?.activity;
+    const mainActive = wishHead
+        ? toNum(wishHead.begin_time) <= now && toNum(wishHead.end_time) > now
+        : false;
+    if (wishHead && !mainActive) ensureActive({ active: false });
+    const shopEntry = findEntry(group, SHOP_ACTIVITY_ID);
+    if (!shopEntry) fail('SNOW_WISH_SHOP_UNAVAILABLE', '星尘兑换商店暂未开放');
+    if (!shopWindowActive(shopEntry, true, now)) {
+        fail('SNOW_WISH_SHOP_NOT_OPEN', '星尘兑换商店尚未开放或已经结束');
+    }
+
+    const balances = bagBalances(await getBag({ fresh: true }));
+    const shop = normalizeShop(shopEntry, balances, true);
+    const goods = shop.goods.find((row: any) => row.goodsId === goodsIdNum);
+    if (!goods) fail('SNOW_WISH_SHOP_GOODS_NOT_FOUND', '兑换商店中未找到该商品，请刷新后重试');
+    if (goods.blockedByOwnership) fail('SNOW_WISH_SHOP_GOODS_UNAVAILABLE', '该奖励已拥有或不可重复兑换');
+    if (goods.limitReached || (goods.remaining !== null && count > goods.remaining)) {
+        fail('SNOW_WISH_SHOP_LIMIT', `商品「${goods.name}」限购不足：剩余可兑 ${goods.remaining ?? 0} 件，本次申请 ${count} 件`);
+    }
+    if (!goods.exchangeable) fail('SNOW_WISH_SHOP_GOODS_UNAVAILABLE', '该商品当前不可兑换');
+    for (const cost of goods.costs) {
+        const need = cost.count * count;
+        const have = balances.get(cost.id) || 0;
+        if (have < need) {
+            if (cost.id === STARDUST_ITEM_ID) {
+                fail('SNOW_WISH_STARDUST_NOT_ENOUGH', `星尘不足：需要 ${need} 星尘，当前 ${have} 星尘`);
+            }
+            fail('SNOW_WISH_COST_NOT_ENOUGH', `${cost.name}不足：需要 ${need}，当前 ${have}`);
+        }
+    }
+
+    const MessageType = types.ExchangeShopRequest;
+    if (!MessageType) fail('SNOW_WISH_PROTO_MISSING', '缺少协议 ExchangeShopRequest');
+    const requestBody = MessageType.encode(MessageType.create({
+        activity_id: SHOP_ACTIVITY_ID,
+        operate_type: SHOP_EXCHANGE_OPERATE,
+        exchange_shop_operate: { goods_id: goodsIdText, count },
+    })).finish();
+    const response = await sendMsgAsync('gamepb.activitypb.ActivityService', 'Operate', requestBody);
+    const reply = types.ActivityOperateReply.decode(response.body);
+    if (toNum(reply.activity_id) !== SHOP_ACTIVITY_ID || toNum(reply.operate_type) !== SHOP_EXCHANGE_OPERATE) {
+        fail('SNOW_WISH_RESPONSE_INVALID', '兑换回包活动或操作类型不匹配，请刷新确认，勿重复提交');
+    }
+
+    const resultItem = reply.weather_exchange_result?.item;
+    const fallbackRewards = goods.items.map((it: any) => ({ ...it, count: it.count * count }));
+    const rewards = resultItem && toNum(resultItem.id) > 0
+        ? [rewardView(resultItem)]
+        : ((reply.rewards || []).length ? reply.rewards.map(rewardView) : fallbackRewards);
+    const totalStardustCost = goods.costs
+        .filter((it: any) => it.id === STARDUST_ITEM_ID)
+        .reduce((sum: number, it: any) => sum + it.count * count, 0);
+
+    let refreshed: any = null;
+    try { refreshed = await getSnowWishState(); } catch { /* ignore */ }
+    log('活动', `雪乡星尘兑换成功：${goods.name}×${count}，消耗星尘 ${totalStardustCost}，获得 ${rewards.map((r: any) => `${r.name}×${r.count}`).join('、') || '见背包'}`, {
+        action: 'snow_wish_exchange',
+        goodsId: goodsIdNum,
+        count,
+        stardustCost: totalStardustCost,
+        hasResultItem: Boolean(resultItem),
+    });
+    return {
+        goodsId: goodsIdNum,
+        count,
+        stardustCost: totalStardustCost,
+        rewards,
+        message: `兑换成功：${goods.name}${count > 1 ? `×${count}` : ''}`,
+        state: refreshed,
+        refreshRequired: !refreshed,
+    };
+}
+
 const ACTIONS: Record<string, (input: any) => Promise<any>> = {
     'claim-ticket': () => claimDailyTicket(),
     wish: (input: any) => doWish(input?.count),
+    exchange: (input: any) => exchangeSnowWishGoods(input?.goodsId, input?.count),
 };
 
 function operateSnowWishActivity(action: string, input: any = {}): Promise<any> {
@@ -303,6 +486,7 @@ module.exports = {
     operateSnowWishActivity,
     claimDailyTicket,
     doWish,
+    exchangeSnowWishGoods,
     probeSnowWishDo,
-    SNOW_WISH_CONST: { SNOW_GROUP_ID, WISH_ACTIVITY_ID, TICKET_ITEM_ID, SINGLE_TICKET_COST, DAILY_WISH_LIMIT },
+    SNOW_WISH_CONST: { SNOW_GROUP_ID, WISH_ACTIVITY_ID, SHOP_ACTIVITY_ID, STARDUST_ITEM_ID, TICKET_ITEM_ID, SINGLE_TICKET_COST, DAILY_WISH_LIMIT },
 };
