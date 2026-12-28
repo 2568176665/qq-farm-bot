@@ -12,6 +12,8 @@ const DEFAULT_API_CALL_TIMEOUT_MS = 10000;
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     rawProto: 70000,
+    // 锁定/解锁需排在自动化互斥队列之后执行，默认 10s 在后台巡查期间容易误报 API Timeout。
+    setItemsLocked: 40000,
     getDecorState: 40000,
     getPetShop: 40000,
     getPetDecor: 40000,

@@ -694,7 +694,9 @@ async function handleConfirm() {
         await loadBag()
       }
       else {
-        fail(`${locked ? '锁定' : '解锁'}失败: ${res?.error || '未知错误'}`)
+        const rawLockError = String(res?.error || '未知错误')
+        const friendlyLockError = /^(?:API|Request) Timeout$|timeout of \d+ms exceeded/i.test(rawLockError) ? '后台自动化任务正在执行，请稍后重试' : rawLockError
+        fail(`${locked ? '锁定' : '解锁'}失败: ${friendlyLockError}`)
       }
     }
     else if (action === 'use' && item) {

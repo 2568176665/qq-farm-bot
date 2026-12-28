@@ -583,6 +583,7 @@ function toggleCollectionDisplay() {
               <span v-else class="card__watermark" />
               <span v-if="freshIds.has(card.id)" class="card__new">NEW</span>
               <span class="card__stars">{{ stars(card.star) }}</span>
+              <span v-if="card.count > 0" class="card__count" :class="{ 'card__count--dup': card.count > 1 }">×{{ card.count }}</span>
             </div>
             <div class="card__meta">
               <b>{{ card.name }}</b>
@@ -710,6 +711,7 @@ function toggleCollectionDisplay() {
             <span v-else class="collect__mark">片</span>
             <span v-if="!pickedCard.owned" class="sview__locked">你还没有这张明信片哦</span>
             <span class="sview__star">{{ stars(pickedCard.star) }}</span>
+            <span v-if="pickedCard.count > 0" class="card__count" :class="{ 'card__count--dup': pickedCard.count > 1 }">×{{ pickedCard.count }}</span>
           </div>
           <div class="sview__body">
             <div class="sview__tags">
@@ -1231,6 +1233,26 @@ function toggleCollectionDisplay() {
   letter-spacing: 1px;
   color: #fff;
   background: color-mix(in srgb, var(--card-tone) 82%, #000 6%);
+}
+/* 持有张数角标（卡册 GetCardBook 的 count）：>1 表示有重复可赠送 */
+.card__count {
+  position: absolute;
+  right: 9px;
+  bottom: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(28, 34, 44, 0.72);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+.card__count--dup {
+  background: #d07a34;
+}
+.sview__tag--count {
+  color: #b46724;
+  background: rgba(208, 122, 52, 0.14);
 }
 /* 新收录未查看的角标（卡册 field 3 = 1） */
 .card__new {

@@ -61,6 +61,8 @@ export const useBagStore = defineStore('bag', () => {
           const res = await api.get('/api/bag', {
             headers: { 'x-account-id': requestedId },
             skipErrorToast: true,
+      // 略大于后端 worker-manager 的 40s 预算，避免前端先于后端超时。
+      timeout: 45000,
           } as any)
           if (isLockTimeoutPayload(res?.data)) {
             lockTimeout = true
@@ -127,6 +129,8 @@ export const useBagStore = defineStore('bag', () => {
     const res = await api.post('/api/bag/use', { itemId, count, uid }, {
       headers: { 'x-account-id': accountId },
       skipErrorToast: true,
+      // 略大于后端 worker-manager 的 40s 预算，避免前端先于后端超时。
+      timeout: 45000,
     } as any)
     if (res.data && res.data.ok === false)
       res.data.error = getApiErrorMessage(res.data, '操作失败')
@@ -137,6 +141,8 @@ export const useBagStore = defineStore('bag', () => {
     const res = await api.post('/api/bag/sell', { items }, {
       headers: { 'x-account-id': accountId },
       skipErrorToast: true,
+      // 略大于后端 worker-manager 的 40s 预算，避免前端先于后端超时。
+      timeout: 45000,
     } as any)
     if (res.data && res.data.ok === false)
       res.data.error = getApiErrorMessage(res.data, '出售失败')
@@ -147,6 +153,8 @@ export const useBagStore = defineStore('bag', () => {
     const res = await api.post('/api/bag/lock', { itemUids, locked }, {
       headers: { 'x-account-id': accountId },
       skipErrorToast: true,
+      // 略大于后端 worker-manager 的 40s 预算，避免前端先于后端超时。
+      timeout: 45000,
     } as any)
     if (res.data && res.data.ok === false)
       res.data.error = getApiErrorMessage(res.data, '操作失败')
