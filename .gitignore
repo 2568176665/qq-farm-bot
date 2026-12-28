@@ -1,3 +1,9 @@
+# Local environment files (may contain secrets)
+.env
+.env.*
+!.env.example
+/package-lock.json
+
 # Dependencies
 node_modules/
 bun.lock
