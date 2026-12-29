@@ -5,6 +5,7 @@ import {
   computeExpNextHint,
   formatNum,
   formatTime,
+  isOrderDue,
   useRestaurantCycleOptions,
   useRestaurantLoader,
   useRestaurantNow,
@@ -33,7 +34,7 @@ const recipes = computed<any[]>(() => overview.value?.recipes || [])
 const items = computed<any[]>(() => overview.value?.items || [])
 const expHint = computed(() => computeExpNextHint(restaurant.value))
 
-const dueOrderCount = computed(() => activeOrders.value.filter(o => Number(o.endMs || 0) <= now.value + 10000).length)
+const dueOrderCount = computed(() => activeOrders.value.filter(o => isOrderDue(o, now.value)).length)
 const lowStockSlotCount = computed(() => overview.value?.lowStockSlotCount ?? '—')
 const researchableCount = computed(() => recipes.value.filter(r => r.status === 1).length)
 
@@ -74,7 +75,11 @@ async function runCycle() {
     cleanSelf: options.value.cleanSelf,
     minRestockGold: Number(options.value.minRestockGold) || 0,
   })
-  if (result)
+  if (result?.ok === false)
+    toast.error(result.reason || '经营失败')
+  else if (result?.skippedReasons?.length)
+    toast.warning(`本轮结算 ${result.settledCount || 0} 单、建单 ${result.createdOrders || 0}，${result.skippedReasons.join('、')}`)
+  else if (result)
     toast.success(`一轮经营完成：结算 ${result.settledCount || 0} 单、建单 ${result.createdOrders || 0}`)
   else if (store.actionError)
     toast.error(store.actionError)
@@ -89,13 +94,15 @@ async function restockAll() {
 }
 
 async function settleAllDue() {
-  const dueIds = activeOrders.value.filter(o => Number(o.endMs || 0) <= now.value + 10000).map(o => o.orderId)
+  const dueIds = activeOrders.value.filter(o => isOrderDue(o, now.value)).map(o => o.orderId)
   if (!dueIds.length) {
     toast.info('当前没有到期订单')
     return
   }
   const res = await store.runAction('settle-due', '/api/restaurant/orders/settle', { orderIds: dueIds })
-  if (res)
+  if (res?.errors?.length)
+    toast.warning(`已结算 ${res.settledCount} 单，${res.errors[0]}`)
+  else if (res)
     toast.success(`已结算 ${res.settledCount} 单`)
   else if (store.actionError)
     toast.error(store.actionError)
@@ -113,6 +120,8 @@ async function placeNewFurniture() {
   const res = await store.runAction('place-furniture', '/api/restaurant/furniture/place', {})
   if (res?.placed)
     toast.success(`已摆放新家具实例 ${res.placed.instanceId}`)
+  else if (res)
+    toast.info(res.reason || '本次未摆放家具')
   else if (store.actionError)
     toast.error(store.actionError)
 }
@@ -193,7 +202,11 @@ async function placeNewFurniture() {
               {{ lastRun.reason }}
             </p>
             <template v-else>
-              <p>本轮建单 {{ lastRun.created }}，结算 {{ lastRun.settled }}<span v-if="lastRun.errors">，异常 {{ lastRun.errors }} 项，请查看运行日志</span></p>
+              <p>本轮建单 {{ lastRun.created }}，当场结算 {{ lastRun.settled }}<span v-if="lastRun.errors">，异常 {{ lastRun.errors }} 项，请查看运行日志</span></p>
+              <p v-if="lastRun.dueSettlement">
+                {{ formatTime(lastRun.dueSettlement.at) }} 到期结算 {{ lastRun.dueSettlement.count }} 单，获得 {{ lastRun.dueSettlement.gold }} 金币、{{ lastRun.dueSettlement.exp }} 经验
+                <span v-if="lastRun.dueSettlement.errors">，异常 {{ lastRun.dueSettlement.errors }} 项，请查看运行日志</span>
+              </p>
               <p v-if="lastRun.restock">
                 {{ lastRun.restock }}
               </p>
@@ -245,7 +258,7 @@ async function placeNewFurniture() {
             <BaseButton variant="secondary" :loading="store.actionLoading === 'restock'" @click="restockAll">
               一键补货
             </BaseButton>
-            <BaseButton variant="secondary" :loading="store.actionLoading === 'settle-due'" @click="settleAllDue">
+            <BaseButton variant="secondary" :disabled="!dueOrderCount" :loading="store.actionLoading === 'settle-due'" @click="settleAllDue">
               结算全部到期订单
             </BaseButton>
             <BaseButton variant="secondary" :loading="store.actionLoading === 'clean-trash'" @click="cleanSelfTrash">

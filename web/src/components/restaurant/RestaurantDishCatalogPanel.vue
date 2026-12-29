@@ -4,7 +4,7 @@ import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useToastStore } from '@/stores/toast'
-import { useRestaurantCycleOptions } from './restaurant-shared'
+import { recipeStatusLabel, useRestaurantCycleOptions } from './restaurant-shared'
 
 const store = useRestaurantStore()
 const toast = useToastStore()
@@ -37,8 +37,10 @@ async function researchStep() {
     minGold: Number(options.value.minRestockGold) || 0,
     autoTrial: true,
   })
-  if (res)
-    toast.success('已推进一次菜谱研发')
+  if (res?.startedRecipeId)
+    toast.success(res.reason || '已发起研发')
+  else if (res)
+    toast.info(res.reason || '本次未发起研发')
   else if (store.actionError)
     toast.error(store.actionError)
 }
@@ -79,6 +81,9 @@ async function researchStep() {
       <div v-if="store.dishCatalogLoading && !store.dishCatalog" class="mt-3 text-xs text-ink-3">
         正在读取菜谱目录…
       </div>
+      <p v-else-if="!filteredDishes.length" class="mt-3 text-xs text-ink-3">
+        {{ store.dishCatalog ? '当前筛选条件下没有菜谱' : '未读取到菜谱，请刷新目录' }}
+      </p>
       <div v-else class="mt-3 overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="text-ink-3">
@@ -115,7 +120,7 @@ async function researchStep() {
                 {{ d.name }}
               </td>
               <td class="py-1.5 pr-2">
-                {{ d.dishType || (d.recipeId >= 1903000 ? '主菜' : '配餐') }}
+                {{ d.dishType === '主餐' ? '主菜' : d.dishType || '菜品' }}
               </td>
               <td class="py-1.5 pr-2">
                 {{ d.cond }}
@@ -130,7 +135,7 @@ async function researchStep() {
               </td>
               <td class="py-1.5 pr-2">
                 <BaseBadge v-if="d.status === 1" tone="info">
-                  待研发{{ d.trialPassed ? '(已试菜)' : '' }}
+                  {{ d.trialPassed ? '可研究' : '待试菜' }}
                 </BaseBadge>
                 <BaseBadge v-else-if="d.status === 2" tone="success">
                   已掌握
@@ -138,7 +143,7 @@ async function researchStep() {
                 <BaseBadge v-else-if="d.status === 4" tone="warning">
                   研发中
                 </BaseBadge>
-                <span v-else class="text-ink-3">{{ d.statusText }}</span>
+                <span v-else class="text-ink-3">{{ d.status == null ? '暂无进度记录' : recipeStatusLabel(d.status) }}</span>
               </td>
             </tr>
           </tbody>

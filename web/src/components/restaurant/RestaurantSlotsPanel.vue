@@ -26,7 +26,9 @@ async function restockAll() {
 }
 
 async function restockSlot(slot: any) {
-  const missing = Math.max(1, Number(slot.maxStock || 0) - Number(slot.stock || 0))
+  const missing = Number(slot.maxStock || 0) - Number(slot.stock || 0)
+  if (!slot.recipeId || !(missing > 0))
+    return
   const res = await store.runAction(`restock-${slot.slotId}`, '/api/restaurant/restock', {
     slotId: slot.slotId,
     recipeId: slot.recipeId,
@@ -51,8 +53,10 @@ async function replaceDish(slot: any) {
 
 async function autoReplace() {
   const res = await store.runAction('auto-replace', '/api/restaurant/dish/auto-replace', {})
-  if (res)
-    toast.success('已尝试上架更优已掌握菜品')
+  if (res?.replacedCount)
+    toast.success(`已更换 ${res.replacedCount} 个槽位的菜品`)
+  else if (res)
+    toast.info('本次未更换菜品')
   else if (store.actionError)
     toast.error(store.actionError)
 }
@@ -96,7 +100,7 @@ async function autoReplace() {
             />
           </div>
           <div class="mt-3 flex items-center justify-end gap-2">
-            <BaseButton size="sm" variant="secondary" :disabled="!slot.recipeId" :loading="store.actionLoading === `restock-${slot.slotId}`" @click="restockSlot(slot)">
+            <BaseButton size="sm" variant="secondary" :disabled="!slot.recipeId || !(slot.maxStock > slot.stock)" :loading="store.actionLoading === `restock-${slot.slotId}`" @click="restockSlot(slot)">
               补满
             </BaseButton>
             <BaseButton size="sm" variant="secondary" :loading="store.actionLoading === `replace-${slot.slotId}`" @click="replaceDish(slot)">

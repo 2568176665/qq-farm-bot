@@ -48,12 +48,8 @@ export function recipeStatusLabel(status: number): string {
   }
 }
 
-export function recipeKindLabel(recipeId: number): string {
-  if (recipeId >= 1903000)
-    return '主菜'
-  if (recipeId >= 1900000)
-    return '配餐'
-  return '菜品'
+export function isOrderDue(order: any, now: number): boolean {
+  return Number(order.orderId) > 0 && Number(order.endMs) > 0 && Number(order.endMs) <= now
 }
 
 export function formatTime(ms: number): string {

@@ -29,7 +29,9 @@ const claimableBoomTiers = computed(() => (boomFreeTrack.value?.tiers || []).fil
 
 async function claimOpenTask(taskId = 0) {
   const res = await store.runAction('open-task', '/api/restaurant/activity/open-task/claim', { taskId })
-  if (res)
+  if (res && !res.claimedTaskIds?.length && !res.awards?.length)
+    toast.info('未收到任务领奖确认，请查看最新进度')
+  else if (res)
     toast.success(`领取任务 ${res.claimedTaskIds?.join(',') || ''}：${(res.awards || []).map((a: any) => `${a.name || a.id}×${a.count}`).join('、')}`)
   else if (store.actionError)
     toast.error(store.actionError)
@@ -37,7 +39,9 @@ async function claimOpenTask(taskId = 0) {
 
 async function claimBoomTiers() {
   const res = await store.runAction('boom-tier', '/api/restaurant/activity/boom-tier/claim', {})
-  if (res)
+  if (res && !res.claimedTierIds?.length)
+    toast.info(res.awards?.length ? '已收到免费奖励' : '未收到免费档位领奖确认，请查看最新进度')
+  else if (res)
     toast.success(`领取免费档位 ${res.claimedTierIds?.join(',') || ''}`)
   else if (store.actionError)
     toast.error(store.actionError)

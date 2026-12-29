@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import ts from 'typescript'
+import * as vue from 'vue'
+import { parse } from 'vue/compiler-sfc'
+
+function load(file, mocks = {}, expose = '') {
+  const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
+  const script = file.endsWith('.vue') ? parse(source).descriptor.scriptSetup.content : source
+  const { outputText } = ts.transpileModule(script + expose, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const exports = {}
+  new Function('require', 'exports', 'defineProps', outputText)(id => id === 'vue' ? { ...vue, onMounted() {} } : mocks[id] || {}, exports, () => ({}))
+  return exports
+}
+
+const shared = load('components/restaurant/restaurant-shared.ts')
+function setup(api) {
+  const { useRestaurantStore } = load('stores/restaurant.ts', {
+    'pinia': { defineStore: (_, setup) => () => vue.reactive(setup()) },
+    '@/api': { default: api, getApiErrorMessage: (_, fallback) => fallback },
+  })
+  const store = useRestaurantStore()
+  store.setAccount('1')
+  return store
+}
+const ok = data => ({ data: { ok: true, data } })
+
+test('只结算已到期且有有效编号的订单', () => {
+  for (const [orderId, endMs, expected] of [[1, 1001, false], [1, 0, false], [0, 999, false], [1, 1000, true]])
+    assert.equal(shared.isOrderDue({ orderId, endMs }, 1000), expected)
+})
+
+test('刷新从概览更新菜谱进度，不重复拉取菜谱', async () => {
+  const urls = []
+  const store = setup({ get: async (url) => {
+    urls.push(url)
+    return ok({ available: true, recipes: [{ recipeId: 1, status: 2 }] })
+  } })
+  store.dishCatalog = { dishes: [{ recipeId: 1, status: 1, name: '醋熘白菜' }] }
+  await store.refreshAll()
+  assert.deepEqual(urls, ['/api/restaurant/overview', '/api/restaurant/activity'])
+  assert.equal(store.dishCatalog.dishes[0].status, 2)
+})
+
+test('切换账号后旧操作不会覆盖新账号或发起旧账号刷新', async () => {
+  let finish
+  let requests = 0
+  const store = setup({
+    post: () => new Promise(resolve => { finish = resolve }),
+    get: () => { requests++; return ok({}) },
+  })
+  const action = store.runAction('cycle', '/api/restaurant/cycle')
+  store.setAccount('2')
+  finish(ok({ createdOrders: 4 }))
+  assert.equal(await action, null)
+  assert.equal(store.accountId, '2')
+  assert.equal(requests, 0)
+})
+
+test('并发刷新只保留最新结果', async () => {
+  const replies = []
+  const store = setup({ get: () => new Promise(resolve => replies.push(resolve)) })
+  const first = store.fetchOverview()
+  const second = store.fetchOverview()
+  replies[1](ok({ idleTableCount: 2 }))
+  await second
+  replies[0](ok({ idleTableCount: 6 }))
+  await first
+  assert.equal(store.overview.idleTableCount, 2)
+})
+
+function panel(name, expose, result) {
+  const calls = []
+  const messages = []
+  const store = vue.reactive({ overview: { items: [] }, runAction: async (...args) => {
+    calls.push(args)
+    return result || { usedCount: 0, replacedCount: 0, reason: '暂无可研发菜品' }
+  } })
+  const toast = { warning: msg => messages.push(msg), info: msg => messages.push(msg), success: msg => messages.push('成功' + msg) }
+  const actions = load('components/restaurant/Restaurant' + name + 'Panel.vue', {
+    '@/stores/restaurant': { useRestaurantStore: () => store },
+    '@/stores/toast': { useToastStore: () => toast },
+    './restaurant-shared': { ...shared, useRestaurantNow: () => vue.ref(1000), useRestaurantCycleOptions: () => vue.ref({}) },
+  }, '\nexport { ' + expose + ' }')
+  return { calls, messages, store, ...actions }
+}
+
+test('没有小份外卖时不发请求，库存过期返回零份时不提示成功', async () => {
+  const p = panel('Bag', 'useTakeout')
+  await p.useTakeout()
+  assert.equal(p.calls.length, 0)
+  p.store.overview.items = [{ id: 80041, count: 1 }]
+  await p.useTakeout()
+  assert.equal(p.calls.length, 1)
+  assert.deepEqual(p.messages, ['没有可用的小份外卖'])
+})
+
+test('满仓和空槽不补货，部分库存只补缺口，零换菜有反馈', async () => {
+  const p = panel('Slots', 'restockSlot, autoReplace')
+  const slot = { recipeId: 1, slotId: 1, maxStock: 30, stock: 30 }
+  await p.restockSlot(slot)
+  await p.restockSlot({ ...slot, recipeId: 0, stock: 0 })
+  assert.equal(p.calls.length, 0)
+  await p.restockSlot({ ...slot, stock: 19 })
+  assert.equal(p.calls[0][2].count, 11)
+  await p.autoReplace()
+  assert.equal(p.messages.at(-1), '本次未更换菜品')
+})
+
+test('两个研发入口都显示未发起原因', async () => {
+  for (const name of ['RecipeProgress', 'DishCatalog']) {
+    const p = panel(name, 'researchStep')
+    await p.researchStep()
+    assert.deepEqual(p.messages, ['暂无可研发菜品'])
+  }
+})
+
+test('只向结算接口提交到期订单，部分失败明确提示', async () => {
+  const p = panel('Tables', 'settleAllDue', { settledCount: 1, errors: ['订单 2 失败'] })
+  p.store.overview.activeOrders = [{ orderId: 1, endMs: 800 }, { orderId: 2, endMs: 999 }, { orderId: 3, endMs: 1001 }]
+  await p.settleAllDue()
+  assert.deepEqual(p.calls[0][2], { orderIds: [1, 2] })
+  assert.match(p.messages[0], /订单 2 失败/)
+})
+
+test('接单没有返回订单、结算没有收益时不会误报成功', async () => {
+  const p = panel('Tables', 'createOrder, settleOrder', { settledCount: 0 })
+  await p.createOrder({ instanceId: 99 })
+  await p.settleOrder({ orderId: 10, endMs: 900 })
+  assert.deepEqual(p.messages, ['未返回新订单，请核对餐桌状态', '本次没有订单结算'])
+})
+
+test('活动领奖回包为空时提醒核对，收到奖励时显示真实档位', async () => {
+  const p = panel('Activity', 'claimOpenTask, claimBoomTiers', {})
+  await p.claimOpenTask()
+  await p.claimBoomTiers()
+  assert.equal(p.messages.filter(msg => msg.includes('未收到')).length, 2)
+  const awarded = panel('Activity', 'claimBoomTiers', { claimedTierIds: [4] })
+  await awarded.claimBoomTiers()
+  assert.match(awarded.messages[0], /免费档位 4/)
+})
+
+test('一次手动经营未完成前不重复提交', async () => {
+  let count = 0
+  const store = setup({
+    post: async () => { count++; return ok({ createdOrders: 1 }) },
+    get: async () => ok({ available: true }),
+  })
+  const run = () => store.runAction('cycle', '/api/restaurant/cycle')
+  await Promise.all([run(), run()])
+  assert.equal(count, 1)
+  assert.equal(store.actionLoading, '')
+})

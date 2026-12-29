@@ -4,7 +4,7 @@ import BaseBadge from '@/components/ui/BaseBadge.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useToastStore } from '@/stores/toast'
-import { buildDishNameMap, formatDishName, orderRemaining, useRestaurantNow } from './restaurant-shared'
+import { buildDishNameMap, formatDishName, isOrderDue, orderRemaining, useRestaurantNow } from './restaurant-shared'
 
 const store = useRestaurantStore()
 const toast = useToastStore()
@@ -23,26 +23,32 @@ async function createOrder(table: any) {
   const res = await store.runAction(`create-${table.instanceId}`, '/api/restaurant/orders/create', { tableInstanceId: table.instanceId })
   if (res?.createdOrder)
     toast.success(`餐桌 ${table.instanceId} 已接单 #${res.createdOrder.orderId}`)
+  else if (res)
+    toast.info('未返回新订单，请核对餐桌状态')
   else if (store.actionError)
     toast.error(store.actionError)
 }
 
 async function settleOrder(order: any) {
   const res = await store.runAction(`settle-${order.orderId}`, '/api/restaurant/orders/settle', { orderIds: [order.orderId] })
-  if (res)
+  if (res && !res.settledCount)
+    toast.info('本次没有订单结算')
+  else if (res)
     toast.success(`订单 ${order.orderId} 结算完成：+${res.goldGain} 金币 / +${res.expGain} 经验`)
   else if (store.actionError)
     toast.error(store.actionError)
 }
 
 async function settleAllDue() {
-  const dueIds = activeOrders.value.filter(o => Number(o.endMs || 0) <= now.value + 10000).map(o => o.orderId)
+  const dueIds = activeOrders.value.filter(o => isOrderDue(o, now.value)).map(o => o.orderId)
   if (!dueIds.length) {
     toast.info('当前没有到期订单')
     return
   }
   const res = await store.runAction('settle-due', '/api/restaurant/orders/settle', { orderIds: dueIds })
-  if (res)
+  if (res?.errors?.length)
+    toast.warning(`已结算 ${res.settledCount} 单，${res.errors[0]}`)
+  else if (res)
     toast.success(`已结算 ${res.settledCount} 单`)
   else if (store.actionError)
     toast.error(store.actionError)
@@ -58,6 +64,7 @@ async function settleAllDue() {
         </h3>
         <BaseButton
           v-if="activeOrders.length"
+          :disabled="!activeOrders.some(o => isOrderDue(o, now))"
           size="sm"
           variant="secondary"
           :loading="store.actionLoading === 'settle-due'"
@@ -128,7 +135,7 @@ async function settleAllDue() {
                 {{ orderRemaining(o, now) }}
               </td>
               <td class="py-1.5 pr-2">
-                <BaseButton size="sm" variant="ghost" :loading="store.actionLoading === `settle-${o.orderId}`" @click="settleOrder(o)">
+                <BaseButton size="sm" variant="ghost" :disabled="!isOrderDue(o, now)" :loading="store.actionLoading === `settle-${o.orderId}`" @click="settleOrder(o)">
                   结算
                 </BaseButton>
               </td>

@@ -8,7 +8,6 @@ import {
   buildDishNameMap,
   formatDishName,
   formatTime,
-  recipeKindLabel,
   recipeStatusLabel,
   useRestaurantCycleOptions,
 } from './restaurant-shared'
@@ -67,8 +66,10 @@ async function researchStep() {
     minGold: Number(options.value.minRestockGold) || 0,
     autoTrial: true,
   })
-  if (res)
-    toast.success('已推进一次菜谱研发')
+  if (res?.startedRecipeId)
+    toast.success(res.reason || '已发起研发')
+  else if (res)
+    toast.info(res.reason || '本次未发起研发')
   else if (store.actionError)
     toast.error(store.actionError)
 }
@@ -118,7 +119,7 @@ async function researchStep() {
                 </div>
               </td>
               <td class="py-1.5 pr-2">
-                {{ recipeKindLabel(r.recipeId) }}
+                {{ r.kind || '菜品' }}
               </td>
               <td class="py-1.5 pr-2">
                 {{ r.status === 1 && r.trialPassed ? '可研究' : recipeStatusLabel(r.status) }}
