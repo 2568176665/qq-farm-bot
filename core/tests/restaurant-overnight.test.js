@@ -37,3 +37,15 @@ test('未达到邀请档位不领取', async () => {
     const result = await require('../dist/services/restaurant-auto').checkRestaurantTick({ restaurant_auto_reunion_invite_claim: true });
     assert.deepEqual(result.errors, []);
 });
+
+test('最近自动经营保留本轮结果，未开业时覆盖旧结果', async () => {
+    const auto = require('../dist/services/restaurant-auto');
+    replies.GetRestaurant = { data: { base: {} } };
+    await auto.checkRestaurantTick({ restaurant_auto_restock: true });
+    assert.equal(auto.getLastRestaurantRun().restock, '库存充足，无需补货');
+    assert.equal(auto.getLastRestaurantRun().created, 0);
+    replies.GetRestaurant = {};
+    await auto.checkRestaurantTick({});
+    assert.equal(auto.getLastRestaurantRun().reason, '尚未创建餐厅');
+    assert.equal(auto.getLastRestaurantRun().created, undefined);
+});
