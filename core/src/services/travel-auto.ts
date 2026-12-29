@@ -3,8 +3,7 @@
  *
  * 设计约束（与项目里其它自动任务一致）：
  *   - 一轮串行、步间隔 800ms，整轮挂进 automation-lock 的同一把全局锁。
- *   - 初始道具（见面礼）没有「待领」状态字段，ClaimInitialItem 空请求且服务端幂等，
- *     进程内成功领一次后置位，后续轮次不再重复请求。
+ *   - 初始道具优先按服务端状态领取，状态缺失时复用账号当天的领取记录。
  *   - 只在服务端明确给出的状态上发写请求：status=1 才领结算、有 state=1 的信才领信、
  *     战令有可领档才领、没有任何狗在旅行（status=2 / dog.state=2）才出发。
  *   - 每次写完重读一次旅行状态，绝不用旧快照继续判断下一笔。
@@ -359,19 +358,17 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
 
     // 0) 领出行初始道具（见面礼）：ClaimInitialItem 空请求、服务端幂等。
     //    服务端若在 TravelData.field 10 下发了 pending 标记就以它为准（true=待领）；
-    //    没有这一层（老回包 / 已领过整段不下发）时回退到「本进程成功领一次」的标记。
+    //    没有这一层（老回包 / 已领过整段不下发）时回退到账号当天的领取标记。
     if (automation.travel_auto_claim_initial === true && claimTravelInitialItem) {
         const starterPending = state?.trip?.starterPending === true || state?.starterPending === true;
         const starterKnown = state?.trip?.starterKnown === true || state?.starterKnown === true;
         if (starterKnown && !starterPending) {
             skip('initial-claimed', '服务端已标记初始行囊领取完毕，跳过');
-        } else if (!starterKnown && initialClaimState?.done === true) {
-            skip('initial-done', '出行初始道具本进程已领取，跳过');
+        } else if (!starterKnown && !starterPending && initialClaimState?.done === true) {
+            skip('initial-done', '出行初始道具今日已领取，跳过');
         } else {
             const result = await run('领取初始道具', 'claim-initial', () => claimTravelInitialItem());
             if (result) {
-                // 1049017「已领取」也是终态：服务层转成 alreadyClaimed 返回，
-                // 同样置位进程标记，下一轮不再发这个幂等空请求（日志里曾每轮重复 862 次）。
                 if (initialClaimState) initialClaimState.done = true;
                 if (result.alreadyClaimed === true) {
                     skip('initial-already-claimed', '出行初始道具服务端已领取，跳过');
@@ -890,8 +887,6 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
 
 let travelAutomation: any = null;
 let lastIntervalMs = 0;
-/** 进程级初始道具领取标记：成功一次后本进程不再重复请求（服务端本身幂等）。 */
-const initialClaimState = { done: false };
 /** 图鉴进度/藏品激活低频检查的进程级时间戳，避免每轮都打 GetCardBook / GetCollections。 */
 const collectCheckState = { lastAt: 0 };
 
@@ -912,6 +907,7 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
     }
     if (!travelAutomation) {
         const service = require('./activity-center');
+        const initialClaimState = require('./daily-claim-state').dailyClaimState('travel-initial');
         const { getServerTimeSec } = require('../utils/utils');
         travelAutomation = (config: any) => runTravelAutomation(config, {
             // 自动化只读 trip 分区：全量 all 会并发发 7 个只读 RPC（含日记/地图/卡册），

@@ -17,7 +17,8 @@ const DAILY_SHARE_SCENE: number = 3007;
 type ShareCheckStatus = 'unchecked' | 'entry_available' | 'entry_unavailable' | 'already_claimed' | 'check_failed';
 
 let checkedDateKey: string = '';
-let claimedDateKey: string = '';
+const { dailyClaimState } = require('./daily-claim-state');
+let claimed: { done: boolean } | undefined;
 let lastCheckAt: number = 0;
 let lastClaimAt: number = 0;
 let checkStatus: ShareCheckStatus = 'unchecked';
@@ -71,7 +72,12 @@ async function reportActivityShare(source: number, scene: number): Promise<any> 
 
 async function checkDailyShareStatus(force: boolean = false): Promise<boolean> {
     const now: number = Date.now();
-    if (claimedDateKey === getSystemDateKey()) return false;
+    claimed ??= dailyClaimState('share');
+    if (claimed.done) {
+        checkedDateKey = getSystemDateKey();
+        checkStatus = 'already_claimed';
+        return false;
+    }
     if (!force && now - lastCheckAt < CHECK_COOLDOWN_MS) return false;
     lastCheckAt = now;
     try {
@@ -92,7 +98,7 @@ async function checkDailyShareStatus(force: boolean = false): Promise<boolean> {
         await reportShare();
         const claimReply: any = await claimShareReward();
         const items: any[] = Array.isArray(claimReply?.items) ? claimReply.items : [];
-        claimedDateKey = checkedDateKey;
+        claimed.done = true;
         lastClaimAt = Date.now();
         log('分享', `分享礼包领取成功${items.length > 0 ? `，获得 ${items.length} 种物品` : ''}`, {
             module: 'task',
@@ -104,8 +110,8 @@ async function checkDailyShareStatus(force: boolean = false): Promise<boolean> {
         return true;
     } catch (e: any) {
         if (isAlreadyClaimedError(e)) {
-            claimedDateKey = getSystemDateKey();
-            checkedDateKey = claimedDateKey;
+            claimed.done = true;
+            checkedDateKey = getSystemDateKey();
             lastClaimAt = Date.now();
             checkStatus = 'already_claimed';
             log('分享', '分享礼包今日已领取', {
@@ -138,7 +144,7 @@ module.exports = {
         checkedToday: isCheckedToday(),
         checkStatus,
         canShare,
-        doneToday: claimedDateKey === getSystemDateKey(),
+        doneToday: claimed?.done === true,
         lastCheckAt,
         lastClaimAt,
     }),
