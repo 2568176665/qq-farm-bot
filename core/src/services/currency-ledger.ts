@@ -222,7 +222,8 @@ export function describeReason(source?: string): string {
 
 /**
  * 推送到达时从「在途请求」和「2 秒内最近完成请求」中选归因来源：
- * 在途显式标签 > 最近显式标签 > 在途写请求 > 最近写请求 > ''（调用方用推送兜底文案）。
+ * 在途显式写标签 > 最近显式写标签 > 在途写请求 > 最近写请求 > ''（调用方用推送兜底文案）。
+ * 只读请求的显式标签（如活动 List 的「查询餐厅活动」）不会导致余额变化，不能抢占写请求归因。
  * 返回显式标签字符串或可用于 describeReason 的 serviceName.methodName。
  */
 export function pickLedgerSourceFromTraces(pending: any[], recent: any[], nowMono: number): string {
@@ -233,9 +234,10 @@ export function pickLedgerSourceFromTraces(pending: any[], recent: any[], nowMon
     const rec = (Array.isArray(recent) ? recent : [])
         .filter(t => t && t.methodName && Number(nowMono) - (Number(t.at) || 0) <= RECENT_WINDOW_MS);
 
-    const pExp = pend.filter(hasLabel).sort(newest);
+    const hasWriteLabel = (t: any) => hasLabel(t) && !isNonMonetaryMethod(t.methodName, t.serviceName || '');
+    const pExp = pend.filter(hasWriteLabel).sort(newest);
     if (pExp.length) return labelOf(pExp[0]);
-    const rExp = rec.filter(hasLabel).sort(newest);
+    const rExp = rec.filter(hasWriteLabel).sort(newest);
     if (rExp.length) return labelOf(rExp[0]);
 
     const writes = (list: any[]) => list

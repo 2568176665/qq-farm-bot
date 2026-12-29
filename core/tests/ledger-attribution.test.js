@@ -124,6 +124,27 @@ test('pickLedgerSourceFromTraces：优先级为 在途显式 > 最近显式 > �
     assert.equal(pickLedgerSourceFromTraces([trace('GetAllFriends', t0)], [trace('AllLands', t0)], t0), '');
 });
 
+test('只读请求的显式标签（如「查询餐厅活动」）不抢占种植/收获等真实写请求归因', () => {
+    const t0 = 200000;
+    const activityService = 'gamepb.activitypb.ActivityService';
+    const plantService = 'gamepb.plantpb.PlantService';
+    const listTrace = { serviceName: activityService, methodName: 'List', at: t0 - 1, ledgerLabel: '查询餐厅活动' };
+
+    assert.equal(pickLedgerSourceFromTraces(
+        [{ serviceName: plantService, methodName: 'Plant', at: t0 - 20 }],
+        [listTrace, { serviceName: plantService, methodName: 'Harvest', at: t0 - 100 }],
+        t0,
+    ), `${plantService}.Plant`);
+
+    assert.equal(pickLedgerSourceFromTraces(
+        [{ serviceName: plantService, methodName: 'Plant', at: t0 - 20 }],
+        [listTrace],
+        t0,
+    ), `${plantService}.Plant`);
+
+    assert.equal(pickLedgerSourceFromTraces([{ ...listTrace, at: t0 }], [listTrace], t0), '');
+});
+
 test('network.ts 实时追踪：在途显式标签不被后续只读巡检抢占，回包完成后写入最近完成列表', () => {
     const net = require('../dist/utils/network');
     const hooks = net._ledgerTraceTestHooks;

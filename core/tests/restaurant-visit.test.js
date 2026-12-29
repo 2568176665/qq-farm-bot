@@ -1,0 +1,105 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+function mock(path, exports) {
+    const id = require.resolve(path);
+    require.cache[id] = { id, filename: id, loaded: true, exports };
+}
+
+const calls = [];
+let handler = async () => ({});
+const codec = {
+    verify: () => null,
+    create: x => x,
+    encode: x => ({ finish: () => Buffer.from(JSON.stringify(x)) }),
+    decode: buf => (buf && buf.length ? JSON.parse(Buffer.from(buf).toString()) : {}),
+};
+mock('../dist/utils/proto', { types: new Proxy({}, { get: () => codec }) });
+mock('../dist/utils/network', {
+    sendMsgAsync: async (service, method, body) => {
+        const payload = JSON.parse(Buffer.from(body).toString());
+        calls.push({ service, method, payload });
+        const reply = await handler(service, method, payload);
+        return { body: Buffer.from(JSON.stringify(reply || {})) };
+    },
+});
+
+const restaurant = require('../dist/services/restaurant');
+const { handleApiError } = require('../src/controllers/admin/middleware');
+
+function reset(handlerImpl) {
+    calls.length = 0;
+    handler = handlerImpl;
+}
+
+test('BOT 好友 EnterScene 参数错误时自动带 BOT 标记重试并缓存，未建餐厅错误标明好友身份', async () => {
+    reset(async (_service, method, payload) => {
+        if (method === 'EnterScene' && !payload.host_type_or_bot) {
+            throw Object.assign(new Error('gamepb.visitpb.VisitService.EnterScene code=1000020 请求参数错误'), { code: 1000020 });
+        }
+        if (method === 'CleanTrash') {
+            throw Object.assign(new Error('gamepb.xpb.S.CleanTrash code=1054003 餐厅未创建'), { code: 1054003, errorMessage: '餐厅未创建' });
+        }
+        return {};
+    });
+
+    let caught;
+    await assert.rejects(restaurant.visitFriendAndCleanTrash(10001), err => { caught = err; return true; });
+    assert.equal(caught.message, '好友 10001：餐厅未创建');
+    const enters = calls.filter(c => c.method === 'EnterScene');
+    const leaves = calls.filter(c => c.method === 'LeaveScene');
+    assert.equal(enters.length, 2);
+    assert.equal(enters[0].payload.host_type_or_bot, undefined);
+    assert.equal(enters[1].payload.host_type_or_bot, 1);
+    assert.equal(leaves.length, 1);
+    assert.equal(leaves[0].payload.host_type_or_bot, 1);
+
+    let body, status = 200;
+    handleApiError({ status: code => { status = code; return { json: value => { body = value; } }; }, json: value => { body = value; } }, caught);
+    assert.equal(status, 200);
+    assert.equal(body.ok, false);
+    assert.equal(body.error, '好友 10001：餐厅未创建');
+
+    calls.length = 0;
+    await assert.rejects(restaurant.visitFriendAndCleanTrash(10001));
+    assert.equal(calls.filter(c => c.method === 'EnterScene').length, 1, '已识别的 BOT 后续不再先发真人参数');
+    assert.equal(calls.find(c => c.method === 'EnterScene').payload.host_type_or_bot, 1);
+});
+
+test('真人好友串门不触发 BOT 重试，非参数错误也不重试', async () => {
+    reset(async (_service, method) => method === 'CleanTrash'
+        ? { cleaned_count: 2, rewards: [{ id: 1104, count: 10 }] }
+        : {});
+    const result = await restaurant.visitFriendAndCleanTrash(1261299603);
+    assert.equal(result.cleanedCount, 2);
+    assert.equal(result.expGain, 10);
+    assert.equal(calls.filter(c => c.method === 'EnterScene').length, 1);
+    assert.equal(calls.find(c => c.method === 'LeaveScene').payload.host_type_or_bot, undefined);
+
+    reset(async (_service, method) => {
+        if (method === 'EnterScene') throw Object.assign(new Error('code=1054001 拒绝访问'), { code: 1054001 });
+        return {};
+    });
+    await assert.rejects(restaurant.visitFriendAndCleanTrash(1261299603), /1054001/);
+    assert.equal(calls.filter(c => c.method === 'EnterScene').length, 1);
+});
+
+test('餐厅概览子查询串行执行，单项失败仍返回其余概览数据', async () => {
+    let active = 0;
+    let maxActive = 0;
+    reset(async (_service, method) => {
+        if (method === 'GetRestaurant') return { data: { base: { level: 13 } } };
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise(resolve => setTimeout(resolve, 8));
+        active--;
+        if (method === 'GetEmployOverview') throw new Error('模拟员工接口失败');
+        return {};
+    });
+    const overview = await restaurant.getRestaurantOverview();
+    assert.equal(maxActive, 1, `子查询不应并发堆叠，实际峰值并发 ${maxActive}`);
+    assert.equal(overview.available, true);
+    assert.ok(overview.sectionErrors.includes('员工信息读取失败'));
+});

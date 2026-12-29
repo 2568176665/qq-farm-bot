@@ -39,3 +39,14 @@ test('等待锁超时返回可识别的繁忙状态且不执行过期任务', as
     await runExclusiveAutomationTask('after', () => {});
     assert.equal(ran, false);
 });
+
+test('面板写操作锁等待上限与 IPC 默认超时留有充足执行余量', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const workerSource = fs.readFileSync(path.join(__dirname, '../src/core/worker.ts'), 'utf8');
+    const managerSource = fs.readFileSync(path.join(__dirname, '../src/runtime/worker-manager.ts'), 'utf8');
+    const lockWait = Number(workerSource.match(/PANEL_API_LOCK_WAIT_MS\s*=\s*([\d_]+)/)?.[1]?.replaceAll('_', ''));
+    const ipcTimeout = Number(managerSource.match(/DEFAULT_API_CALL_TIMEOUT_MS\s*=\s*([\d_]+)/)?.[1]?.replaceAll('_', ''));
+    assert.ok(lockWait >= 15000, `手动面板写操作锁等待不应低于 15s，实际 ${lockWait}`);
+    assert.ok(ipcTimeout >= lockWait + 20000, `IPC 默认超时需覆盖锁等待与执行时间，实际 ${ipcTimeout}`);
+});

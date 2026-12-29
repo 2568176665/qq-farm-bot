@@ -1452,6 +1452,8 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
     'queryYishuHuanfuShop',
 ]);
 
+const PANEL_API_LOCK_WAIT_MS = 15_000;
+
 async function handleApiCall(msg: any): Promise<void> {
     const { id, method, args } = msg;
     let result: any = null;
@@ -2194,7 +2196,7 @@ async function handleApiCall(msg: any): Promise<void> {
                 // 与后台自动化并发是安全的。
                 await dispatchPanelMethod();
             } else {
-                await runExclusiveAutomationTask(`api:${method}`, dispatchPanelMethod, { waitTimeoutMs: 5_000 });
+                await runExclusiveAutomationTask(`api:${method}`, dispatchPanelMethod, { waitTimeoutMs: PANEL_API_LOCK_WAIT_MS });
             }
         }
     } catch (e: any) {

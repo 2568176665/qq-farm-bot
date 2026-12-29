@@ -698,19 +698,53 @@ async function leaveScene(hostGid: number | string, options: { isBot?: boolean }
     await rpc('gamepb.visitpb.VisitService', 'LeaveScene', 'LeaveSceneRequest', payload, 'LeaveSceneReply');
 }
 
+const botSceneGids = new Set<number>();
+
+async function enterFriendScene(hostGid: number, options: { isBot?: boolean } = {}): Promise<boolean> {
+    if (options.isBot === true || (options.isBot === undefined && botSceneGids.has(hostGid))) {
+        await enterScene(hostGid, { isBot: true });
+        return true;
+    }
+    try {
+        await enterScene(hostGid, { isBot: options.isBot });
+        return false;
+    } catch (err: any) {
+        const code = Number(err?.code ?? err?.errorCode);
+        if (options.isBot !== undefined || (code !== 1000020 && !/\bcode=1000020\b/.test(String(err?.message || '')))) throw err;
+        try {
+            await enterScene(hostGid, { isBot: true });
+            botSceneGids.add(hostGid);
+            return true;
+        } catch {
+            throw err;
+        }
+    }
+}
+
 /** 好友餐厅串门清垃圾完整链路：EnterScene -> CleanTrash -> LeaveScene（finally 确保退出会话）。 */
 async function visitFriendAndCleanTrash(hostGid: number | string, options: { isBot?: boolean } = {}): Promise<any> {
     const gid = Number(hostGid);
     if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
     let entered = false;
+    let enteredBot = false;
     try {
-        await enterScene(gid, { isBot: options.isBot });
+        enteredBot = await enterFriendScene(gid, options);
         entered = true;
-        const result = await cleanTrash(gid);
-        return { hostGid: String(gid), ...result };
+        try {
+            const result = await cleanTrash(gid);
+            return { hostGid: String(gid), ...result };
+        } catch (err: any) {
+            const detail = String(err?.errorMessage || err?.error_message || err?.message || err);
+            const message = `好友 ${gid}：${detail}`;
+            const code = err?.code ?? err?.errorCode;
+            throw Object.assign(new Error(message), {
+                errorMessage: message,
+                ...(code !== undefined && code !== null ? { code, errorCode: code } : {}),
+            });
+        }
     } finally {
         if (entered) {
-            try { await leaveScene(gid, { isBot: options.isBot }); } catch { /* 忽略退出失败 */ }
+            try { await leaveScene(gid, { isBot: enteredBot }); } catch { /* 忽略退出失败 */ }
         }
     }
 }
@@ -765,13 +799,16 @@ async function getRestaurantOverview(): Promise<any> {
         return { available: false, disabled: false, reason: '尚未创建餐厅，请先在官方客户端创建餐厅', restaurant: null };
     }
 
-    const [recipeRes, staffRes, studyRes, bagRes, buildRes] = await Promise.allSettled([
-        getRecipeProgress(),
-        getEmployOverview(),
-        getStudyDispatches(),
-        getRestaurantBag(),
-        getBuildInventory(),
-    ]);
+    const attempt = async (fn: () => Promise<any>): Promise<PromiseSettledResult<any>> => {
+        try { return { status: 'fulfilled', value: await fn() }; }
+        catch (reason) { return { status: 'rejected', reason }; }
+    };
+    // 网关串行处理业务请求，并发发出 5 个只读查询只会堆出排队压力告警。
+    const recipeRes = await attempt(getRecipeProgress);
+    const staffRes = await attempt(getEmployOverview);
+    const studyRes = await attempt(getStudyDispatches);
+    const bagRes = await attempt(getRestaurantBag);
+    const buildRes = await attempt(getBuildInventory);
     const unwrap = (res: PromiseSettledResult<any>, fallback: any) => res.status === 'fulfilled' ? res.value : fallback;
     const bag = unwrap(bagRes, null);
     const staff = unwrap(staffRes, null);
@@ -1309,8 +1346,9 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
     const canMooch = options.mooch && !coolingDown('mooch:stage') && !coolingDown(moochKey);
     if (!canMooch && options.cleanTrash === false) return out;
     let entered = false;
+    let enteredBot = false;
     try {
-        await enterScene(gid, { isBot: options.isBot });
+        enteredBot = await enterFriendScene(gid, options);
         entered = true;
         if (options.cleanTrash !== false) {
             try {
@@ -1338,7 +1376,7 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
         return out;
     } finally {
         if (entered) {
-            await leaveScene(gid, { isBot: options.isBot }).catch(() => {});
+            await leaveScene(gid, { isBot: enteredBot }).catch(() => {});
         }
     }
 }
