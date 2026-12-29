@@ -898,7 +898,7 @@ function stopRestaurantTimer(): void {
 function runRestaurantTick(): Promise<void> {
     if (!loginReady) return Promise.resolve();
     const automation = getAutomation();
-    const { checkRestaurantTick, isRestaurantAutomationEnabled } = require('../services/restaurant-auto');
+    const { checkRestaurantTick, isRestaurantAutomationEnabled, recordDueSettlement } = require('../services/restaurant-auto');
     if (!isRestaurantAutomationEnabled(automation)) return Promise.resolve();
     return checkRestaurantTick(automation).then((summary: any) => {
         const orders = summary?.business?.pendingOrders || [];
@@ -916,8 +916,12 @@ function runRestaurantTick(): Promise<void> {
                 const ids = (detail?.activeOrders || []).filter((o: any) => expected.has(o.orderId) && o.endMs > 0 && o.endMs <= Date.now()).map((o: any) => o.orderId);
                 if (!ids.length) return;
                 const result = await restaurant.processOrdersSettle(ids);
+                recordDueSettlement(summary.run, result);
                 log('餐厅', `到期结算 ${result.settledCount} 单(+${result.goldGain}金/+${result.expGain}经验)`, { module: 'restaurant', errors: result.errors });
-            }).catch((err: any) => log('餐厅', '到期结算失败：' + err.message, { module: 'restaurant', result: 'error' }));
+            }).catch((err: any) => {
+                recordDueSettlement(summary.run, { errors: [err] });
+                log('餐厅', '到期结算失败：' + err.message, { module: 'restaurant', result: 'error' });
+            });
         });
     });
 }

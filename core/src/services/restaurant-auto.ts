@@ -72,6 +72,17 @@ const claimedInviteTiers = new Set<number>();
 
 let lastRun: Record<string, unknown> | null = null;
 
+function recordDueSettlement(run: Record<string, unknown>, result: any): void {
+    if (!lastRun || lastRun !== run) return;
+    lastRun.dueSettlement = {
+        at: Date.now(),
+        count: result.settledCount || 0,
+        gold: result.goldGain || 0,
+        exp: result.expGain || 0,
+        errors: result.errors?.length || 0,
+    };
+}
+
 async function checkRestaurantTick(automation: any = {}): Promise<any> {
     const restaurant = require('./restaurant');
     const activity = require('./restaurant-activity');
@@ -279,10 +290,11 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         `餐厅自动化本轮结束：结算 ${b.settledCount || 0} 单(+${b.settledGold || 0}金/+${b.settledExp || 0}经验)、建单 ${b.createdOrders || 0}、补货${b.restocked ? '成功' : '未执行'}、清自己垃圾 ${b.cleanedTrash || 0}${summary.errors.length ? `、异常 ${summary.errors.length}` : ''}`,
         { module: 'restaurant', result: summary.errors.length ? 'warn' : 'ok', summary },
     );
-    return summary;
+    return { ...summary, run: lastRun };
 }
 
 module.exports = {
+    recordDueSettlement,
     getLastRestaurantRun: () => lastRun,
     RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT,
     RESTAURANT_AUTO_INTERVAL_MINUTES_MIN,
