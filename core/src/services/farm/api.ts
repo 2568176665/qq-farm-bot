@@ -146,8 +146,20 @@ async function fertilizeOne(landId: number, fertilizerId: number = NORMAL_FERTIL
     return fertilizeBatch([landId], fertilizerId);
 }
 
+let normalEmptyUntil = 0;
+
+async function hasNormalFertilizer(): Promise<boolean> {
+    if (Date.now() < normalEmptyUntil) return false;
+    const warehouse = require('../warehouse');
+    const items = warehouse.getBagItems(await warehouse.getBag());
+    if (warehouse.getContainerHoursFromBagItems(items).normal > 0) return true;
+    normalEmptyUntil = Date.now() + 300000;
+    return false;
+}
+
 // 官方一键施肥：一条请求提交多个地块，每个地块只施一次。
-async function fertilizeBatch(landIds: number[], fertilizerId: number): Promise<any> {
+async function fertilizeBatch(landIds: number[], fertilizerId: number, automatic = false): Promise<any> {
+    if (automatic && fertilizerId === NORMAL_FERTILIZER_ID && !await hasNormalFertilizer()) return { land: [] };
     const body = types.FertilizeRequest.encode(types.FertilizeRequest.create({
         land_ids: landIds.map((landId: number) => toLong(landId)),
         fertilizer_id: toLong(fertilizerId),
@@ -177,6 +189,7 @@ function isSkippableFertilizeLandError(error: any): boolean {
  * 游戏中拖动施肥间隔很短，这里用 50ms
  */
 async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTILIZER_ID, propagateErrors: boolean = false): Promise<number> {
+    if (landIds.length && fertilizerId === NORMAL_FERTILIZER_ID && !await hasNormalFertilizer()) return 0;
     let successCount: number = 0;
     for (const landId of landIds) {
         try {
@@ -218,7 +231,7 @@ async function fertilizeBatchAuto(
 ): Promise<number> {
     if (!Array.isArray(landIds) || landIds.length === 0) return 0;
     try {
-        const reply = await fertilizeBatch(landIds, fertilizerId);
+        const reply = await fertilizeBatch(landIds, fertilizerId, true);
         const updated = new Set<number>((Array.isArray(reply?.land) ? reply.land : []).map(land => toNum(land?.id)));
         return landIds.filter(landId => updated.has(landId)).length;
     } catch (error) {

@@ -42,7 +42,7 @@ export async function runRipeningFertilizer(
     if (targets.length === 0) return 0;
 
     // 催熟统一一次批量提交，缩短成熟到收获的窗口；成熟后由巡田流程立即收获。
-    const reply = await fertilizeBatch(targets, normal ? 1011 : 1012);
+    const reply = await fertilizeBatch(targets, normal ? 1011 : 1012, true);
     const updated = new Set<number>((Array.isArray(reply?.land) ? reply.land : []).map(land => toNum(land?.id)));
     const count = targets.filter(landId => updated.has(landId)).length;
     if (count > 0) {

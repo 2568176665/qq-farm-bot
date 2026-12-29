@@ -230,3 +230,13 @@ test('后端配置与 worker 接线覆盖密友自动化开关', () => {
     assert.match(worker, /closeFriendAutoConfigChanged/);
     assert.match(worker, /runExclusiveAutomationTask\('close_friend'/);
 });
+
+test('无奖励的同一互动不重复请求', async () => {
+    let calls = 0;
+    const deps = createDeps({
+        fetchInteractions: async () => ({ interactions: [{ gid: '123', eventType: 1, createdAt: 888 }] }),
+        claimReward: async () => { calls++; throw new Error('code=1047103'); },
+    });
+    for (let i = 0; i < 2; i++) await checkCloseFriendTick(baseAutomation({ close_friend_auto_place_item: false }), deps);
+    assert.equal(calls, 1);
+});

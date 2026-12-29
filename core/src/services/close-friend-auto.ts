@@ -193,6 +193,11 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
                 );
                 await pause(CLOSE_FRIEND_AUTO_STEP_SPACER_MS);
             } catch (error: any) {
+                if (/1047103|无可领取的奖励/.test(String(error))) {
+                    claimedKeys.set(key, Date.now());
+                    summary.skippedClaims++;
+                    break;
+                }
                 summary.errors++;
                 deps.log(
                     `密友奖励领取失败（GID ${gid}，事件 ${eventType}）：${error?.message || error}`,
