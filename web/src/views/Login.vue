@@ -6,10 +6,10 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BrandMark from '@/components/ui/BrandMark.vue'
 import { useUserStore } from '@/stores/user'
+import { PASSWORD_RULE_HINT, validatePasswordStrength } from '@/utils/password'
 
 declare const __APP_VERSION__: string
 
-const PASSWORD_RULE_HINT = '密码至少 6 位，需包含大写字母、小写字母、数字、特殊符号中的至少两类'
 const DEFAULT_LOCKOUT_MS = 15 * 60 * 1000
 
 const userStore = useUserStore()
@@ -45,28 +45,6 @@ function getSafeRedirectTarget(): string {
   if (value === '/login' || value.startsWith('/login?') || value.startsWith('/login#'))
     return '/'
   return value
-}
-
-// 与 core/src/models/auth-security.ts 的 validatePasswordStrength 保持一致。
-function validatePasswordStrength(pwd: string): string {
-  if (pwd.length < 6)
-    return '密码长度至少6位'
-  if (pwd.length > 128)
-    return '密码长度不能超过128位'
-  let typeCount = 0
-  if (/[a-z]/.test(pwd))
-    typeCount++
-  if (/[A-Z]/.test(pwd))
-    typeCount++
-  if (/\d/.test(pwd))
-    typeCount++
-  if (/[!@#$%^&*(),.?":{}|<>_\-+=[\]\\;'/`~]/.test(pwd))
-    typeCount++
-  if (typeCount < 2)
-    return '密码必须包含大写字母、小写字母、数字、特殊符号中的至少两种'
-  if (['password', '123456', 'qwerty', 'abc123', '111111', '000000'].includes(pwd.toLowerCase()))
-    return '密码过于简单，请使用更复杂的密码'
-  return ''
 }
 
 function formatLockDuration(seconds: number): string {

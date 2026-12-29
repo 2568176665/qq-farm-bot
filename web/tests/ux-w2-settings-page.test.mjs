@@ -217,6 +217,7 @@ function createHarness(t, options = {}) {
     'naive-ui/es/tabs': { NTab: {} },
     'naive-ui/es/time-picker': { NTimePicker: {} },
     '@/api': { __esModule: true, default: api, getApiErrorMessage: getApiErrorMessageMock },
+    '@/utils/password': loadSource('utils/password.ts', {}),
     '@/utils/account-runtime': accountRuntimeModule,
     '@/utils/bulk-account-settings.mjs': { saveBulkAccountSettings, saveBulkAccountSettingsBatch },
     '@/composables/useUnsavedEditGuard': {
@@ -303,6 +304,7 @@ function createHarness(t, options = {}) {
 }
 
 test('第3条：mustChangeAdminPassword 自动切 system 页签、高亮密码卡并在改密成功清除标记', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = createHarness(t, { localStorageInit: { mustChangeAdminPassword: '1' } })
   assert.equal(h.s.systemConfigLoading.value, true, 'systemConfigLoading 初值应为 true')
   await h.mount()
@@ -314,6 +316,8 @@ test('第3条：mustChangeAdminPassword 自动切 system 页签、高亮密码�
   await h.s.handleChangePassword()
   assert.equal(h.storage.getItem('mustChangeAdminPassword'), null, '改密成功后清除强制改密标记')
   assert.equal(h.userStore.changePasswordCalls.length, 1)
+  t.mock.timers.tick(1500)
+  assert.equal(window.location.href, '/login')
 
   assert.ok(settingsSource.includes('id="admin-password-card"'))
   const passwordIdx = settingsSource.indexOf('id="admin-password-card"')
@@ -702,4 +706,14 @@ test('120b：一键务农与放置道具清理采用正向开关语义（开启 
   assert.ok(formSource.includes('密友定时互动'))
   assert.ok(formSource.includes('v-model="settings.automation.close_friend_auto_place_item"'))
   assert.ok(formSource.includes('v-model="settings.automation.close_friend_auto_claim_reward"'))
+})
+
+test('设置页拒绝单类、弱密码和超长密码，保留输入且接受长度边界', async (t) => {
+  const h = createHarness(t, { changePasswordImpl: async () => ({ ok: false, error: '原密码错误' }) })
+  for (const pwd of ['abcde', 'abcdef', 'abc123', 'A1'.padEnd(129, 'a'), 'abcde1', 'A1'.padEnd(128, 'a')]) {
+    h.s.passwordForm.value = { old: 'old', new: pwd, confirm: pwd }
+    await h.s.handleChangePassword()
+    assert.equal(h.s.passwordForm.value.new, pwd)
+  }
+  assert.deepEqual(h.userStore.changePasswordCalls, [['old', 'abcde1'], ['old', 'A1'.padEnd(128, 'a')]])
 })

@@ -39,6 +39,7 @@ import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { useUserStore } from '@/stores/user'
 import { getAccountRuntimeStatus, isAccountActive, isAccountBusy } from '@/utils/account-runtime'
+import { PASSWORD_RULE_HINT, validatePasswordStrength } from '@/utils/password'
 
 const fertilizerLandTypeOptions = [
   { label: '蓝晶土地', value: 'blue-crystal' },
@@ -1601,8 +1602,9 @@ async function handleChangePassword() {
     showAlert('两次密码输入不一致', 'danger')
     return
   }
-  if (passwordForm.value.new.length < 6) {
-    showAlert('密码长度至少6位', 'danger')
+  const strengthError = validatePasswordStrength(passwordForm.value.new)
+  if (strengthError) {
+    showAlert(strengthError, 'danger')
     return
   }
 
@@ -3222,7 +3224,7 @@ onBeforeUnmount(() => {
                     v-model="passwordForm.new"
                     label="新密码"
                     type="password"
-                    placeholder="至少 6 位"
+                    placeholder="请输入新密码"
                   />
                   <BaseInput
                     v-model="passwordForm.confirm"
@@ -3231,6 +3233,7 @@ onBeforeUnmount(() => {
                     placeholder="再次输入新密码"
                   />
                 </div>
+                <p class="mt-2 text-xs text-ink-3">{{ PASSWORD_RULE_HINT }}</p>
 
                 <div class="mt-3 flex items-center justify-end border-t pt-3">
                   <BaseButton

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
 import ts from 'typescript'
+import { loadSource } from './load-source.mjs'
 
 const require = createRequire(import.meta.url)
 const { ref, computed } = require('vue')
@@ -26,6 +27,7 @@ function mountLoginScript({ userStore, routeQuery = {}, routerReplace }) {
     '@/components/ui/BaseButton.vue': { __esModule: true, default: {} },
     '@/components/ui/BaseInput.vue': { __esModule: true, default: {} },
     '@/components/ui/BrandMark.vue': { __esModule: true, default: {} },
+    '@/utils/password': loadSource('utils/password.ts', {}),
     '@/stores/user': { useUserStore: () => userStore },
   }
   new Function('require', 'module', 'exports', outputText)(
