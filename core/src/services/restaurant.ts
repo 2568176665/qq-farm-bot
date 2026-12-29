@@ -1279,11 +1279,14 @@ async function runStudyMaintenance(): Promise<any> {
 async function visitFriendRestaurantActions(hostGid: number | string, options: { cleanTrash?: boolean; mooch?: boolean; isBot?: boolean } = {}): Promise<any> {
     const gid = Number(hostGid);
     if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
+    const out: any = { hostGid: String(gid), cleanedCount: 0, expGain: 0, moochCoin: 0, moochExp: 0, moochDishes: 0 };
+    const moochKey = 'mooch:' + gid;
+    const canMooch = options.mooch && !coolingDown('mooch:stage') && !coolingDown(moochKey);
+    if (!canMooch && options.cleanTrash === false) return out;
     let entered = false;
     try {
         await enterScene(gid, { isBot: options.isBot });
         entered = true;
-        const out: any = { hostGid: String(gid), cleanedCount: 0, expGain: 0, moochCoin: 0, moochExp: 0, moochDishes: 0 };
         if (options.cleanTrash !== false) {
             try {
                 const c = await cleanTrash(gid);
@@ -1291,8 +1294,7 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
                 out.expGain = c.expGain || 0;
             } catch { /* ignore */ }
         }
-        const moochKey = 'mooch:' + gid;
-        if (options.mooch && !coolingDown(moochKey)) {
+        if (canMooch) {
             try {
                 const m = await rpc(SOCIAL_SERVICE, 'MoochDish', 'MoochDishRequest', { host_gid: gid }, 'MoochDishReply', '餐厅好友蹭饭');
                 out.moochCoin = toNum(m?.coin);
@@ -1300,8 +1302,11 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
                 out.moochDishes = 1;
             } catch (err: any) {
                 out.moochError = String(err?.message || err);
-                if (/10546(12|07|05)/.test(out.moochError)) {
-                    rejectedUntil.set(moochKey, Date.now() + (/1054612/.test(out.moochError) ? 21600000 : 1800000));
+                const code = String(err?.code || '') + ' ' + out.moochError;
+                if (/\b1054605\b/.test(code)) {
+                    rejectedUntil.set('mooch:stage', Date.now() + 1800000);
+                } else if (/10546(12|07)/.test(code)) {
+                    rejectedUntil.set(moochKey, Date.now() + (/1054612/.test(code) ? 21600000 : 1800000));
                 }
             }
         }
