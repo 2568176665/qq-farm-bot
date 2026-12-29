@@ -10,21 +10,42 @@ withDefaults(defineProps<{
 const show = ref(false)
 const rootRef = ref<HTMLElement | null>(null)
 
+let hoverTimer: ReturnType<typeof setTimeout> | undefined
+let pinned = false
+let keyboardFocus = false
+
 function close() {
+  clearTimeout(hoverTimer)
+  pinned = false
   show.value = false
 }
 
 function toggle() {
-  show.value = !show.value
+  if (pinned)
+    return close()
+  clearTimeout(hoverTimer)
+  pinned = true
+  show.value = true
 }
 
-function onPointerEnter(event: PointerEvent) {
-  if (event.pointerType !== 'touch')
+function onFocus(event: FocusEvent) {
+  keyboardFocus = (event.currentTarget as HTMLElement).matches(':focus-visible')
+  if (keyboardFocus)
     show.value = true
 }
 
+function onBlur() {
+  keyboardFocus = false
+  close()
+}
+
+function onPointerEnter(event: PointerEvent) {
+  if (event.pointerType !== 'touch' && !show.value)
+    hoverTimer = setTimeout(() => { show.value = true }, 350)
+}
+
 function onPointerLeave(event: PointerEvent) {
-  if (event.pointerType !== 'touch')
+  if (event.pointerType !== 'touch' && !keyboardFocus && !pinned)
     close()
 }
 
@@ -42,19 +63,22 @@ watch(show, (open) => {
 })
 
 onBeforeUnmount(() => {
+  clearTimeout(hoverTimer)
   document.removeEventListener('click', onDocumentClick)
 })
 </script>
 
 <template>
   <span ref="rootRef" class="info-tooltip" @pointerenter="onPointerEnter" @pointerleave="onPointerLeave">
-    <NTooltip v-model:show="show" trigger="manual" placement="top" :delay="80">
+    <NTooltip v-model:show="show" trigger="manual" placement="top">
       <template #trigger>
         <button
           type="button"
           class="info-tooltip__btn"
           :aria-label="label"
           :aria-expanded="show"
+          @focus="onFocus"
+          @blur="onBlur"
           @click.stop="toggle"
           @keydown.esc.stop="close"
         >

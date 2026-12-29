@@ -289,7 +289,7 @@ const ranchFeedStages = [
                 <h4 class="text-sm text-ink font-bold">
                   {{ panel === 'strategy' ? '养殖策略' : '日常牧场' }}
                 </h4>
-                <InfoTooltip text="{{ panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励' }}" label="卡片说明" />
+                <InfoTooltip :text="panel === 'strategy' ? '按窝和棚的空位补栏' : '管理生产、收获、补栏与每日奖励'" label="卡片说明" />
               </div>
             </div>
           </div>
