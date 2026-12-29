@@ -111,7 +111,7 @@ const points = computed(() => {
           :fill-opacity="pt.unlocked ? 0.8 : 1"
           :stroke="pt.selected ? 'var(--ui-ink, #222)' : (pt.unlocked ? 'var(--theme-primary, #18a058)' : 'var(--ui-subtle, #9ca3af)')"
           :stroke-width="pt.selected ? 2 : 1.2"
-          class="cursor-pointer transition-all"
+          class="cursor-pointer transition-[r,fill,fill-opacity,stroke,stroke-width]"
           @mouseenter="hovered = pt.row"
           @mouseleave="hovered = null"
           @click="emit('toggle', pt.row)"

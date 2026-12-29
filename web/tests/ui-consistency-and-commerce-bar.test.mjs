@@ -115,3 +115,16 @@ test("一致性补充：多选框方形、活动卡不直显原始 ID 与 2099 �
   const seedIdx = settings.indexOf("背包种子优先顺序")
   assert.ok(settings.slice(seedIdx - 600, seedIdx).includes("bg-surface-inset"), "背包种子优先顺序卡片不应再用警告黄底")
 })
+
+test('进度条、散点与推送标签仅过渡各自变化的属性', () => {
+  for (const [component, transition] of [
+    ['FarmPanel', 'transition-[width]'],
+    ['restaurant/RestaurantSlotsPanel', 'transition-[width]'],
+    ['analytics/CropScatterChart', 'transition-[r,fill,fill-opacity,stroke,stroke-width]'],
+    ['settings/QQBotPushSettings', 'transition: border-color .15s, background-color .15s, color .15s'],
+  ]) {
+    const source = read('src/components/' + component + '.vue')
+    assert.doesNotMatch(source, /transition-all\b|transition:\s*all\b/, component)
+    assert.ok(source.includes(transition), component)
+  }
+})

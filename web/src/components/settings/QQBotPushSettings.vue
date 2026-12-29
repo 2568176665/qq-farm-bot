@@ -1066,7 +1066,7 @@ function toggleAccountUser(accountId: string, openid: string, checked: boolean) 
   font-size: 12px;
   line-height: 1.25rem;
   color: rgb(107 114 128);
-  transition: all .15s;
+  transition: border-color .15s, background-color .15s, color .15s;
   white-space: nowrap;
 }
 .detail-chip:hover { border-color: rgb(156 163 175); }

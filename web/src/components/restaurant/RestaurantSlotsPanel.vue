@@ -88,7 +88,7 @@ async function autoReplace() {
           </div>
           <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-surface3">
             <div
-              class="h-full rounded-full bg-success transition-all"
+              class="h-full rounded-full bg-success transition-[width]"
               :style="{ width: `${slot.recipeId && slot.maxStock > 0 ? Math.min(100, Math.round((slot.stock / slot.maxStock) * 100)) : 0}%` }"
             />
           </div>

@@ -1090,7 +1090,7 @@ onUnmounted(() => {
                 </NButton>
               </div>
               <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface2" role="progressbar" :aria-valuenow="batchProgressPercent" aria-valuemin="0" aria-valuemax="100" aria-label="批量务农进度">
-                <i class="block h-full bg-success transition-all" :style="{ width: `${batchProgressPercent}%` }" />
+                <i class="block h-full bg-success transition-[width]" :style="{ width: `${batchProgressPercent}%` }" />
               </div>
             </template>
             <div v-else class="flex flex-wrap items-center justify-between gap-2">
