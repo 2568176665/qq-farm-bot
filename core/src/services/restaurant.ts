@@ -713,11 +713,14 @@ async function enterFriendScene(hostGid: number, options: { isBot?: boolean } = 
         if (options.isBot !== undefined || (code !== 1000020 && !/\bcode=1000020\b/.test(String(err?.message || '')))) throw err;
         try {
             await enterScene(hostGid, { isBot: true });
+        } catch (retryErr: any) {
+            const retryCode = Number(retryErr?.code ?? retryErr?.errorCode);
+            if (retryCode === 1000020 || /\bcode=1000020\b/.test(String(retryErr?.message || ''))) throw err;
             botSceneGids.add(hostGid);
-            return true;
-        } catch {
-            throw err;
+            throw retryErr;
         }
+        botSceneGids.add(hostGid);
+        return true;
     }
 }
 
@@ -730,18 +733,16 @@ async function visitFriendAndCleanTrash(hostGid: number | string, options: { isB
     try {
         enteredBot = await enterFriendScene(gid, options);
         entered = true;
-        try {
-            const result = await cleanTrash(gid);
-            return { hostGid: String(gid), ...result };
-        } catch (err: any) {
-            const detail = String(err?.errorMessage || err?.error_message || err?.message || err);
-            const message = `好友 ${gid}：${detail}`;
-            const code = err?.code ?? err?.errorCode;
-            throw Object.assign(new Error(message), {
-                errorMessage: message,
-                ...(code !== undefined && code !== null ? { code, errorCode: code } : {}),
-            });
-        }
+        const result = await cleanTrash(gid);
+        return { hostGid: String(gid), ...result };
+    } catch (err: any) {
+        const detail = String(err?.errorMessage || err?.error_message || err?.message || err);
+        const message = `好友 ${gid}：${detail}`;
+        const code = err?.code ?? err?.errorCode;
+        throw Object.assign(new Error(message), {
+            errorMessage: message,
+            ...(code !== undefined && code !== null ? { code, errorCode: code } : {}),
+        });
     } finally {
         if (entered) {
             try { await leaveScene(gid, { isBot: enteredBot }); } catch { /* 忽略退出失败 */ }

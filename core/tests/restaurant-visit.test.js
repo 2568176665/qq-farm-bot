@@ -34,13 +34,13 @@ function reset(handlerImpl) {
     handler = handlerImpl;
 }
 
-test('BOT 好友 EnterScene 参数错误时自动带 BOT 标记重试并缓存，未建餐厅错误标明好友身份', async () => {
+test('BOT 好友自动带 BOT 标记重试并缓存，EnterScene 返回未建餐厅时透出真实原因而非首次参数错误', async () => {
     reset(async (_service, method, payload) => {
         if (method === 'EnterScene' && !payload.host_type_or_bot) {
             throw Object.assign(new Error('gamepb.visitpb.VisitService.EnterScene code=1000020 请求参数错误'), { code: 1000020 });
         }
-        if (method === 'CleanTrash') {
-            throw Object.assign(new Error('gamepb.xpb.S.CleanTrash code=1054003 餐厅未创建'), { code: 1054003, errorMessage: '餐厅未创建' });
+        if (method === 'EnterScene') {
+            throw Object.assign(new Error('gamepb.visitpb.VisitService.EnterScene code=1054003 餐厅未创建'), { code: 1054003, errorMessage: '餐厅未创建' });
         }
         return {};
     });
@@ -48,13 +48,12 @@ test('BOT 好友 EnterScene 参数错误时自动带 BOT 标记重试并缓存�
     let caught;
     await assert.rejects(restaurant.visitFriendAndCleanTrash(10001), err => { caught = err; return true; });
     assert.equal(caught.message, '好友 10001：餐厅未创建');
+    assert.equal(caught.code, 1054003);
     const enters = calls.filter(c => c.method === 'EnterScene');
-    const leaves = calls.filter(c => c.method === 'LeaveScene');
     assert.equal(enters.length, 2);
     assert.equal(enters[0].payload.host_type_or_bot, undefined);
     assert.equal(enters[1].payload.host_type_or_bot, 1);
-    assert.equal(leaves.length, 1);
-    assert.equal(leaves[0].payload.host_type_or_bot, 1);
+    assert.equal(calls.filter(c => c.method === 'LeaveScene').length, 0, '未进入场景不应发 LeaveScene');
 
     let body, status = 200;
     handleApiError({ status: code => { status = code; return { json: value => { body = value; } }; }, json: value => { body = value; } }, caught);
@@ -64,8 +63,21 @@ test('BOT 好友 EnterScene 参数错误时自动带 BOT 标记重试并缓存�
 
     calls.length = 0;
     await assert.rejects(restaurant.visitFriendAndCleanTrash(10001));
-    assert.equal(calls.filter(c => c.method === 'EnterScene').length, 1, '已识别的 BOT 后续不再先发真人参数');
+    assert.equal(calls.filter(c => c.method === 'EnterScene').length, 1, '服务端已接受 BOT 参数后应缓存标记');
     assert.equal(calls.find(c => c.method === 'EnterScene').payload.host_type_or_bot, 1);
+});
+
+test('BOT 好友进入场景后清理失败仍退出 BOT 会话并标明好友身份', async () => {
+    reset(async (_service, method) => {
+        if (method === 'CleanTrash') {
+            throw Object.assign(new Error('code=1054003 餐厅未创建'), { code: 1054003, errorMessage: '餐厅未创建' });
+        }
+        return {};
+    });
+    await assert.rejects(restaurant.visitFriendAndCleanTrash(10002, { isBot: true }), err => err.message === '好友 10002：餐厅未创建');
+    const leaves = calls.filter(c => c.method === 'LeaveScene');
+    assert.equal(leaves.length, 1);
+    assert.equal(leaves[0].payload.host_type_or_bot, 1);
 });
 
 test('真人好友串门不触发 BOT 重试，非参数错误也不重试', async () => {
