@@ -407,7 +407,8 @@ function appendMissingSceneWindows(windows: readonly any[], activities: Readonly
         for (const item of members) {
             const header = item?.activity;
             const id = int64String(header?.activity_id);
-            const name = String(header?.name || '').trim();
+            const name = String(header?.name || '').trim()
+                || pendingContent.activities.find(entry => entry.activityIds.includes(id))?.name;
             if (!/^[1-9]\d{0,18}$/.test(id) || !name || name.length > 100 || /[<>{}]/.test(name)) continue;
             const beginTime = toTimeSec(header?.begin_time);
             const endTime = toTimeSec(header?.end_time);

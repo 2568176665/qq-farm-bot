@@ -68,3 +68,14 @@ test('场景独有活动补进目录并提取安全规则，但不匹配未接�
     assert.equal(added.rulesSource, 'activity');
     assert.doesNotMatch(JSON.stringify(directory), /私有信息/);
 });
+
+test('新手红包只在账号收到活动时展示，组和子活动合并且保留服务端名称', () => {
+    const list = windows => buildActivityDirectory(windows, null, null, null, null);
+    assert.equal(list([]).some(row => row.name === '新手红包'), false);
+    const ids = ['2026123100', '2026123101'];
+    const rows = list(ids.map(id => ({ id, beginTime: 100, endTime: 200 })));
+    assert.deepEqual(rows.find(row => row.name === '新手红包').activityIds, ids);
+    const scene = appendMissingSceneWindows([], [{ activity: { activity_id: ids[1], begin_time: 100, end_time: 200 } }]);
+    assert.equal(scene[0].name, '新手红包');
+    assert.equal(list([{ ...scene[0], name: '专属红包' }]).find(row => row.id === ids[1]).name, '专属红包');
+});
