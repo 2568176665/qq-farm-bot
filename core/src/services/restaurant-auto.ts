@@ -70,6 +70,8 @@ const lastSkipLogKey = { value: '' };
 
 const claimedInviteTiers = new Set<number>();
 
+let lastRun: Record<string, unknown> | null = null;
+
 async function checkRestaurantTick(automation: any = {}): Promise<any> {
     const restaurant = require('./restaurant');
     const activity = require('./restaurant-activity');
@@ -95,6 +97,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
                 lastSkipLogKey.value = 'no-restaurant';
                 log('餐厅', '餐厅自动化已跳过：尚未创建餐厅（需先在官方客户端完成开店）', { module: 'restaurant', result: 'skipped' });
             }
+            lastRun = { at: Date.now(), reason: summary.reason };
             return summary;
         }
     } catch (err: any) {
@@ -102,6 +105,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         summary.ok = false;
         summary.reason = err?.message || '餐厅数据读取失败';
         log('餐厅', `餐厅自动化跳过：${summary.reason}`, { module: 'restaurant', result: 'error' });
+        lastRun = { at: Date.now(), reason: summary.reason };
         return summary;
     }
     lastSkipLogKey.value = '';
@@ -189,6 +193,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     if (automation?.restaurant_auto_recall_study === true) {
         try {
             summary.study = await restaurant.runStudyMaintenance();
+            if (summary.study.failedCount) summary.errors.push(`学艺召回失败 ${summary.study.failedCount} 条`);
         } catch (err: any) {
             summary.errors.push(`学艺召回失败: ${err?.message || err}`);
         }
@@ -260,6 +265,15 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     }
 
     const b = summary.business || {};
+    lastRun = {
+        at: Date.now(),
+        created: b.createdOrders || 0,
+        settled: b.settledCount || 0,
+        restock: b.restocked ? '已补货' : b.restockSkippedReason,
+        furniture: summary.placedFurniture?.reason,
+        pendingStudy: summary.study?.pendingCount || 0,
+        errors: summary.errors.length,
+    };
     log(
         '餐厅',
         `餐厅自动化本轮结束：结算 ${b.settledCount || 0} 单(+${b.settledGold || 0}金/+${b.settledExp || 0}经验)、建单 ${b.createdOrders || 0}、补货${b.restocked ? '成功' : '未执行'}、清自己垃圾 ${b.cleanedTrash || 0}${summary.errors.length ? `、异常 ${summary.errors.length}` : ''}`,
@@ -269,6 +283,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
 }
 
 module.exports = {
+    getLastRestaurantRun: () => lastRun,
     RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT,
     RESTAURANT_AUTO_INTERVAL_MINUTES_MIN,
     RESTAURANT_AUTO_INTERVAL_MINUTES_MAX,

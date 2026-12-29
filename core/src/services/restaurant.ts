@@ -806,6 +806,8 @@ async function getRestaurantOverview(): Promise<any> {
         staff: staff?.members || restaurant.staff,
         maxStaffCount: staff?.maxStaffCount || 3,
         buff: staff?.buff || null,
+        lowStockSlotCount: plan.findSlotsNeedingRestock(restaurant.slots).length,
+        lastAutomation: require('./restaurant-auto').getLastRestaurantRun(),
         slots: restaurant.slots,
         mainSlots: restaurant.mainSlots,
         sideSlots: restaurant.sideSlots,
@@ -1247,29 +1249,52 @@ async function autoUseTakeout(maxCount = 5): Promise<any> {
     return { ok: true, usedCount: count, result: reply };
 }
 
+function studyKey(d: any): string {
+    return ['study', d.dispatchId, d.hostGid, d.courseId, d.endTimeMs].join(':');
+}
+
 /**
  * 学艺结算与召回（社区实现 yinyouzhu：完成学习后 RecallStudy；有未付学费则 PayStudyTuition）。
  * 本地抓包实证课程 300 秒到期（end_time_ms）。仅在到期后且未召回时执行。
  */
 async function runStudyMaintenance(): Promise<any> {
-    const res = await getStudyDispatches().catch(() => ({ dispatches: [] }));
-    const list = res?.dispatches || [];
+    const { dispatches } = await getStudyDispatches();
     const now = Date.now();
-    const recalled: number[] = [];
-    for (const d of list) {
-        const id = Number(d.dispatchId);
-        const endMs = Number(d.endTimeMs || 0);
-        const finished = (endMs > 0 && endMs <= now + 10000) || Number(d.status) === 2;
-        if (!finished || id <= 0) continue;
+    const requested = new Map<string, number>();
+    let pendingCount = 0;
+    let failedCount = 0;
+    for (const d of dispatches) {
+        const id = d.dispatchId;
+        if (!(id > 0) || !(d.endTimeMs > 0 && d.endTimeMs <= now || d.status === 2)) continue;
+        const key = studyKey(d);
+        if (coolingDown(key)) {
+            pendingCount++;
+            continue;
+        }
         try {
             await rpc(STUDY_SERVICE, 'PayStudyTuition', 'PayStudyTuitionRequest', { dispatch_id: id }, 'PayStudyTuitionReply', '餐厅支付学艺学费');
         } catch { /* 无待付学费时忽略 */ }
         try {
             await rpc(STUDY_SERVICE, 'RecallStudy', 'RecallStudyRequest', { dispatch_id: id }, 'RecallStudyReply', '餐厅召回学艺');
-            recalled.push(id);
-        } catch { /* 已召回忽略 */ }
+        } catch {
+            failedCount++;
+            continue;
+        }
+        requested.set(key, id);
+        rejectedUntil.set(key, Date.now() + 1800000);
     }
-    return { ok: true, recalledCount: recalled.length, recalled };
+    const recalled: number[] = [];
+    if (requested.size) {
+        const remaining = new Set((await getStudyDispatches()).dispatches.map(studyKey));
+        for (const [key, id] of requested) {
+            if (remaining.has(key)) pendingCount++;
+            else {
+                recalled.push(id);
+                rejectedUntil.delete(key);
+            }
+        }
+    }
+    return { ok: !failedCount, recalledCount: recalled.length, recalled, pendingCount, failedCount };
 }
 
 /**
