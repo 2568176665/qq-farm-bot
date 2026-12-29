@@ -20,6 +20,7 @@ const options = useRestaurantCycleOptions()
 const trialRecipeId = ref<number | null>(null)
 const trialMaterialIds = ref('')
 
+const trialIngredients = computed(() => store.dishCatalog?.dishes?.find((dish: any) => dish.recipeId === trialRecipeId.value)?.candidateIngredients || [])
 const recipes = computed<any[]>(() => store.overview?.recipes || [])
 const dishNameMap = computed(() => buildDishNameMap(store.dishCatalog))
 
@@ -120,7 +121,7 @@ async function researchStep() {
                 {{ recipeKindLabel(r.recipeId) }}
               </td>
               <td class="py-1.5 pr-2">
-                {{ recipeStatusLabel(r.status) }}
+                {{ r.status === 1 && r.trialPassed ? '可研究' : recipeStatusLabel(r.status) }}
               </td>
               <td class="py-1.5 pr-2 tabular-nums">
                 {{ r.researchEndMs ? formatTime(r.researchEndMs) : '-' }}
@@ -157,6 +158,9 @@ async function researchStep() {
       </p>
       <div v-if="trialRecipeId" class="mt-2 flex flex-wrap items-center gap-2 border border-info-border rounded-xl p-2">
         <span class="text-xs text-ink-2">「{{ formatDishName(trialRecipeId, dishNameMap) }}」试菜食材（2 个 ID，逗号分隔）</span>
+        <p v-if="trialIngredients.length" class="w-full text-xs text-ink-2">
+          候选食材：{{ trialIngredients.map((item: any) => `${item.name}（${item.id}）`).join('、') }}
+        </p>
         <BaseInput v-model="trialMaterialIds" placeholder="如 40099,40065" class="w-48" />
         <BaseButton size="sm" variant="primary" :loading="store.actionLoading === 'trial'" @click="submitTrial">
           提交试菜

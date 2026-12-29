@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRestaurantStore } from '@/stores/restaurant'
-import { formatTime, itemName } from './restaurant-shared'
+import { buildDishNameMap, formatDishName, formatTime, useRestaurantNow } from './restaurant-shared'
 
 const store = useRestaurantStore()
+const now = useRestaurantNow()
+const dishNames = computed(() => buildDishNameMap({ dishes: store.overview?.dishCatalog }))
 const staff = computed<any[]>(() => store.overview?.staff || [])
 const maxStaffCount = computed(() => store.overview?.maxStaffCount || 3)
 const studyDispatches = computed<any[]>(() => store.overview?.studyDispatches || [])
@@ -36,8 +38,13 @@ const studyDispatches = computed<any[]>(() => store.overview?.studyDispatches ||
       </h3>
       <div v-if="studyDispatches.length" class="mt-3 space-y-2">
         <div v-for="d in studyDispatches" :key="d.dispatchId" class="border border-info-border rounded-xl px-3 py-2 text-xs text-ink-2">
-          好友 {{ d.hostGid }} · 课程 {{ d.courseId }} · 结束 {{ formatTime(d.endTimeMs) }}
-          <span class="text-ink-3">（受托方 300 秒，奖励预览 {{ itemName(d.rewardPreview?.id || 1034) }}×{{ d.rewardPreview?.count || 0 }}）</span>
+          {{ d.courseId ? formatDishName(d.courseId, dishNames) : '未知课程' }} · 好友 {{ d.hostGid }}
+          <p v-if="d.endTimeMs" class="mt-1">
+            {{ d.endTimeMs <= now ? '已到期，仍在外派列表' : '预计结束' }} · {{ formatTime(d.endTimeMs) }}
+          </p>
+          <p v-if="d.totalValue > 0">
+            进度 {{ d.progressValue }} / {{ d.totalValue }}
+          </p>
         </div>
       </div>
       <p v-else class="mt-2 text-xs text-ink-3">

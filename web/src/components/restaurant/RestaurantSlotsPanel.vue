@@ -75,6 +75,9 @@ async function autoReplace() {
         </div>
       </div>
 
+      <p class="mt-2 text-xs text-ink-3">
+        智能补货在已上架菜品库存低于 20 份时触发，容量不足 20 份时以容量为准。空槽位需先上架菜品。
+      </p>
       <div class="grid grid-cols-1 mt-3 gap-2.5 sm:grid-cols-2">
         <div v-for="slot in slots" :key="slot.slotId" class="border border-line rounded-xl bg-surface1 p-3">
           <div class="flex items-center justify-between">

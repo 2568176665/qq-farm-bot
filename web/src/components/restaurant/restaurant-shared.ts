@@ -40,7 +40,8 @@ export function stateLabel(state: number): string {
 
 export function recipeStatusLabel(status: number): string {
   switch (status) {
-    case 1: return '待试菜/可研究'
+    case 0: return '暂无研究进度'
+    case 1: return '待试菜'
     case 2: return '已掌握'
     case 4: return '研究中'
     default: return `状态 ${status}`

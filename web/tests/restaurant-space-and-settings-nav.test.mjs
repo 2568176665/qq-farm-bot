@@ -66,6 +66,7 @@ test('餐厅概览页精简为概览布局，其余模块拆分至独立分页�
 
 test('餐厅概览与全部拆分组件可被 Vue SFC 编译器无错编译', () => {
   const files = [
+    'src/views/Settings.vue',
     'src/views/Restaurant.vue',
     'src/views/RestaurantSpace.vue',
     'src/components/restaurant/RestaurantGate.vue',
@@ -99,4 +100,45 @@ test('面板用户与访问令牌不在侧栏，在设置页系统设置渲染',
   const settings = read('src/views/Settings.vue')
   assert.match(settings, /PanelUserTokenCards/)
   assert.match(settings, /limitedSpaceTabs/)
+})
+
+async function renderPanel(name, data) {
+  const { createSSRApp } = requireFromWeb('vue')
+  const { renderToString } = requireFromWeb('vue/server-renderer')
+  const filename = 'src/components/restaurant/' + name + '.vue'
+  const { descriptor } = parse(read(filename))
+  const { code } = compileTemplate({
+    source: descriptor.template.content, filename, id: name,
+    compilerOptions: { mode: 'function', prefixIdentifiers: true },
+  })
+  const render = new Function('Vue', code)(requireFromWeb('vue'))
+  const app = createSSRApp({ render, setup: () => data })
+  for (const component of ['BaseBadge', 'BaseButton'])
+    app.component(component, { render: () => null })
+  return renderToString(app)
+}
+
+test('学艺到期保留记录并显示课程名，不虚构零金币奖励', async () => {
+  const html = await renderPanel('RestaurantStaffPanel', {
+    staff: [], maxStaffCount: 4, now: 2000, dishNames: new Map(),
+    formatTime: () => '昨天', formatDishName: () => '醋熘白菜',
+    studyDispatches: [{ dispatchId: 1, courseId: 1902003, endTimeMs: 1000 }],
+  })
+  assert.match(html, /醋熘白菜/)
+  assert.match(html, /已到期，仍在外派列表/)
+  assert.doesNotMatch(html, /金币×0/)
+})
+
+test('相聚按实际档位渲染邀请人数、门槛和缺失奖励', async () => {
+  const html = await renderPanel('RestaurantActivityPanel', {
+    kind: 'reunion', store: {}, itemName: () => '餐厅金币',
+    reunion: { available: true, invited: 3, tiers: [
+      { tierId: 101, threshold: 2, reward: { id: 1034, count: 50 } },
+      { tierId: 115, threshold: 4, reward: null },
+    ] },
+  })
+  assert.match(html, /已邀请 3 人/)
+  assert.match(html, /档位 101 · 邀请 2 人/)
+  assert.match(html, /餐厅金币 × 50/)
+  assert.match(html, /奖励详情未提供/)
 })

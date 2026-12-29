@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   computeExpNextHint,
   formatNum,
+  formatTime,
   useRestaurantCycleOptions,
   useRestaurantLoader,
   useRestaurantNow,
@@ -27,13 +28,13 @@ const overview = computed(() => store.overview)
 const restaurant = computed(() => overview.value?.restaurant || null)
 const tables = computed<any[]>(() => overview.value?.tables || [])
 const activeOrders = computed<any[]>(() => overview.value?.activeOrders || [])
-const slots = computed<any[]>(() => overview.value?.slots || [])
+const lastRun = computed(() => overview.value?.lastAutomation)
 const recipes = computed<any[]>(() => overview.value?.recipes || [])
 const items = computed<any[]>(() => overview.value?.items || [])
 const expHint = computed(() => computeExpNextHint(restaurant.value))
 
 const dueOrderCount = computed(() => activeOrders.value.filter(o => Number(o.endMs || 0) <= now.value + 10000).length)
-const lowStockSlotCount = computed(() => slots.value.filter(s => s.recipeId && Number(s.stock || 0) < Number(s.maxStock || 0)).length)
+const lowStockSlotCount = computed(() => overview.value?.lowStockSlotCount ?? '—')
 const researchableCount = computed(() => recipes.value.filter(r => r.status === 1).length)
 
 const openTask = computed(() => store.activity?.openTask || null)
@@ -58,8 +59,8 @@ const statusTiles = computed(() => [
 
 const todoItems = computed(() => [
   { key: 'orders', label: '到期可结算', icon: 'i-carbon-receipt text-warning', value: dueOrderCount.value, to: '/restaurant/personal?tab=tables' },
-  { key: 'slots', label: '槽位待补货', icon: 'i-carbon-grid text-info', value: lowStockSlotCount.value, to: '/restaurant/personal?tab=slots' },
-  { key: 'recipes', label: '可研究菜谱', icon: 'i-carbon-chemistry text-success', value: researchableCount.value, to: '/restaurant/illustrated?tab=progress' },
+  { key: 'slots', label: '低库存槽位', icon: 'i-carbon-grid text-info', value: lowStockSlotCount.value, to: '/restaurant/personal?tab=slots' },
+  { key: 'recipes', label: '待试菜或研究', icon: 'i-carbon-chemistry text-success', value: researchableCount.value, to: '/restaurant/illustrated?tab=progress' },
   { key: 'open-task', label: '开业可领取', icon: 'i-carbon-task text-accent', value: claimableOpenTasks.value, to: '/restaurant/activity?tab=open-task' },
   { key: 'boom-order', label: '爆单可领取', icon: 'i-carbon-chart-line-smooth text-warning', value: claimableBoomTiers.value, to: '/restaurant/activity?tab=boom-order' },
   { key: 'friends', label: '好友串门', icon: 'i-carbon-user-multiple text-info', value: null, to: '/restaurant/friends' },
@@ -186,6 +187,27 @@ async function placeNewFurniture() {
               <strong class="ov-tile__value">{{ item.value }}</strong>
             </div>
           </div>
+          <div v-if="lastRun" class="mt-3 text-xs text-ink-2 space-y-1">
+            <p>最近自动经营 · {{ formatTime(lastRun.at) }}</p>
+            <p v-if="lastRun.reason">
+              {{ lastRun.reason }}
+            </p>
+            <template v-else>
+              <p>本轮建单 {{ lastRun.created }}，结算 {{ lastRun.settled }}<span v-if="lastRun.errors">，异常 {{ lastRun.errors }} 项，请查看运行日志</span></p>
+              <p v-if="lastRun.restock">
+                {{ lastRun.restock }}
+              </p>
+              <p v-if="overview?.newFurniture && lastRun.furniture">
+                家具摆放：{{ lastRun.furniture }}
+              </p>
+              <p v-if="lastRun.pendingStudy">
+                学艺召回待确认 {{ lastRun.pendingStudy }} 条，稍后自动复查
+              </p>
+            </template>
+          </div>
+          <p v-else class="mt-3 text-xs text-ink-3">
+            本次运行暂无自动经营记录
+          </p>
         </section>
       </div>
 

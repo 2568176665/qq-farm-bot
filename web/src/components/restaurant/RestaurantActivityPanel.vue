@@ -198,13 +198,19 @@ async function claimBoomTiers() {
         </BaseButton>
       </div>
       <p class="mt-1 text-xs text-ink-3">
-        展示邀请好友进度与身份礼包奖励预览；邀请好友及领取请在官方客户端内操作。
+        已邀请 {{ reunion?.invited ?? '—' }} 人。请在官方客户端确认领取状态。
       </p>
-      <div v-if="reunion?.tiers?.length" class="mt-3 flex flex-wrap gap-2">
-        <BaseBadge v-for="g in [100, 110, 120]" :key="g" tone="neutral">
-          档位 {{ g }}~{{ g + 9 }}：奖励 {{ itemName(reunion.tiers.find((t: any) => t.tierId === g)?.reward?.id || 0) }}
-        </BaseBadge>
-      </div>
+      <details v-if="reunion?.tiers?.length" class="mt-3 text-xs text-ink-2">
+        <summary class="cursor-pointer">
+          查看各档邀请条件和奖励
+        </summary>
+        <ul class="mt-2 space-y-1">
+          <li v-for="tier in reunion.tiers" :key="tier.tierId">
+            档位 {{ tier.tierId }} · {{ tier.threshold > 0 ? `邀请 ${tier.threshold} 人` : '条件未提供' }}
+            · {{ tier.reward?.id && tier.reward.count > 0 ? `${itemName(tier.reward.id)} × ${tier.reward.count}` : '奖励详情未提供' }}
+          </li>
+        </ul>
+      </details>
       <p v-if="reunion?.groupGifts?.length" class="mt-2 text-xs text-ink-2">
         身份礼包：{{ reunion.groupGifts.map((g: any) => `组${g.groupId}→${itemName(g.reward?.id || 0)}×${g.reward?.count || 0}（${Math.round((g.durationSec || 0) / 86400)}天）`).join('；') }}
       </p>

@@ -196,6 +196,8 @@ function scrollToPasswordCard(highlight = false) {
   })
 }
 
+const initializingSettings = ref(true)
+
 onMounted(async () => {
   // 系统配置优先并发启动，不被账号列表或策略设置的串行等待/异常阻断
   const systemConfigPromise = loadSystemConfig()
@@ -221,6 +223,9 @@ onMounted(async () => {
   catch (e: any) {
     console.error('加载账号策略设置失败:', e)
     settingsLoadError.value = getApiErrorMessage(e, '账号设置加载失败')
+  }
+  finally {
+    initializingSettings.value = false
   }
 
   await systemConfigPromise
@@ -2864,7 +2869,7 @@ onBeforeUnmount(() => {
             </h3>
           </div>
 
-          <div v-if="settingsLoading" class="py-4 text-center text-ink-3">
+          <div v-if="settingsLoading || (isRestaurantSpace && initializingSettings)" class="py-4 text-center text-ink-3">
             <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
             <p>加载中…</p>
           </div>
