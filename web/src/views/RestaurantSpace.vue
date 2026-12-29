@@ -54,7 +54,7 @@ const current = computed(() => tabs.value.find(tab => tab.key === route.query.ta
 
 const { autoRefresh, currentAccountId, loadAll } = useRestaurantLoader({
   loadCatalog: true,
-  loadActivity: true,
+  loadActivity: section.value === 'activity',
 })
 
 function selectTab(key: string) {

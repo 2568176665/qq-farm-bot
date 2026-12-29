@@ -45,6 +45,24 @@ test('刷新从概览更新菜谱进度，不重复拉取菜谱', async () => {
   assert.equal(store.dishCatalog.dishes[0].status, 2)
 })
 
+test('未加载活动的页面手动操作只刷新概览，写请求超时覆盖互斥锁等待', async () => {
+  const gets = [], posts = []
+  const store = setup({
+    get: async (url) => { gets.push(url); return ok({ available: true }) },
+    post: async (url, body, config) => { posts.push([url, config]); return ok({ visited: true }) },
+  })
+  await store.runAction('visit', '/api/restaurant/visit-friend', { hostGid: '10001' })
+  assert.deepEqual(gets, ['/api/restaurant/overview'])
+  assert.equal(posts[0][1].timeout, 35000)
+  await store.fetchActivity('1')
+  gets.length = 0
+  await store.runAction('clean', '/api/restaurant/trash/clean', {})
+  assert.deepEqual(gets, ['/api/restaurant/overview', '/api/restaurant/activity'])
+  gets.length = 0
+  await store.refreshAll('1', false)
+  assert.deepEqual(gets, ['/api/restaurant/overview'])
+})
+
 test('切换账号后旧操作不会覆盖新账号或发起旧账号刷新', async () => {
   let finish
   let requests = 0
@@ -108,6 +126,23 @@ test('满仓和空槽不补货，部分库存只补缺口，零换菜有反馈',
   assert.equal(p.calls[0][2].count, 11)
   await p.autoReplace()
   assert.equal(p.messages.at(-1), '本次未更换菜品')
+})
+
+test('补货提示展示实际份数与扣费，库存未增长时不误报成功', async () => {
+  const res = { slots: [{ slotId: 4, stock: 1371 }, { slotId: 1, stock: 500 }], cost: { id: 1034, count: 14596 } }
+  const p = panel('Slots', 'restockSlot, restockAll', res)
+  await p.restockSlot({ slotId: 4, recipeId: 1900001, stock: 432, maxStock: 1375 })
+  assert.equal(p.messages[0], '成功槽位 4 已补货：补货 939 份，消耗 14,596 餐厅金币')
+  p.store.overview.slots = [{ slotId: 1, stock: 400 }, { slotId: 4, stock: 500 }]
+  await p.restockAll()
+  assert.equal(p.messages[1], '成功一键补货完成：补货 971 份，消耗 14,596 餐厅金币')
+
+  const unchanged = panel('Slots', 'restockSlot', { slots: [{ slotId: 4, stock: 432 }], cost: null })
+  await unchanged.restockSlot({ slotId: 4, recipeId: 1900001, stock: 432, maxStock: 1375 })
+  assert.deepEqual(unchanged.messages, ['槽位 4 未确认库存增长，请刷新核对'])
+  const noop = panel('Slots', 'restockAll', { slots: [], cost: null })
+  await noop.restockAll()
+  assert.deepEqual(noop.messages, ['本次未补货（库存充足或无需补货）'])
 })
 
 test('两个研发入口都显示未发起原因', async () => {

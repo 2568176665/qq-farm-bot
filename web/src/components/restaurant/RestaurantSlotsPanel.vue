@@ -17,27 +17,54 @@ onMounted(() => {
     void store.fetchDishCatalog(store.accountId)
 })
 
+function restockMessage(label: string, added: number, cost: number) {
+  const costText = cost > 0 ? `，消耗 ${cost.toLocaleString()} 餐厅金币` : ''
+  return `${label}：补货 ${added} 份${costText}`
+}
+
 async function restockAll() {
+  const before = new Map(slots.value.map(s => [Number(s.slotId), Number(s.stock || 0)]))
   const res = await store.runAction('restock', '/api/restaurant/restock', {})
-  if (res)
-    toast.success('已发起一键补货')
-  else if (store.actionError)
+  if (res) {
+    const updated = Array.isArray(res.slots) ? res.slots : []
+    const added = updated.reduce((sum: number, s: any) => sum + Math.max(0, Number(s.stock || 0) - (before.get(Number(s.slotId)) || 0)), 0)
+    const cost = Math.abs(Number(res.cost?.count || 0))
+    if (added > 0 || cost > 0) {
+      toast.success(restockMessage('一键补货完成', added, cost))
+    }
+    else {
+      toast.info('本次未补货（库存充足或无需补货）')
+    }
+  }
+  else if (store.actionError) {
     toast.error(store.actionError)
+  }
 }
 
 async function restockSlot(slot: any) {
   const missing = Number(slot.maxStock || 0) - Number(slot.stock || 0)
   if (!slot.recipeId || !(missing > 0))
     return
+  const beforeStock = Number(slot.stock || 0)
   const res = await store.runAction(`restock-${slot.slotId}`, '/api/restaurant/restock', {
     slotId: slot.slotId,
     recipeId: slot.recipeId,
     count: missing,
   })
-  if (res)
-    toast.success(`槽位 ${slot.slotId} 已补货`)
-  else if (store.actionError)
+  if (res) {
+    const updated = (res.slots || []).find((s: any) => Number(s.slotId) === Number(slot.slotId))
+    const cost = Math.abs(Number(res.cost?.count || 0))
+    const added = updated ? Math.max(0, Number(updated.stock || 0) - beforeStock) : (cost > 0 ? missing : 0)
+    if (added > 0 || cost > 0) {
+      toast.success(restockMessage(`槽位 ${slot.slotId} 已补货`, added, cost))
+    }
+    else {
+      toast.warning(`槽位 ${slot.slotId} 未确认库存增长，请刷新核对`)
+    }
+  }
+  else if (store.actionError) {
     toast.error(store.actionError)
+  }
 }
 
 async function replaceDish(slot: any) {

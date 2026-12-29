@@ -39,7 +39,7 @@ const available = computed(() => !!overview.value?.available)
       <BaseSwitch
         :model-value="autoRefresh"
         label="每 30 秒自动刷新"
-        @update:model-value="emit('update:autoRefresh', $event)"
+        @update:model-value="emit('update:autoRefresh', $event ?? false)"
       />
       <BaseButton variant="secondary" size="sm" :loading="store.loading" :disabled="!connected" @click="emit('refresh')">
         <span class="i-carbon-renew mr-1.5 text-sm" />

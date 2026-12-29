@@ -136,9 +136,9 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     }
   }
 
-  async function refreshAll(account?: string) {
+  async function refreshAll(account?: string, withActivity = true) {
     await fetchOverview(account)
-    if ((!account || account === accountId.value) && overview.value?.available)
+    if (withActivity && (!account || account === accountId.value) && overview.value?.available)
       await fetchActivity(account)
   }
 
@@ -150,7 +150,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     actionLoading.value = key
     actionError.value = ''
     try {
-      const { data } = await api.post(path, body, { ...accountHeaders(acc), skipErrorToast: true })
+      const { data } = await api.post(path, body, { ...accountHeaders(acc), timeout: 35000, skipErrorToast: true })
       if (current !== generation)
         return null
       if (!data?.ok)
@@ -164,7 +164,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     }
     finally {
       if (current === generation) {
-        await refreshAll(acc)
+        await refreshAll(acc, activity.value !== null)
         if (current === generation)
           actionLoading.value = ''
       }

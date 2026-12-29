@@ -131,7 +131,7 @@ export function useRestaurantLoader(options: { loadCatalog?: boolean, loadActivi
     if (!id || !connected.value)
       return
     store.setAccount(id)
-    await store.refreshAll(id)
+    await store.refreshAll(id, Boolean(options.loadActivity) || store.activity !== null)
     if (available.value && (options.loadCatalog || forceCatalog))
       await ensureCatalog(forceCatalog)
   }
@@ -163,7 +163,7 @@ export function useRestaurantLoader(options: { loadCatalog?: boolean, loadActivi
 
   useIntervalFn(() => {
     if (autoRefresh.value && connected.value && currentAccountId.value && available.value)
-      void store.refreshAll(currentAccountId.value)
+      void store.refreshAll(currentAccountId.value, Boolean(options.loadActivity) || store.activity !== null)
   }, 30000)
 
   return {
