@@ -8,11 +8,13 @@ export {};
  *   - 进好友农场是写操作，整轮跑在 worker 的自动化串行队列里，不与农场 / 牧场任务并发。
  *   - 放道具前先查该好友 + 该道具的每周亲密度额度，额度为 0 就不发 Use 请求；
  *     普通好友查不到额度时交给服务端 Use 回包裁决，不在本地误跳过。
- *   - 领奖按 (gid, eventType, createdAt) 去重；同一条记录在进程内只提交一次。
+ *   - 领奖按 (gid, eventType, createdAt) 去重；有时间戳的记录与密友自动领奖共用账号账本。
  *   - 单轮写操作有上限、每笔间隔 800ms；失败只记日志，不重试同一笔。
  */
 
 const { getSystemDateKey, log, logWarn, sleep } = require('../utils/utils');
+
+const { openRewardLedger } = require('./close-friend-auto-reward');
 
 const CLOSE_FRIEND_AUTO_INTERVAL_MINUTES_DEFAULT = 30;
 const CLOSE_FRIEND_AUTO_INTERVAL_MINUTES_MIN = 5;
@@ -164,7 +166,9 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
     // 1) 领取互动 / 等级提升奖励：只认互动记录里实际出现的条目。
     if (automation?.close_friend_auto_claim_reward === true) {
         let interactions: any[] = [];
+        let ledger: ReturnType<typeof openRewardLedger> | undefined;
         try {
+            if (process.env.FARM_ACCOUNT_ID || overrides.accountId) ledger = openRewardLedger(overrides);
             const result = await deps.fetchInteractions();
             interactions = Array.isArray(result?.interactions) ? result.interactions : [];
         } catch (error: any) {
@@ -178,13 +182,24 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
             if (!/^[1-9]\d*$/.test(gid)) continue;
             const eventType = Math.max(1, Number(interaction?.eventType) || 1);
             const key = claimKeyOf(interaction);
-            if (claimedKeys.has(key)) {
+            const createdAt = Number(interaction?.createdAt);
+            const persistent = Number.isSafeInteger(createdAt) && createdAt > 0 ? ledger : undefined;
+            if (claimedKeys.has(key) || persistent?.has(key)) {
                 summary.skippedClaims++;
                 continue;
             }
+            const remember = () => {
+                claimedKeys.set(key, Date.now());
+                try {
+                    persistent?.record(key);
+                } catch (error: any) {
+                    summary.errors++;
+                    deps.log('密友领奖记录保存失败：' + error.message, 'error', { gid, action: 'save-reward' });
+                }
+            };
             try {
                 await deps.claimReward(gid, eventType);
-                claimedKeys.set(key, Date.now());
+                remember();
                 summary.claimed++;
                 deps.log(
                     `已领取密友「${interaction?.name || `GID:${gid}`}」的奖励（事件 ${eventType}）`,
@@ -193,8 +208,8 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
                 );
                 await pause(CLOSE_FRIEND_AUTO_STEP_SPACER_MS);
             } catch (error: any) {
-                if (/1047103|无可领取的奖励/.test(String(error))) {
-                    claimedKeys.set(key, Date.now());
+                if (Number(error?.code) === 1047103 || /1047103|无可领取的奖励/.test(String(error))) {
+                    remember();
                     summary.skippedClaims++;
                     break;
                 }

@@ -42,3 +42,31 @@ test('does not send rewards when the ledger is damaged or execution was stopped'
     assert.equal(await claimCloseFriendRewards({ accountId: 'test', ledgerPath, service, canContinue: () => false }), 0);
     assert.equal(calls, 0);
 });
+
+test('两条密友任务跨重启共享已领和无奖励记录，放行新互动', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'close-rewards-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const { checkCloseFriendTick, resetCloseFriendAutoState } = require('../dist/services/close-friend-auto');
+    const options = { accountId: 'test', ledgerPath: path.join(dir, 'ledger.json'), sleep: async () => {}, log: () => {} };
+    const flags = { close_friend_auto_enabled: true, close_friend_auto_claim_reward: true };
+    let createdAt = 100;
+    const fetchInteractions = async () => ({ interactions: [{ gid: '123', eventType: 1, createdAt }] });
+    let calls = 0;
+    const claimReward = async () => {
+        calls++;
+        if (createdAt === 100) throw { code: 1047103 };
+    };
+    const tick = () => checkCloseFriendTick(flags, { ...options, fetchInteractions, claimReward });
+    const other = () => claimCloseFriendRewards({ ...options, service: { fetchInteractions, claimCloseFriendReward: claimReward } });
+    assert.equal((await tick()).skippedClaims, 1);
+    resetCloseFriendAutoState();
+    assert.equal(await other(), 0);
+    createdAt++;
+    assert.equal(await other(), 1);
+    assert.equal((await tick()).skippedClaims, 1);
+    createdAt++;
+    assert.equal((await tick()).claimed, 1);
+    resetCloseFriendAutoState();
+    assert.equal((await tick()).skippedClaims, 1);
+    assert.equal(calls, 3);
+});

@@ -10,12 +10,23 @@ function rewardLedgerPath(accountId: string): string {
     return getDataFile(`close-friend-rewards-${digest}.json`);
 }
 
-async function claimCloseFriendRewards(options: any = {}): Promise<number> {
+function openRewardLedger(options: any = {}) {
     const accountId = String(options.accountId || process.env.FARM_ACCOUNT_ID || '');
     if (!accountId) throw new Error('账号标识缺失，无法记录密友领奖状态');
     const path = options.ledgerPath || rewardLedgerPath(accountId);
     const ledger = readJsonFileStrict(path, () => ({}));
     if (!ledger || typeof ledger !== 'object' || Array.isArray(ledger)) throw new Error('密友领奖记录格式无效');
+    return {
+        has: (key: string) => Object.hasOwn(ledger, key),
+        record(key: string) {
+            ledger[key] = Date.now();
+            writeJsonFileAtomic(path, ledger);
+        },
+    };
+}
+
+async function claimCloseFriendRewards(options: any = {}): Promise<number> {
+    const ledger = openRewardLedger(options);
     const service = options.service || require('./close-friend');
     const interactions = (await service.fetchInteractions())?.interactions;
     if (!Array.isArray(interactions)) throw new Error('密友互动记录格式无效');
@@ -26,10 +37,9 @@ async function claimCloseFriendRewards(options: any = {}): Promise<number> {
         const time = Number(item?.createdAt);
         if (!/^[1-9]\d*$/.test(gid) || Number(item?.eventType) !== 1 || !Number.isSafeInteger(time) || time <= 0) continue;
         const key = `${gid}:1:${time}`;
-        if (Object.hasOwn(ledger, key)) continue;
+        if (ledger.has(key)) continue;
         // Record before sending: an uncertain response must not cause a duplicate request after restart.
-        ledger[key] = Date.now();
-        writeJsonFileAtomic(path, ledger);
+        ledger.record(key);
         attempted++;
         try {
             await service.claimCloseFriendReward(gid, 1);
@@ -42,4 +52,4 @@ async function claimCloseFriendRewards(options: any = {}): Promise<number> {
     return attempted;
 }
 
-module.exports = { claimCloseFriendRewards };
+module.exports = { claimCloseFriendRewards, openRewardLedger };
