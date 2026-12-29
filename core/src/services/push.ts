@@ -168,6 +168,13 @@ async function sendPushooMessage(payload: any = {}): Promise<{ ok: boolean; code
     if (token) request.token = token;
     if (channel === 'webhook') request.options = options;
 
+    if (channel === 'qmsg') {
+        const body = new URLSearchParams({ msg: [title, content].join('\n') });
+        const { data } = await axios.post('https://qmsg.zendee.cn/v3/send/' + encodeURIComponent(token), body, { timeout: 10000 });
+        const ok = data?.success === true;
+        return { ok, code: String(data?.code ?? (ok ? 0 : 'error')), msg: String(data?.message || (ok ? 'ok' : 'Qmsg 推送失败')), raw: data };
+    }
+
     const result: any = channel === 'dingtalk'
         ? await sendDingTalkMessage({ endpoint, token, secret, title, content })
         : channel === 'meow'

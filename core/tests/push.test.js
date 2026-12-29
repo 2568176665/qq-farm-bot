@@ -59,3 +59,12 @@ test('notification result rejects failure status and accepts Bark success', asyn
         assert.equal(result.ok, expected);
     }
 });
+
+test('Qmsg 使用 v3 表单并以 success 为准', async t => {
+    t.mock.method(require('axios').default, 'post', async (url, body) => {
+        assert.equal(url, 'https://qmsg.zendee.cn/v3/send/key');
+        assert.equal(body.get('msg'), '标题\n正文');
+        return { data: { code: 0, success: false } };
+    });
+    assert.equal((await sendPushooMessage({ channel: 'qmsg', token: 'key', title: '标题', content: '正文' })).ok, false);
+});

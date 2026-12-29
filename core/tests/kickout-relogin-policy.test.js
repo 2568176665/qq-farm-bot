@@ -16,6 +16,7 @@ const { globalConfig } = require('../dist/models/store/shared-state');
 const { normalizeKickoutDelayMinutes, normalizeKickoutRelogin } = storeTest;
 
 function loadKeepAliveHarness({
+    renewal = { ok: true },
     offlineEnabled = true,
     offlineDelaySeconds = 60,
     kickoutReloginByAccount = {},
@@ -82,7 +83,7 @@ function loadKeepAliveHarness({
                 return {
                     refreshAccountCredential: async () => ({ ok: true }),
                     renewOAuthToken: async () => ({ ok: true }),
-                    ensureFreshGameCode: async () => ({ ok: true }),
+                    ensureFreshGameCode: async () => renewal,
                     hasWxCredential: acc => !!(acc && acc.loginBuffer),
                     isRescanOnlyAccount: () => false,
                 };
@@ -210,4 +211,17 @@ test('repeated kickout does not postpone existing pending relogin timer', () => 
     assert.equal(harness.timers.length, 1);
     assert.equal(harness.runtimeStates.at(-1)?.reloginAt, firstReloginAt);
     harness.keepalive.stopWxKeepAlive();
+});
+
+test('临时授权拒绝按维护窗口退避，凭证吊销停止重登', async () => {
+    for (const needsRescan of [false, true]) {
+        const renewal = { ok: false, error: 'ManualAuth rejected: code=0 message=', needsRescan };
+        const { keepalive, timers } = loadKeepAliveHarness({ renewal });
+        keepalive.notifyAccountOffline('11', 'heartbeat_timeout');
+        timers[0].fn();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(timers.length, needsRescan ? 1 : 2);
+        if (!needsRescan) assert.equal(timers[1].delay, 300000);
+        keepalive.stopWxKeepAlive();
+    }
 });

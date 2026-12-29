@@ -279,6 +279,7 @@ const maintenanceReconnectStates = new Map<string, ReconnectState>();
 const {
     isServerMaintenanceKick,
     maintenanceReconnectDelayMs,
+    isMaintenanceManualAuthReject,
     MAINTENANCE_RECONNECT_MAX_ATTEMPTS,
 } = require('../utils/kickout-reason');
 const MAINTENANCE_WINDOW_MS = 2 * 60 * 60_000;
@@ -347,7 +348,7 @@ function reserveReconnectSlot(accountId: string, now: number): { allowed: boolea
  * 续期 + 按需重启。同一账号同时只允许一个续期任务，避免滚动 token 互相覆盖。
  * 只有掉线重登在成功后才重启连接；到期前滚令牌与手动续期都不动连接。
  */
-async function refreshAndMaybeRestart(accountId: unknown, reason: 'offline' | 'manual' | 'preflight', now: number = Date.now()): Promise<boolean> {
+async function refreshAndMaybeRestart(accountId: unknown, reason: 'offline' | 'manual' | 'preflight', now: number = Date.now(), onTemporaryReject?: () => void): Promise<boolean> {
     const key = String(accountId);
     if (inFlight.has(key)) return false;
     const account = findAccount(key);
@@ -362,6 +363,7 @@ async function refreshAndMaybeRestart(accountId: unknown, reason: 'offline' | 'm
         if (!result?.ok) {
             const message = `账号 ${accountName} 续期失败：${result?.error || '未知错误'}`;
             const needsRescan = !!result?.needsRescan;
+            if (!needsRescan && isMaintenanceManualAuthReject(result?.error)) onTemporaryReject?.();
             if (isPreflight) preflight.recordFailure(key, result?.error, now, credentialRemainingMs(account, now));
             recordAutomaticResult(key, reason, false, now);
             if (needsRescan) {
@@ -576,11 +578,14 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline', reasonCode
         addAccountLog('auto_reconnect', `账号 ${nameOf(latest, key)} 掉线后尝试自动重登`, key, nameOf(latest, key), { reason });
         // 再兜一层 catch：refreshAndMaybeRestart 内部已经收口异常，这里是第二道保险。
         // 裸 `void` 的拒绝在 Node 20 上按致命错误处理，会直接带走主进程。
-        void refreshAndMaybeRestart(key, 'offline')
+        let temporaryReject = false;
+        void refreshAndMaybeRestart(key, 'offline', Date.now(), () => { temporaryReject = true; })
             .then((ok: boolean) => {
-                // 换码失败就不会重启，账号停在这儿等人工处理：状态回落成「已掉线」。
-                // 成功路径由 startWorker 写成「登录中」，这里不要抢着写。
-                if (!ok) setAccountRuntimeState(key, 'offline');
+                if (ok || isRunning(key)) return;
+                const state = getAccountRuntimeState(key);
+                if (state?.state !== 'relogin_waiting' || state.reloginAt !== now + delayMs) return;
+                if (temporaryReject) notifyAccountOffline(key, '服务器维护中或授权暂时被拒');
+                else setAccountRuntimeState(key, 'offline');
             })
             .catch((error: any) => {
                 setAccountRuntimeState(key, 'offline');
