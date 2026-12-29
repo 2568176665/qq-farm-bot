@@ -73,6 +73,9 @@ const available = computed(() => !!overview.value?.available)
       </p>
     </div>
     <template v-else-if="available">
+      <p v-if="overview.sectionErrors?.length" role="alert" class="text-sm text-danger">
+        {{ overview.sectionErrors.join('、') }}，请刷新餐厅数据重试。
+      </p>
       <slot />
     </template>
   </template>

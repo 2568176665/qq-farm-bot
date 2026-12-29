@@ -16,7 +16,8 @@ export const useRestaurantStore = defineStore('restaurant', () => {
   const accountId = ref('')
   const overview = ref<any>(null)
   const activity = ref<any>(null)
-  const recipes = ref<any>(null)
+  let generation = 0
+  let overviewRequest = 0
   const dishCatalog = ref<any>(null)
   const loading = ref(false)
   const activityLoading = ref(false)
@@ -26,13 +27,22 @@ export const useRestaurantStore = defineStore('restaurant', () => {
   const actionError = ref('')
 
   function setAccount(id: string) {
-    accountId.value = String(id || '').trim()
+    const next = String(id || '').trim()
+    if (accountId.value !== next) {
+      reset()
+      accountId.value = next
+    }
   }
 
   function reset() {
     overview.value = null
     activity.value = null
-    recipes.value = null
+    generation++
+    accountId.value = ''
+    loading.value = false
+    activityLoading.value = false
+    dishCatalogLoading.value = false
+    actionLoading.value = ''
     dishCatalog.value = null
     error.value = ''
     actionError.value = ''
@@ -42,21 +52,39 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     const acc = String(account || accountId.value || '').trim()
     if (!acc)
       return
-    accountId.value = acc
+    setAccount(acc)
+    const current = generation
+    const request = ++overviewRequest
     loading.value = true
     error.value = ''
     try {
       const { data } = await api.get('/api/restaurant/overview', { ...accountHeaders(acc), skipErrorToast: true })
-      if (data?.ok)
+      if (current !== generation || request !== overviewRequest)
+        return
+      if (data?.ok) {
         overview.value = data.data
-      else
+        if (dishCatalog.value?.dishes && data.data?.recipes?.length) {
+          const progress = new Map<number, any>(data.data.recipes.map((r: any) => [r.recipeId, r]))
+          for (const dish of dishCatalog.value.dishes) {
+            const recipe = progress.get(dish.recipeId)
+            if (recipe) {
+              dish.status = recipe.status
+              dish.trialPassed = recipe.trialPassed
+            }
+          }
+        }
+      }
+      else {
         error.value = getApiErrorMessage(data, '读取餐厅数据失败')
+      }
     }
     catch (err: any) {
-      error.value = getApiErrorMessage(err, '读取餐厅数据失败')
+      if (current === generation && request === overviewRequest)
+        error.value = getApiErrorMessage(err, '读取餐厅数据失败')
     }
     finally {
-      loading.value = false
+      if (current === generation && request === overviewRequest)
+        loading.value = false
     }
   }
 
@@ -64,9 +92,14 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     const acc = String(account || accountId.value || '').trim()
     if (!acc)
       return
+    if (acc !== accountId.value || activityLoading.value)
+      return
+    const current = generation
     activityLoading.value = true
     try {
       const { data } = await api.get('/api/restaurant/activity', { ...accountHeaders(acc), skipErrorToast: true })
+      if (current !== generation)
+        return
       if (data?.ok)
         activity.value = data.data
     }
@@ -74,21 +107,8 @@ export const useRestaurantStore = defineStore('restaurant', () => {
       // 活动面板失败不覆盖主概览错误
     }
     finally {
-      activityLoading.value = false
-    }
-  }
-
-  async function fetchRecipes(account?: string) {
-    const acc = String(account || accountId.value || '').trim()
-    if (!acc)
-      return
-    try {
-      const { data } = await api.get('/api/restaurant/recipes', { ...accountHeaders(acc), skipErrorToast: true })
-      if (data?.ok)
-        recipes.value = data.data
-    }
-    catch {
-      // 菜谱列表允许静默失败，主概览已含菜谱快照
+      if (current === generation)
+        activityLoading.value = false
     }
   }
 
@@ -96,9 +116,14 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     const acc = String(account || accountId.value || '').trim()
     if (!acc)
       return
+    if (acc !== accountId.value || dishCatalogLoading.value)
+      return
+    const current = generation
     dishCatalogLoading.value = true
     try {
       const { data } = await api.get('/api/restaurant/dish-catalog', { ...accountHeaders(acc), skipErrorToast: true })
+      if (current !== generation)
+        return
       if (data?.ok)
         dishCatalog.value = data.data
     }
@@ -106,36 +131,43 @@ export const useRestaurantStore = defineStore('restaurant', () => {
       // 目录读取失败不阻断其它页面
     }
     finally {
-      dishCatalogLoading.value = false
+      if (current === generation)
+        dishCatalogLoading.value = false
     }
   }
 
   async function refreshAll(account?: string) {
     await fetchOverview(account)
-    if (overview.value?.available) {
-      await Promise.all([fetchActivity(account), fetchRecipes(account)])
-    }
+    if ((!account || account === accountId.value) && overview.value?.available)
+      await fetchActivity(account)
   }
 
   async function runAction(key: string, path: string, body: Record<string, unknown> = {}, account?: string) {
     const acc = String(account || accountId.value || '').trim()
-    if (!acc)
+    if (!acc || acc !== accountId.value || actionLoading.value)
       return null
+    const current = generation
     actionLoading.value = key
     actionError.value = ''
     try {
       const { data } = await api.post(path, body, { ...accountHeaders(acc), skipErrorToast: true })
+      if (current !== generation)
+        return null
       if (!data?.ok)
         actionError.value = getApiErrorMessage(data, '操作失败')
       return data?.ok ? data.data : null
     }
     catch (err: any) {
-      actionError.value = getApiErrorMessage(err, '操作失败')
+      if (current === generation)
+        actionError.value = getApiErrorMessage(err, '操作失败')
       return null
     }
     finally {
-      actionLoading.value = ''
-      await refreshAll(acc)
+      if (current === generation) {
+        await refreshAll(acc)
+        if (current === generation)
+          actionLoading.value = ''
+      }
     }
   }
 
@@ -143,7 +175,6 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     accountId,
     overview,
     activity,
-    recipes,
     dishCatalog,
     loading,
     activityLoading,
@@ -155,7 +186,6 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     reset,
     fetchOverview,
     fetchActivity,
-    fetchRecipes,
     fetchDishCatalog,
     refreshAll,
     runAction,
