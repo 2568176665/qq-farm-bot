@@ -154,7 +154,7 @@ async function syncFriendPetsNow() {
 function stopPetSync() {
   const accountId = String(currentAccountId.value || '')
   if (!accountId || petSyncStopping.value) return
-  confirmAction('停止今天的自动好友宠物同步？手动同步仍可用', async () => {
+  confirmAction('停止自动同步', '停止今天的自动好友宠物同步？手动同步仍可用', async () => {
     if (accountId !== currentAccountId.value) return
     petSyncStopping.value = true
     ++petSyncStatusVersion
@@ -208,6 +208,12 @@ const unsyncedGidCount = computed(() => allKnownFriendGidItems.value.filter(item
 const filteredUnsyncedGids = computed(() => filteredKnownFriendGids.value.filter(item => !item.synced).map(item => item.gid))
 const filteredUnsyncedGidCount = computed(() => filteredUnsyncedGids.value.length)
 const canRemoveUnsynced = computed(() => !loading.value && ['ready', 'partial'].includes(friendsListState.value))
+const friendListEmptyTitle = computed(() => ({
+  unloaded: '尚未读取好友列表',
+  ready: '暂无好友',
+  partial: '好友详情尚未返回',
+  error: '好友列表读取失败',
+})[friendsListState.value])
 const friendListNotice = computed(() => {
   if (friendsListState.value === 'error')
     return `好友详情读取失败：${friendsError.value}。已导入的 GID 和已有详情保留。`
@@ -223,7 +229,7 @@ function handleRemoveGidFromList(gid: number) {
   const accountId = currentAccountId.value
   if (!accountId)
     return
-  confirmAction(`确定从列表移除 GID ${gid} 吗？`, async () => {
+  confirmAction('移除 GID', `确定从列表移除 GID ${gid} 吗？`, async () => {
     if (accountId !== currentAccountId.value)
       return false
     const ok = await friendStore.removeKnownFriendGid(accountId, gid)
@@ -244,7 +250,7 @@ function handleRemoveUnsyncedGids() {
     toast.info('当前筛选范围内没有需要删除的未同步 GID')
     return
   }
-  confirmAction(`确定删除当前筛选出的 ${unsyncedGids.length} 个未同步 GID 吗？`, async () => {
+  confirmAction('批量删除未同步 GID', `确定删除当前筛选出的 ${unsyncedGids.length} 个未同步 GID 吗？`, async () => {
     if (accountId !== currentAccountId.value || !canRemoveUnsynced.value)
       return false
     const remaining = unsyncedGids.filter(gid => !friendGidSet.value.has(gid))
@@ -290,7 +296,7 @@ function setActiveTab(value: string) {
 const showConfirm = ref(false)
 const confirmMessage = ref('')
 const confirmLoading = ref(false)
-const pendingAction = ref<(() => Promise<any>) | null>(null)
+const pendingAction = ref<{ label: string, run: () => Promise<any> } | null>(null)
 const avatarErrorKeys = ref<Set<string>>(new Set())
 const searchKeyword = ref('')
 const localKnownFriendGidSyncCooldownSec = ref<number | string>('')
@@ -325,11 +331,11 @@ const interactFilters = [
 
 let confirmActionSequence = 0
 
-function confirmAction(msg: string, action: () => Promise<any>) {
+function confirmAction(label: string, msg: string, run: () => Promise<any>) {
   if (confirmLoading.value)
     return
   confirmMessage.value = msg
-  pendingAction.value = action
+  pendingAction.value = { label, run }
   showConfirm.value = true
 }
 
@@ -341,10 +347,10 @@ async function onConfirm() {
     const action = pendingAction.value
     try {
       confirmLoading.value = true
-      await action()
+      await action.run()
     }
     catch (e: any) {
-      toast.error(getApiErrorMessage(e, '操作失败'))
+      toast.error(getApiErrorMessage(e, `${action.label}失败，请刷新列表确认结果`))
     }
     finally {
       if (sequence === confirmActionSequence) {
@@ -587,6 +593,7 @@ function requestUseInteractionItem(friend: any) {
     ? `该道具库存中有 ${item.saleConditionSatisfiedCount} 个已满足游戏配置的出售条件，可能已过活动或有效期，`
     : ''
   confirmAction(
+    '批量使用道具',
     `${saleConditionWarning}当前好友已选 ${landIds.length} 块有效地块，将在 ${friendName} 的这些土地上按编号依次使用“${item.name}”。若期间作物状态发生变化，部分地块可能使用失败；是否继续？`,
     async () => {
       const result = await friendStore.useInteractionItemBatch(accountId, key, item.itemId, landIds)
@@ -674,7 +681,7 @@ function requestUseFarmInteractionItem(friend: any) {
     return
   const key = friendKey(friend?.gid)
   const name = String(friend?.name || `GID ${key}`)
-  confirmAction(`确定在 ${name} 的农场放出 1 个“${item.name}”吗？`, async () => {
+  confirmAction('放出互动道具', `确定在 ${name} 的农场放出 1 个“${item.name}”吗？`, async () => {
     const result = await friendStore.useFarmInteractionItem(accountId, key, item.itemId)
     if (!result)
       throw new Error(interactionUseError.value || `${item.name}使用失败`)
@@ -786,7 +793,7 @@ async function handleOp(friendId: string, type: string, e: Event) {
     ? '确定对该密友执行帮种吗？\n帮种会消耗自己背包里的种子。'
     : `确定对好友执行${opLabel}操作吗?`
 
-  confirmAction(confirmText, async () => {
+  confirmAction(opLabel, confirmText, async () => {
     if (accountId !== currentAccountId.value) {
       toast.warning('当前账号已切换，未执行该操作')
       return null
@@ -872,6 +879,7 @@ async function handleDeleteFriend(friend: any, e: Event) {
   const gid = Number(friend?.gid) || 0
   const name = String(friend?.name || `GID:${gid}`).trim()
   confirmAction(
+    '删除好友',
     `确定删除好友 ${name} 吗？这会真正解除游戏好友关系且不可恢复，并加入本地黑名单。之后自动偷菜、帮忙、捣乱和自动同意申请都会跳过该好友。`,
     async () => {
       const result = await friendStore.deleteFriend(currentAccountId.value!, {
@@ -1099,6 +1107,7 @@ async function handleRemoveKnownFriendGid(friend: any, e: Event) {
   const gid = Number(friend?.gid) || 0
   const name = String(friend?.name || `GID ${gid}`).trim()
   confirmAction(
+    '移出同步列表',
     `确定将 ${name} 移出同步列表吗？后续如果最近访客再次命中，这个 GID 仍可被自动同步回来。`,
     async () => {
       if (currentAccountId.value !== accountId || !await friendStore.removeKnownFriendGid(accountId, gid))
@@ -1305,13 +1314,12 @@ async function handleBatchAddKnownFriendGids() {
           secondary
           :loading="petSyncStarting"
           :disabled="!currentAccountId || !currentAccountRunning"
-          title="手动同步好友宠物（不受今日停止自动同步影响）"
           @click="syncFriendPetsNow"
         >
           <template #icon>
             <span class="i-carbon-pet-image-o" />
           </template>
-          同步宠物
+          {{ petSyncStopped ? '仍可手动同步宠物' : '同步宠物' }}
         </NButton>
         <NButton secondary :loading="petSyncStopping" :disabled="!currentAccountRunning || petSyncStopped" @click="stopPetSync">
           {{ petSyncStopped ? '今日已停止自动同步' : '停止今日自动同步' }}
@@ -1431,13 +1439,20 @@ async function handleBatchAddKnownFriendGids() {
           </div>
         </form>
 
-        <p v-if="friendListNotice" role="status" class="text-sm text-warning">
+        <p v-if="friends.length && friendListNotice" role="status" class="text-sm text-warning">
           {{ friendListNotice }}
         </p>
 
-        <div v-if="friends.length === 0" class="farm-card rounded-2xl bg-surface1 p-8 text-center text-ink-3 shadow-2">
-          暂无好友或数据加载失败
-        </div>
+        <EmptyState
+          v-if="friends.length === 0"
+          :title="friendListEmptyTitle"
+          :description="friendListNotice"
+          :tone="friendsListState === 'error' ? 'error' : 'default'"
+        >
+          <NButton secondary @click="handleRefreshFriends">
+            {{ friendsListState === 'error' ? '重试' : '刷新好友列表' }}
+          </NButton>
+        </EmptyState>
 
         <template v-else>
           <FriendListCard

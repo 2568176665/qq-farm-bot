@@ -349,3 +349,23 @@ test('101/106: 好友菜单黑名单标签以当前账号已确认数据为准�
   await b.handleToggleBlacklist(friend, { stopPropagation() {} })
   assert.ok(env.toasts.some(entry => entry.type === 'success' && entry.msg === '已加入黑名单'))
 })
+
+test('好友空态按加载结果区分，停止自动同步后仍有可见手动入口', (t) => {
+  const { b, friendStore } = mountFriendsView(t)
+  for (const [state, title] of Object.entries({
+    unloaded: '尚未读取好友列表', ready: '暂无好友', partial: '好友详情尚未返回', error: '好友列表读取失败',
+  })) {
+    friendStore.friendsListState.value = state
+    assert.equal(b.friendListEmptyTitle.value, title)
+  }
+  assert.match(FRIENDS_SOURCE, /petSyncStopped \? '仍可手动同步宠物'/)
+  assert.match(FRIENDS_SOURCE, /:title="friendListEmptyTitle"[^]*?@click="handleRefreshFriends"/)
+})
+
+test('确认操作缺少错误详情时指出动作并提示核实结果', async (t) => {
+  const env = mountFriendsView(t)
+  env.handlers.operate = async () => { throw new Error() }
+  env.b.handleOp('555', 'bad', { stopPropagation() {} })
+  await env.b.onConfirm()
+  assert.ok(env.toasts.some(entry => entry.msg === '捣乱失败，请刷新列表确认结果'))
+})
