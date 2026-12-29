@@ -33,6 +33,8 @@ test('Dashboard 与 RunLogPanel SFC 均可正常编译，且包含 16-19 项交�
   assert.match(dashboard, /statusStore\.fetchStatus/)
 
   const panel = readAndCompileSfc('components/RunLogPanel.vue')
+  assert.doesNotMatch(dashboard, /<RunLogPanel\b[^>]*default-module/)
+  assert.match(panel, /defaultModule: ''/)
   assert.match(panel, /ConfirmModal/)
   assert.match(panel, /skipErrorToast:\s*true/)
   assert.match(panel, /不受当前筛选影响/)

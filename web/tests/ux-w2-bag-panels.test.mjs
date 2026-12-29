@@ -214,6 +214,7 @@ test('24: 切换分类保留批量模式与跨分类勾选，批量出售汇总�
   })
   t.after(() => scope.stop())
 
+  assert.equal(bindings.selectedCategory.value, 'all', '打开背包默认显示全部物品')
   bindings.selectedCategory.value = 'fruit'
   bindings.toggleBatchMode('sell')
   assert.equal(bindings.batchMode.value, true)
