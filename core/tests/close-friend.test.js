@@ -473,3 +473,18 @@ test('密友接线：proto / 类型 / 路由 / worker / provider 全部到位', 
     }
     assert.match(service, /networkEvents\.on\('disconnected', resetCloseFriendCache\)/);
 });
+
+test('密友映射后的字符串 GID 可用于缓存和四级帮收清单', async () => {
+    closeFriend.resetCloseFriendCache();
+    const type = types.GetCloseFriendsReply;
+    const friends = [3, 4].map(status => ({ gid: 81000 + status, status, relation_type: 1 }));
+    replies.set('GetCloseFriends', type.encode(type.fromObject({ friends })).finish());
+    try {
+        const eligible = await closeFriend.fetchHelpableCloseFriends();
+        assert.deepEqual([...eligible.keys()], [81004]);
+        assert.equal(closeFriend.getCachedCloseFriendMap().get(81003).relationLevel, 3);
+    } finally {
+        replies.delete('GetCloseFriends');
+        closeFriend.resetCloseFriendCache();
+    }
+});
