@@ -40,15 +40,6 @@ const DEFAULT_FOOD_ID = '8010011';
 const DEFAULT_TOY_ID = '70110003';
 
 /**
- * 同游接受的方法名未经抓包证实（游戏客户端里接受同游的真实动作是 PlaceItem
- * 带 companion_uid + invite_code，抓包从未出现独立 AcceptInvite 帧）。
- * 服务端若不存在该方法会返回非 0 error_code，错误信息会带上方法名便于定位。
- *
- * 游戏收到邀请只有「不点」或「接受」，没有拒绝动作，所以这里只保留 accept。
- */
-const ACCEPT_INVITE_METHOD = 'AcceptInvite';
-
-/**
  * 好友状态位（ListSentInvites 的 entry.field 5）。
  *
  * 2026-12-11 实测：1=可邀请 / 3=好友旅行中 / 4=疲劳中 / 6=已同行。
@@ -1432,21 +1423,22 @@ function createTravelService(deps: any) {
         });
     }
 
-    /**
-     * 接受同游邀请。方法名未经抓包证实（见 ACCEPT_INVITE_METHOD 注释），
-     * 这里按 SendInvite 的同构假设发送 {uid: varint}，失败时把服务端错误原样抛出。
-     * 游戏没有「拒绝」动作，收到邀请要么不点、要么接受，所以不提供 refuse。
-     */
     async function acceptInvite(uid: any) {
         const target = str(uid);
         if (!/^[1-9]\d{4,19}$/.test(target)) fail('邀请 uid 无效', 'TRAVEL_INPUT_INVALID');
-        return serializeMutation(async () => {
-            const typeName = 'TravelSendInviteRequest';
-            const replyName = 'TravelSendInviteReply';
-            const reply = await rpc(ACCEPT_INVITE_METHOD, typeName, replyName, { uid: encodeUidVarint(target) });
-            invalidateInvitesCache();
-            return { method: ACCEPT_INVITE_METHOD, status: num(reply?.status) || 0, inviteCode: String(reply?.invite_code || '') };
-        });
+        invalidateInvitesCache();
+        const state = await buildTravelActivity('trip');
+        const invite = state.invites.received.find((row: any) =>
+            row.uid === target && row.state === 1 && row.remainingSec > 0 && row.trip > 0 && row.inviteCode);
+        if (!invite) fail('没有找到有效的同游邀请', 'TRAVEL_INPUT_INVALID');
+        if (state.trip.remainingSec > 0 || state.dogs.some((dog: any) => dog.busy))
+            fail('已有宠物犬在旅行中', 'TRAVEL_INPUT_INVALID');
+        const dog = state.dogs.find((item: any) =>
+            item.unlocked && !item.resting && !item.guarding && !item.fatigued && !item.pendingClaim);
+        if (!dog) fail('没有可同游的空闲宠物犬', 'TRAVEL_INPUT_INVALID');
+        const trip = await placeItem({ dogId: dog.id, companionUid: target, companionTrip: invite.trip, inviteCode: invite.inviteCode });
+        invalidateInvitesCache();
+        return { method: 'PlaceItem', status: trip.status, inviteCode: invite.inviteCode };
     }
 
     /**

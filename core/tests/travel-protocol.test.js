@@ -1411,3 +1411,24 @@ test('明信片册排序与手机端一致：星级升序、同星级按卡 id �
     assert.equal(cards[0].id, '1700002');
     assert.equal(cards[0].name, '变脸');
 });
+
+test('接受同游只使用收件箱中有效的对应邀请，出发不带行囊', async () => {
+    const types = await loadTypes();
+    const type = types.TravelListReceivedInvitesReply;
+    const invites = [{ uid: 1006806548, state: 12, field_8: 1, duration_sec: 7200, field_6: 60, invite_code: 'invite-12' }];
+    const { service, sent } = buildHarness(types, {
+        ...replies,
+        GetTravelInfo: travelInfoHex(types, { status: 0, dogState: 0, restEnd: 0, settle: 'claimed' }),
+        ListReceivedInvites: Buffer.from(type.encode(type.fromObject({ invites })).finish()).toString('hex'),
+    });
+    await assert.rejects(service.acceptTravelInvite(undefined, '1006806549'), /有效的同游邀请/);
+    await service.acceptTravelInvite(undefined, '1006806548');
+    const calls = sent.filter(call => call.method === 'PlaceItem');
+    assert.equal(calls.length, 1);
+    const body = types.TravelPlaceItemRequest.decode(calls[0].body);
+    assert.equal(String(body.companion_uid), '1006806548');
+    assert.equal(Number(body.companion_flag), 12);
+    assert.equal(body.invite_code, 'invite-12');
+    assert.equal(body.food, null);
+    assert.equal(body.toy, null);
+});
