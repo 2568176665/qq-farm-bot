@@ -890,6 +890,7 @@ function startCloseFriendTimer(): void {
 const RESTAURANT_FIRST_RUN_DELAY_MS = 90 * 1000;
 
 function stopRestaurantTimer(): void {
+    workerScheduler.clear('restaurant_settle');
     workerScheduler.clear('restaurant_interval');
     workerScheduler.clear('restaurant_first_run');
 }
@@ -899,7 +900,26 @@ function runRestaurantTick(): Promise<void> {
     const automation = getAutomation();
     const { checkRestaurantTick, isRestaurantAutomationEnabled } = require('../services/restaurant-auto');
     if (!isRestaurantAutomationEnabled(automation)) return Promise.resolve();
-    return checkRestaurantTick(automation).then(() => undefined);
+    return checkRestaurantTick(automation).then((summary: any) => {
+        const orders = summary?.business?.pendingOrders || [];
+        if (!orders.length || !loginReady) return;
+        const dueAt = Math.max(...orders.map((o: any) => o.endMs));
+        const delay = Math.max(500, dueAt - Date.now() + 1000);
+        if (delay >= require('../services/restaurant-auto').restaurantAutoIntervalMs(automation)) return;
+        workerScheduler.setTimeoutTask('restaurant_settle', delay, () => {
+            runExclusiveAutomationTask('restaurant', async () => {
+                const current = getAutomation();
+                if (!loginReady || !current.restaurant_auto_enabled || !current.restaurant_auto_settle_orders) return;
+                const restaurant = require('../services/restaurant');
+                const detail = await restaurant.getRestaurant();
+                const expected = new Set(orders.map((o: any) => o.orderId));
+                const ids = (detail?.activeOrders || []).filter((o: any) => expected.has(o.orderId) && o.endMs > 0 && o.endMs <= Date.now()).map((o: any) => o.orderId);
+                if (!ids.length) return;
+                const result = await restaurant.processOrdersSettle(ids);
+                log('餐厅', `到期结算 ${result.settledCount} 单(+${result.goldGain}金/+${result.expGain}经验)`, { module: 'restaurant', errors: result.errors });
+            }).catch((err: any) => log('餐厅', '到期结算失败：' + err.message, { module: 'restaurant', result: 'error' }));
+        });
+    });
 }
 
 function startRestaurantTimer(): void {

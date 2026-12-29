@@ -269,9 +269,9 @@ async function getRecipeProgress(): Promise<any> {
             researchStartMs: toNum(p.research?.start_ms),
             researchDurationMs: toNum(p.research?.duration_ms),
             researchEndMs: toNum(p.research?.end_ms),
-            trialPassed: Boolean(toNum(p.trial_passed)) || toNum(p.trial?.field_2) === 1,
+            trialPassed: toNum(p.trial_passed) === 1,
             trialField1: toNum(p.trial?.field_1),
-            kind: recipeId >= 1903000 ? '主菜' : (recipeId >= 1900000 ? '配餐' : '菜品'),
+            kind: cfg.getRestaurantDishConfig(recipeId)?.dish_type === '主餐' ? '主菜' : (cfg.getRestaurantDishConfig(recipeId)?.dish_type || '菜品'),
         };
     }).filter((r: any) => r.recipeId > 0).sort((a: any, b: any) => a.recipeId - b.recipeId);
     return {
@@ -639,22 +639,41 @@ async function placeFurnitureAt(input: { instanceId: number | string; itemId?: n
     return { version: toNum(saved?.layout?.version), placed: furnitures.find((f: any) => f.instanceId === instanceId) || null };
 }
 
-/** 自动为新发放家具挑选不与现有家具重叠的安全网格并摆放。 */
+const rejectedUntil = new Map<string, number>();
+
+function coolingDown(key: string): boolean {
+    const now = Date.now();
+    for (const [id, expiry] of rejectedUntil) if (expiry <= now) rejectedUntil.delete(id);
+    return rejectedUntil.has(key);
+}
+
 async function placeNewFurnitureAuto(): Promise<any> {
     const [detail, inv] = await Promise.all([getRestaurant(), getBuildInventory()]);
     if (!detail) throw new Error('尚未创建餐厅');
     const nf = inv.newFurniture;
     if (!nf || !nf.instanceId) return { placed: false, reason: '当前没有待摆放的新家具实例' };
-    const used = new Set(detail.furnitures.map((f: any) => `${f.pos?.gridX},${f.pos?.gridY}`).filter((k: string) => !k.startsWith('undefined')));
-    let spot: { x: number; y: number } | null = null;
-    outer: for (let y = 2; y <= 12; y++) {
-        for (let x = 2; x <= 12; x++) {
-            if (!used.has(`${x},${y}`)) { spot = { x, y }; break outer; }
+    const peers = detail.furnitures.filter((f: any) => f.itemId === nf.itemId && f.pos?.areaType);
+    const used = new Set(detail.furnitures.filter((f: any) => f.pos).map((f: any) => [f.pos.areaType, f.pos.gridX, f.pos.gridY].join(':')));
+    for (const { pos } of peers) {
+        for (const { pos: other } of peers) {
+            if (pos.areaType !== other.areaType || pos.rotation !== other.rotation) continue;
+            if (pos.gridX !== other.gridX && pos.gridY !== other.gridY) continue;
+            const gridX = 2 * pos.gridX - other.gridX;
+            const gridY = 2 * pos.gridY - other.gridY;
+            const point = [pos.areaType, gridX, gridY].join(':');
+            const key = 'place:' + nf.instanceId + ':' + point;
+            if (gridX < 1 || gridY < 1 || gridX > 14 || gridY > 14 || used.has(point) || coolingDown(key)) continue;
+            try {
+                const result = await placeFurnitureAt({ instanceId: nf.instanceId, itemId: nf.itemId, gridX, gridY, areaType: pos.areaType, rotation: pos.rotation });
+                return { placed: true, ...result };
+            } catch (err: any) {
+                if (!/1054405|家具占格/.test(String(err))) throw err;
+                rejectedUntil.set(key, Date.now() + 86400000);
+                return { placed: false, reason: '候选位置不可用，跳过该位置' };
+            }
         }
     }
-    if (!spot) return { placed: false, reason: '未找到空闲网格坐标，请在客户端手动摆放' };
-    const result = await placeFurnitureAt({ instanceId: nf.instanceId, itemId: nf.itemId, gridX: spot.x, gridY: spot.y });
-    return { placed: true, ...result };
+    return { placed: false, reason: '缺少可用的同类家具布局，请手动摆放' };
 }
 
 // ---------- 场景会话与 Misc 开关 ----------
@@ -836,6 +855,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         settledGold: 0,
         settledExp: 0,
         createdOrders: 0,
+        pendingOrders: [] as any[],
         cleanedTrash: 0,
         cleanExpGain: 0,
         skippedReasons: [] as string[],
@@ -891,6 +911,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         if (dueIds.length) {
             try {
                 const r = await processOrdersSettle(dueIds, { intervalMs });
+                summary.skippedReasons.push(...r.errors);
                 summary.settledCount = r.settledCount;
                 summary.settledGold = r.goldGain;
                 summary.settledExp = r.expGain;
@@ -911,6 +932,13 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         for (const tableId of idleTables) {
             try {
                 const r = await processOrdersCreate(tableId, cursor);
+                summary.settledCount += r.settled.length;
+                summary.settledGold += r.goldGain;
+                summary.settledExp += r.expGain;
+                if (r.settled.length) {
+                    const done = new Set(r.settled.map((s: any) => s.orderId));
+                    currentOrders = currentOrders.filter((o: any) => !done.has(o.orderId));
+                }
                 if (r.createdOrder) {
                     summary.createdOrders += 1;
                     currentOrders.push(r.createdOrder);
@@ -936,6 +964,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         }
     }
 
+    if (settle) summary.pendingOrders = currentOrders.filter((o: any) => o.orderId > 0 && o.endMs > 0);
     summary.slots = currentSlots;
     return summary;
 }
@@ -1105,15 +1134,18 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
         .sort((a: any, b: any) => b.recipeId - a.recipeId);
     for (const cand of candidates) {
         const dishId = cand.recipeId;
+        const researchKey = 'research:' + dishId;
+        if (coolingDown(researchKey)) continue;
+        let matched = false;
         const cost = cfg.getDishResearchCost1034(dishId);
         if (!cand.trialPassed && options.autoTrial !== false) {
             const dish = cfg.getRestaurantDishConfig(dishId);
             const need = toNum(dish?.ingredient_count);
             const pool: number[] = String(dish?.candidate_ingredients || '').split(';').map(Number).filter(Boolean);
-            if (need > 0 && need <= 2 && pool.length >= need) {
+            if (need > 0 && need <= 3 && pool.length >= need) {
                 const maxTrial = Math.max(0, Math.min(3, Number(options.maxTrialPerRun ?? 2) || 0));
                 const tried = new Set<string>();
-                for (let attempt = 0; attempt < maxTrial; attempt++) {
+                for (let attempt = 0; summary.trialed < maxTrial && attempt < maxTrial; attempt++) {
                     // 确定性轮转 + 已试偏移去重
                     const offset = (cand.trialField1 * 2 + attempt) % pool.length;
                     const picked: number[] = [];
@@ -1128,6 +1160,7 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
                         const t = await trialRecipe(dishId, picked);
                         summary.trialed += 1;
                         if (t?.success) {
+                            matched = true;
                             summary.matchedTrial += 1;
                             break;
                         }
@@ -1139,10 +1172,11 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
             }
         }
 
+        if (!matched && !cand.trialPassed) continue;
         // 重新读取该菜品状态（试菜可能已将其标为 trialPassed=1）
         const freshOverview = await getRecipeProgress().catch(() => overview);
         const fresh = (freshOverview.recipes || []).find((r: any) => r.recipeId === dishId) || cand;
-        if (!fresh.trialPassed && !cand.trialPassed) continue;
+        if (fresh.status !== 1 || (!fresh.trialPassed && !matched)) continue;
         const balance = await currentGold();
         if (balance < minGold || (cost > 0 && balance < cost + minGold)) {
             summary.reason = `餐厅金币 ${balance} 不足（需研发 ${cost} + 保底 ${minGold}）`;
@@ -1155,6 +1189,7 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
             summary.reason = `已发起研发菜品 ${dishId}`;
             return summary;
         } catch (err: any) {
+            if (/1054208|请先试配成功/.test(String(err))) rejectedUntil.set(researchKey, Date.now() + 3600000);
             summary.reason = `发起研发 ${dishId} 失败: ${err?.message || err}`;
         }
     }
@@ -1162,11 +1197,7 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
     return summary;
 }
 
-/**
- * 自动上架更优已掌握菜品（参考 yinyouzhu executeAutoReplaceDishes）：
- * 主菜槽(1~3)只换 1903xxx 主菜，配餐槽(4~6)只换非主菜类（避免 1900xxx 前缀跨菜系偏差：
- * 用槽位 kind 而不是 recipeId/1000 前缀严格区分主菜与配餐），并避免同一道菜重复上架到多个槽位。
- */
+/** 根据静态菜品类型和已开放餐槽选择未上架菜品。 */
 async function autoReplaceBetterDishes(): Promise<any> {
     const detail = await getRestaurant();
     const overview = await getRecipeProgress();
@@ -1174,13 +1205,16 @@ async function autoReplaceBetterDishes(): Promise<any> {
         .filter((r: any) => r.status === 2)
         .map((r: any) => r.recipeId)
         .sort((a: number, b: number) => b - a);
-    const mainIds = mastered.filter(id => id >= 1903000);
-    const sideIds = mastered.filter(id => id < 1903000);
+    const mainIds = mastered.filter(id => cfg.getRestaurantDishConfig(id)?.dish_type === '主餐');
+    const sideIds = mastered.filter(id => cfg.getRestaurantDishConfig(id)?.dish_type === '配餐');
     const slots = (detail?.slots || []).slice().sort((a: any, b: any) => a.slotId - b.slotId);
     const used = new Set<number>(slots.map((s: any) => Number(s.recipeId)).filter(Boolean));
     const replaced: Array<{ slotId: number; from: number; to: number }> = [];
 
     for (const slot of slots) {
+        if (!slot.slotId || !slot.maxStock || ![1, 2].includes(slot.kind)) continue;
+        const slotKey = 'slot:' + slot.slotId + ':' + slot.recipeId;
+        if (coolingDown(slotKey)) continue;
         const pool = slot.kind === 1 ? mainIds : sideIds;
         if (!pool.length) continue;
         const cur = Number(slot.recipeId) || 0;
@@ -1194,7 +1228,10 @@ async function autoReplaceBetterDishes(): Promise<any> {
             if (cur) used.delete(cur);
             used.add(better);
             replaced.push({ slotId: slot.slotId, from: cur, to: better });
-        } catch { /* ignore single slot */ }
+        } catch (err: any) {
+            if (!/105421[12]|餐槽/.test(String(err))) throw err;
+            rejectedUntil.set(slotKey, Date.now() + 3600000);
+        }
         await sleepMs(120);
     }
     return { ok: true, replacedCount: replaced.length, replaced };
@@ -1254,7 +1291,8 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
                 out.expGain = c.expGain || 0;
             } catch { /* ignore */ }
         }
-        if (options.mooch) {
+        const moochKey = 'mooch:' + gid;
+        if (options.mooch && !coolingDown(moochKey)) {
             try {
                 const m = await rpc(SOCIAL_SERVICE, 'MoochDish', 'MoochDishRequest', { host_gid: gid }, 'MoochDishReply', '餐厅好友蹭饭');
                 out.moochCoin = toNum(m?.coin);
@@ -1262,6 +1300,9 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
                 out.moochDishes = 1;
             } catch (err: any) {
                 out.moochError = String(err?.message || err);
+                if (/10546(12|07|05)/.test(out.moochError)) {
+                    rejectedUntil.set(moochKey, Date.now() + (/1054612/.test(out.moochError) ? 21600000 : 1800000));
+                }
             }
         }
         return out;

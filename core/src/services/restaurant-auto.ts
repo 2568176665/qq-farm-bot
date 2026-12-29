@@ -68,6 +68,8 @@ function sleep(ms: number): Promise<void> {
 
 const lastSkipLogKey = { value: '' };
 
+const claimedInviteTiers = new Set<number>();
+
 async function checkRestaurantTick(automation: any = {}): Promise<any> {
     const restaurant = require('./restaurant');
     const activity = require('./restaurant-activity');
@@ -239,7 +241,19 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     }
     if (automation?.restaurant_auto_reunion_invite_claim === true) {
         try {
-            summary.reunionClaim = await activity.claimReunionInviteGifts([]);
+            const { reunion } = await activity.queryReunionActivity();
+            const ids = (reunion?.tiers || [])
+                .filter((t: any) => t.tierId > 0 && t.threshold > 0 && t.threshold <= reunion.invited && !claimedInviteTiers.has(t.tierId))
+                .map((t: any) => t.tierId);
+            if (ids.length) {
+                try {
+                    summary.reunionClaim = await activity.claimReunionInviteGifts(ids);
+                    for (const id of summary.reunionClaim.claimedTierIds) claimedInviteTiers.add(id);
+                } catch (err: any) {
+                    if (!/1034190|没有可领取的档位/.test(String(err))) throw err;
+                    for (const id of ids) claimedInviteTiers.add(id);
+                }
+            }
         } catch (err: any) {
             summary.errors.push(`餐厅相聚邀请礼领取失败: ${err?.message || err}`);
         }
