@@ -21,6 +21,7 @@ const { getUserState, waitForGatewayIdle, getGatewayLoad } = require('../../util
 const { isGatewayYieldError, isGatewayHealthyForBusiness } = require('../../utils/low-priority-gate');
 const { runWithRequestClass } = require('../../utils/request-context');
 const { toNum, log, logWarn, sleep, getSystemDateKey } = require('../../utils/utils');
+const { getDailyStaggerOffsetMs, getLocalMsSinceMidnight } = require('../daily-stagger');
 const { createScheduler } = require('../scheduler');
 const { runExclusiveAutomationTask } = require('../automation-lock');
 const { getDataFile } = require('../../config/runtime-paths');
@@ -454,6 +455,11 @@ async function runFriendPetSyncRound(manual: boolean = false): Promise<FriendPet
     }
 }
 
+export function petSyncWaitMs(gid: number, date: string, elapsedMs: number): number {
+    if (!gid || elapsedMs >= 20 * 60_000) return 0;
+    return Math.max(0, 10 * 60_000 + getDailyStaggerOffsetMs(`${gid}:${date}`) - elapsedMs);
+}
+
 /**
  * 轮次链：每轮跑完由 planNextSyncPacing 决定下一轮什么时候来、探几位。
  * 用自我续期的一次性定时器而不是固定 interval，间隔才能跟着连接状态变。
@@ -462,6 +468,11 @@ function scheduleNextSyncRound(delayMs: number): void {
     if (!syncTimerActive) return;
     const generation = syncGeneration;
     petSyncScheduler.setTimeoutTask('friend_pet_sync_round', Math.max(1000, delayMs), async () => {
+        if (generation !== syncGeneration) return;
+        if (!manualChainActive) {
+            const wait = petSyncWaitMs(toNum(getUserState()?.gid), getSystemDateKey(), getLocalMsSinceMidnight());
+            if (wait > 0) return scheduleNextSyncRound(wait);
+        }
         let nextDelayMs: number = SYNC_CHECK_INTERVAL_MS;
         try {
             const result: FriendPetSyncResult = await runFriendPetSync();

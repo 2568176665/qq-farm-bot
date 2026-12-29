@@ -199,3 +199,15 @@ test('好友列表的宠物 DTO 区分护主犬、其他狗、无狗与未确认
     assert.deepEqual(buildFriendPetView(7003), { petState: 'none', pet: null });
     assert.deepEqual(buildFriendPetView(7004), { petState: 'unknown', pet: null });
 });
+
+test('宠物同步按账号和日期错峰，窗口结束后不再等待', () => {
+    const { petSyncWaitMs } = require('../dist/services/friend/pet-sync');
+    const date = '2026-12-29';
+    const start = petSyncWaitMs(123, date, 0);
+    assert.ok(start >= 600000 && start <= 1170000);
+    assert.notEqual(start, petSyncWaitMs(124, date, 0));
+    assert.notEqual(start, petSyncWaitMs(123, '2026-12-30', 0));
+    assert.equal(petSyncWaitMs(123, date, start - 1), 1);
+    assert.equal(petSyncWaitMs(123, date, start), 0);
+    assert.equal(petSyncWaitMs(123, date, 1200000), 0);
+});
