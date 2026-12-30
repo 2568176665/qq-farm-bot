@@ -1445,6 +1445,8 @@ const READ_ONLY_PANEL_METHODS: ReadonlySet<string> = new Set([
     'getRestaurantStaffCandidates',
     'getRestaurantStudy',
     'getRestaurantBuild',
+    'getRestaurantTasks',
+    'getRestaurantMall',
     'getRestaurantDishCatalog',
     'getRestaurantDishes',
     'queryYishuHuanfuCatalog',
@@ -1634,6 +1636,12 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'getRestaurantStudy':
                     result = await require('../services/restaurant').getStudyDispatches();
+                    break;
+                case 'getRestaurantTasks':
+                case 'getRestaurantMall':
+                case 'claimRestaurantTask':
+                case 'buyRestaurantGoods':
+                    result = await require('../services/restaurant')[method](args[0]);
                     break;
                 case 'getRestaurantBuild':
                     result = await require('../services/restaurant').getBuildInventory();

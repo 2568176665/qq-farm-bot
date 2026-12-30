@@ -167,3 +167,56 @@ test('装修房间展示真实家具坐标，服务端预检拒绝时不保存',
     await assert.rejects(restaurant.placeFurnitureAt({ instanceId: 77, gridX: 8, gridY: 5 }), /家具占格/);
     assert.equal(calls.some(c => c.method === 'SaveLayout'), false);
 });
+
+test('餐厅任务按场景读取、去重，拒绝跨场景和已领取任务', async () => {
+    const task = { id: 600003, progress: 2, total_progress: 2, is_unlocked: true };
+    reset(async (_, method) => method === 'TaskInfo'
+        ? { task_info: { daily_tasks: [task], tasks: [task, { ...task, id: 123 }] } }
+        : { items: [{ id: 1034, count: 3 }] });
+    const tasks = await restaurant.getRestaurantTasks();
+    assert.equal(tasks.length, 1);
+    assert.equal(calls[0].payload.global_scene_id, 3);
+    assert.equal((await restaurant.claimRestaurantTask(task.id))[0].count, 3);
+    task.is_claimed = true;
+    await assert.rejects(restaurant.claimRestaurantTask(task.id), /不可领取/);
+    await assert.rejects(restaurant.claimRestaurantTask(123), /不可领取/);
+    assert.equal(calls.filter(c => c.method === 'ClaimTaskReward').length, 1);
+});
+
+test('餐厅商城限制货架，购买前复核价格、资格与限购，拒绝重复扣款', async () => {
+    const goods = { goods_id: 999, is_available: true, price: { id: 1034, count: 20 },
+        purchase_limit: { limit_count: 1, bought_count: 0 } };
+    reset(async (_, method) => method === 'Purchase' ? { success: true, goods_id: 999 } : { goods_list: [goods] });
+    await assert.rejects(restaurant.getRestaurantMall(1), /货架/);
+    const request = { slot: 8, goodsId: 999, currency: 1034, price: 20 };
+    await restaurant.buyRestaurantGoods(request);
+    assert.deepEqual(calls[0].payload, { global_scene_id: 3, slot_type: 8, is_manual_open: true });
+    assert.deepEqual(calls[1].payload, { goods_id: 999, count: 1 });
+    goods.price.count++;
+    await assert.rejects(restaurant.buyRestaurantGoods(request), /价格/);
+    goods.price.count--;
+    goods.purchase_limit.bought_count++;
+    await assert.rejects(restaurant.buyRestaurantGoods(request), /不可购买/);
+    goods.purchase_limit.bought_count--;
+    goods.ad_only = true;
+    await assert.rejects(restaurant.buyRestaurantGoods(request), /不可购买/);
+    assert.equal(calls.filter(c => c.method === 'Purchase').length, 1);
+});
+
+test('任务商城路由传递账号和货架，领奖与购买走独立写接口', async () => {
+    const routes = new Map();
+    const register = (path, handler) => routes.set(path, handler);
+    const provider = { resolveAccountId: id => id };
+    const { mountRestaurantRoutes } = require('../src/controllers/admin/restaurant-routes');
+    mountRestaurantRoutes({ get: register, post: register }, { provider });
+    for (const [path, key, args] of [
+        ['tasks', 'getRestaurantTasks', []], ['mall', 'getRestaurantMall', [9]],
+        ['tasks/claim', 'claimRestaurantTask', [500001]], ['mall/buy', 'buyRestaurantGoods', [{ id: 500001 }]],
+    ]) {
+        provider[key] = (...values) => values;
+        const response = await routes.get('/api/restaurant/' + path)({
+            headers: { 'x-account-id': 'a' }, query: { slot: '9' }, body: { id: 500001 },
+        }, { json: value => value });
+        assert.deepEqual(response, { ok: true, data: ['a', ...args] });
+    }
+});

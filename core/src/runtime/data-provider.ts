@@ -241,6 +241,10 @@ function createDataProvider(options: DataProviderOptions) {
         getRestaurantStudy: (accountRef: string) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStudy')
         ),
+        getRestaurantTasks: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantTasks'),
+        getRestaurantMall: (accountRef: string, slot: number) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantMall', slot),
+        claimRestaurantTask: (accountRef: string, id: number) => callWorkerApi(resolveAccountRefId(accountRef), 'claimRestaurantTask', id),
+        buyRestaurantGoods: (accountRef: string, input: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'buyRestaurantGoods', input),
         getRestaurantBuild: (accountRef: string) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantBuild')
         ),

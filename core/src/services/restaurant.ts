@@ -100,6 +100,76 @@ async function rpc(
     return Resp.decode(replyBody && replyBody.length ? replyBody : new Uint8Array(0));
 }
 
+function rewardItems(items: any[] = []) {
+    return items.map(wire.toItemDto).filter(Boolean).map(enrichItem);
+}
+
+const TASK_SERVICE = 'gamepb.taskpb.TaskService';
+const MALL_SERVICE = 'gamepb.mallpb.MallService';
+
+async function getRestaurantTasks() {
+    const { task_info: info } = await rpc(TASK_SERVICE, 'TaskInfo', 'TaskInfoRequest', { global_scene_id: 3 }, 'TaskInfoReply');
+    const seen = new Set<number>();
+    const tasks = [];
+    for (const task of [...(info?.growth_tasks || []), ...(info?.daily_tasks || []), ...(info?.tasks || [])]) {
+        const id = toNum(task.id);
+        // 部分回包混有其他场景任务，餐厅成长、每日任务分别为 5xxxxx、6xxxxx。
+        if (!/^[56]\d{5}$/.test(String(id)) || seen.has(id)) continue;
+        seen.add(id);
+        const progress = toNum(task.progress);
+        const target = toNum(task.total_progress);
+        tasks.push({
+            id, daily: id >= 600000, desc: task.desc, progress, target,
+            claimed: !!task.is_claimed, unlocked: !!task.is_unlocked,
+            canClaim: !!task.is_unlocked && !task.is_claimed && target > 0 && progress >= target,
+            rewards: rewardItems(task.rewards),
+        });
+    }
+    return tasks;
+}
+
+async function claimRestaurantTask(id: number) {
+    const tasks = await getRestaurantTasks();
+    if (!tasks.some(task => task.id === id && task.canClaim)) throw new Error('当前餐厅任务不可领取');
+    const reply = await rpc(TASK_SERVICE, 'ClaimTaskReward', 'ClaimTaskRewardRequest',
+        { id, do_shared: false }, 'ClaimTaskRewardReply', '餐厅任务领奖');
+    return rewardItems(reply.items);
+}
+
+async function getRestaurantMall(slot: number) {
+    if (slot !== 8 && slot !== 9) throw new Error('餐厅货架无效');
+    const reply = await rpc(MALL_SERVICE, 'GetMallListBySlotType', 'GetMallListBySlotTypeRequest',
+        { global_scene_id: 3, slot_type: slot, is_manual_open: true }, 'GetMallListBySlotTypeResponse');
+    return (reply.goods_list || []).map((goods: any) => {
+        const limit = toNum(goods.purchase_limit?.limit_count);
+        const remaining = limit > 0 ? Math.max(0, limit - toNum(goods.purchase_limit.bought_count)) : null;
+        const currency = goods.is_free ? 0 : toNum(goods.price?.id);
+        const price = goods.is_free ? 0 : toNum(goods.price?.count);
+        const goodsId = toNum(goods.goods_id);
+        let reason = '';
+        if (!goods.is_available || goods.is_owned || remaining === 0) reason = '不可购买或已达限购';
+        else if (goods.ad_only || goods.share?.share_only) reason = '需在游戏内完成';
+        else if (goods.is_discounted || toNum(goods.discount_price) > 0) reason = '请在游戏内确认优惠价';
+        else if (!goods.is_free && (!(currency > 0) || !(price > 0))) reason = '价格未确认';
+        return {
+            slot, goodsId, name: goods.name, remaining, reason, price, currency,
+            currencyName: currency ? itemName(currency) : '', rewards: rewardItems(goods.reward_items),
+        };
+    });
+}
+
+async function buyRestaurantGoods(input: { slot: number; goodsId: number; currency: number; price: number }) {
+    const goods = (await getRestaurantMall(input.slot)).find((g: any) => g.goodsId === input.goodsId);
+    if (!goods || goods.reason || !Number.isSafeInteger(input.goodsId) || input.goodsId <= 0)
+        throw new Error('该商品当前不可购买');
+    if (goods.price !== input.price || goods.currency !== input.currency) throw new Error('商品价格已变化，请刷新核对');
+    const reply = await rpc(MALL_SERVICE, 'Purchase', 'PurchaseRequest',
+        { goods_id: input.goodsId, count: 1 }, 'PurchaseResponse', '餐厅商城购买');
+    if (!reply.success || (toNum(reply.goods_id) && toNum(reply.goods_id) !== input.goodsId))
+        throw new Error('购买结果未确认，请刷新核对');
+    return rewardItems(reply.reward_items);
+}
+
 // ---------- 店铺主数据 ----------
 
 function formatRestaurantDetail(data: any): any {
@@ -1071,6 +1141,10 @@ module.exports = {
     getStudyCourses,
     dispatchStudy,
     getBuildInventory,
+    getRestaurantTasks,
+    claimRestaurantTask,
+    getRestaurantMall,
+    buyRestaurantGoods,
     getDecorLevelRewards,
     placeFurnitureAt,
     placeNewFurnitureAuto,
