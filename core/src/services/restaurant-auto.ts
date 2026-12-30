@@ -22,6 +22,7 @@ const RESTAURANT_AUTO_KEYS = [
     'restaurant_auto_restock',
     'restaurant_auto_clean_self_trash',
     'restaurant_auto_claim_open_tasks',
+    'restaurant_auto_claim_tasks',
     'restaurant_auto_claim_boom_tiers',
     'restaurant_auto_place_furniture',
     'restaurant_auto_visit_friends',
@@ -70,6 +71,50 @@ function sleep(ms: number): Promise<void> {
 const lastSkipLogKey = { value: '' };
 
 const claimedInviteTiers = new Set<number>();
+const taskRetryAt = new Map<number, number>();
+let friendOffset = 0;
+
+function nextRestaurantFriends(gids: number[]): number[] {
+    const friends = [...new Set(gids)];
+    if (!friends.length) return [];
+    const start = friendOffset % friends.length;
+    const selected = friends.slice(start).concat(friends.slice(0, start))
+        .slice(0, RESTAURANT_AUTO_MAX_VISIT_FRIENDS_PER_RUN);
+    friendOffset = (start + selected.length) % friends.length;
+    return selected;
+}
+
+async function claimCompletedTasks(automation: any) {
+    const claimed: number[] = [];
+    const errors: string[] = [];
+    if (automation?.restaurant_auto_enabled !== true || automation.restaurant_auto_claim_tasks !== true)
+        return { claimed, errors };
+    const restaurant = require('./restaurant');
+    const now = Date.now();
+    for (const [id, until] of taskRetryAt) {
+        if (until <= now) taskRetryAt.delete(id);
+    }
+    try {
+        const tasks = await restaurant.getRestaurantTasks();
+        for (const task of tasks.filter((t: any) => t.canClaim && !taskRetryAt.has(t.id)).slice(0, 10)) {
+            // 领奖本身会触发任务通知，旧快照和结果不明的请求都留到后续巡查再核对。
+            taskRetryAt.set(task.id, Date.now() + 60_000);
+            try {
+                const awards = await restaurant.claimRestaurantTask(task.id, tasks);
+                claimed.push(task.id);
+                log('餐厅', `已领取任务奖励：${task.desc || task.id}`, {
+                    module: 'restaurant', event: 'restaurant_task_claim', result: 'ok', taskId: task.id, awards,
+                });
+            } catch (err: any) {
+                errors.push(`任务 ${task.id}：${err.message}`);
+            }
+        }
+    } catch (err: any) {
+        errors.push(`读取餐厅任务失败：${err.message}`);
+    }
+    if (errors.length) log('餐厅', errors.join('；'), { module: 'restaurant', event: 'restaurant_task_claim', result: 'warn' });
+    return { claimed, errors };
+}
 
 let lastRun: Record<string, unknown> | null = null;
 
@@ -183,7 +228,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     if (automation?.restaurant_auto_visit_friends === true) {
         try {
             const gids = await restaurant.getSceneFriendsBrief();
-            for (const gid of gids.slice(0, RESTAURANT_AUTO_MAX_VISIT_FRIENDS_PER_RUN)) {
+            for (const gid of nextRestaurantFriends(gids)) {
                 try {
                     const result = await restaurant.visitFriendRestaurantActions(gid, { cleanTrash: true, mooch: automation?.restaurant_auto_mooch === true });
                     if (Number(result?.cleanedCount) > 0) {
@@ -287,6 +332,8 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         }
     }
 
+    summary.tasks = await claimCompletedTasks(automation);
+    summary.errors.push(...summary.tasks.errors);
     const b = summary.business || {};
     lastRun = {
         at: Date.now(),
@@ -295,6 +342,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         restock: b.restocked ? '已补货' : b.restockSkippedReason,
         furniture: summary.placedFurniture?.reason,
         pendingStudy: summary.study?.pendingCount || 0,
+        claimedTasks: summary.tasks.claimed.length,
         errors: summary.errors.length,
     };
     log(
@@ -306,6 +354,8 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
 }
 
 module.exports = {
+    claimCompletedTasks,
+    nextRestaurantFriends,
     recordDueSettlement,
     getLastRestaurantRun: () => lastRun,
     RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT,

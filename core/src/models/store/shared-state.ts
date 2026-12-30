@@ -184,6 +184,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_min_gold: 2000,
         restaurant_auto_clean_self_trash: true,
         restaurant_auto_claim_open_tasks: true,
+        restaurant_auto_claim_tasks: true,
         restaurant_auto_claim_boom_tiers: true,
         restaurant_auto_place_furniture: true,
         restaurant_auto_visit_friends: false,

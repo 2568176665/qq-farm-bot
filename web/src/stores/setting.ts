@@ -110,6 +110,7 @@ export interface AutomationConfig {
   restaurant_auto_min_gold?: number
   restaurant_auto_clean_self_trash?: boolean
   restaurant_auto_claim_open_tasks?: boolean
+  restaurant_auto_claim_tasks?: boolean
   restaurant_auto_claim_boom_tiers?: boolean
   restaurant_auto_place_furniture?: boolean
   restaurant_auto_visit_friends?: boolean

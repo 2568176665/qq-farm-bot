@@ -231,3 +231,73 @@ test('查看学艺课程按指定好友读取并保留等级与预览奖励', as
     await assert.rejects(restaurant.getStudyCourses(-1), /gid 无效/);
     assert.equal(calls.length, 1);
 });
+
+test('餐厅任务自动领取只处理已完成且解锁的任务，去重、隔离失败并核对空回包', async () => {
+    const auto = require('../dist/services/restaurant-auto');
+    const settings = { restaurant_auto_enabled: true, restaurant_auto_claim_tasks: true };
+    assert.equal(auto.isRestaurantAutomationEnabled(settings), true);
+    const ready = { id: 500011, is_unlocked: true, progress: 3, total_progress: 3 };
+    const tasks = [ready, ready, { ...ready, id: 600012 }, { ...ready, id: 500013, is_claimed: true },
+        { ...ready, id: 600014, progress: 1 }, { ...ready, id: 500015, is_unlocked: false },
+        { ...ready, id: 500016 }, { ...ready, id: 600017 }, { ...ready, id: 99 }];
+    reset(async (_, method, body) => {
+        if (method === 'TaskInfo') return { task_info: { tasks } };
+        if (method === 'ClaimTaskReward') {
+            if (body.id === 500011) throw new Error('拒绝领取');
+            if (body.id === 600012) return { items: [{ id: 1034, count: 10 }] };
+            if (body.id === 500016) return { task_info: { tasks: [{ ...ready, id: 500016, is_claimed: true }] } };
+        }
+        return {};
+    });
+    await auto.claimCompletedTasks({ ...settings, restaurant_auto_enabled: false });
+    await auto.claimCompletedTasks({ ...settings, restaurant_auto_claim_tasks: false });
+    assert.equal(calls.length, 0);
+    const result = await auto.claimCompletedTasks(settings);
+    assert.deepEqual(result.claimed, [600012, 500016]);
+    assert.equal(result.errors.length, 2);
+    assert.deepEqual(calls.filter(c => c.method === 'ClaimTaskReward').map(c => c.payload.id), [500011, 600012, 500016, 600017]);
+    await auto.claimCompletedTasks(settings);
+    assert.equal(calls.filter(c => c.method === 'ClaimTaskReward').length, 4);
+});
+
+test('好友餐厅每轮最多五位，轮换覆盖后续好友且去重', () => {
+    const { nextRestaurantFriends } = require('../dist/services/restaurant-auto');
+    const ids = [1, 1, 2, 3, 4, 5, 6, 7];
+    assert.deepEqual(nextRestaurantFriends(ids), [1, 2, 3, 4, 5]);
+    assert.deepEqual(nextRestaurantFriends(ids), [6, 7, 1, 2, 3]);
+    assert.deepEqual(nextRestaurantFriends([]), []);
+    assert.deepEqual(nextRestaurantFriends([8, 8]), [8]);
+});
+
+test('业务循环重启不叠加任务监听，餐厅完成推送可独立于农场开关领取，停用后不再提交', async () => {
+    const events = new (require('node:events').EventEmitter)();
+    const settings = { restaurant_auto_enabled: true, restaurant_auto_claim_tasks: true, task: false };
+    const timers = new Map();
+    const net = require('../dist/utils/network');
+    net.networkEvents = events;
+    mock('../dist/models/store', { isAutomationOn: key => settings[key], getAutomation: () => settings });
+    mock('../dist/services/scheduler', { createScheduler: () => ({
+        setTimeoutTask: (key, delay, callback) => timers.set(key, callback),
+        clearAll: () => timers.clear(),
+    }) });
+    mock('../dist/services/stats', {});
+    mock('../dist/services/automation-lock', { runExclusiveAutomationTask: (_, run) => run() });
+    delete require.cache[require.resolve('../dist/services/task')];
+    const tasks = require('../dist/services/task');
+    tasks.initTaskSystem({ bootstrap: false });
+    tasks.initTaskSystem({ bootstrap: false });
+    assert.equal(events.listenerCount('taskInfoNotify'), 1);
+    const info = { tasks: [{ id: 500099, progress: 1, total_progress: 1, is_unlocked: true }] };
+    assert.equal(tasks.normalizeTaskInfo(info).otherTasks.length, 0);
+    reset(async (_, method) => method === 'TaskInfo' ? { task_info: info } : { items: [{ id: 1034, count: 3 }] });
+    events.emit('taskInfoNotify', info, { globalSceneId: 1 });
+    events.emit('taskInfoNotify', info, { globalSceneId: 3 });
+    assert.equal(timers.size, 1);
+    await timers.get('restaurant_task_claim')();
+    assert.deepEqual(calls.map(c => c.method), ['TaskInfo', 'ClaimTaskReward']);
+    settings.restaurant_auto_enabled = false;
+    await timers.get('restaurant_task_claim')();
+    assert.equal(calls.length, 2);
+    tasks.cleanupTaskSystem();
+    assert.equal(events.listenerCount('taskInfoNotify'), 0);
+});

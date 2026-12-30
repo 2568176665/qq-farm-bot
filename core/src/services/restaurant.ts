@@ -107,14 +107,13 @@ function rewardItems(items: any[] = []) {
 const TASK_SERVICE = 'gamepb.taskpb.TaskService';
 const MALL_SERVICE = 'gamepb.mallpb.MallService';
 
-async function getRestaurantTasks() {
-    const { task_info: info } = await rpc(TASK_SERVICE, 'TaskInfo', 'TaskInfoRequest', { global_scene_id: 3 }, 'TaskInfoReply');
+function restaurantTaskList(info: any) {
     const seen = new Set<number>();
     const tasks = [];
     for (const task of [...(info?.growth_tasks || []), ...(info?.daily_tasks || []), ...(info?.tasks || [])]) {
         const id = toNum(task.id);
         // 部分回包混有其他场景任务，餐厅成长、每日任务分别为 5xxxxx、6xxxxx。
-        if (!/^[56]\d{5}$/.test(String(id)) || seen.has(id)) continue;
+        if (!plan.isRestaurantTaskId(id) || seen.has(id)) continue;
         seen.add(id);
         const progress = toNum(task.progress);
         const target = toNum(task.total_progress);
@@ -128,12 +127,20 @@ async function getRestaurantTasks() {
     return tasks;
 }
 
-async function claimRestaurantTask(id: number) {
-    const tasks = await getRestaurantTasks();
+async function getRestaurantTasks() {
+    const { task_info } = await rpc(TASK_SERVICE, 'TaskInfo', 'TaskInfoRequest', { global_scene_id: RESTAURANT_SCENE_ID }, 'TaskInfoReply');
+    return restaurantTaskList(task_info);
+}
+
+async function claimRestaurantTask(id: number, snapshot?: ReturnType<typeof restaurantTaskList>) {
+    const tasks = snapshot ?? await getRestaurantTasks();
     if (!tasks.some(task => task.id === id && task.canClaim)) throw new Error('当前餐厅任务不可领取');
     const reply = await rpc(TASK_SERVICE, 'ClaimTaskReward', 'ClaimTaskRewardRequest',
         { id, do_shared: false }, 'ClaimTaskRewardReply', '餐厅任务领奖');
-    return rewardItems(reply.items);
+    const items = rewardItems([...(reply.items || []), ...(reply.compensated_items || [])]);
+    if (!items.length && !restaurantTaskList(reply.task_info).some(task => task.id === id && task.claimed))
+        throw new Error('领奖结果未确认，请刷新核对');
+    return items;
 }
 
 async function getRestaurantMall(slot: number) {
@@ -1142,6 +1149,7 @@ module.exports = {
     dispatchStudy,
     getBuildInventory,
     getRestaurantTasks,
+    restaurantTaskList,
     claimRestaurantTask,
     getRestaurantMall,
     buyRestaurantGoods,

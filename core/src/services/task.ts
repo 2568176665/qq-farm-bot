@@ -9,6 +9,7 @@ const { types } = require('../utils/proto');
 const { toLong, toNum, log, logWarn, sleep, getSystemDateKey } = require('../utils/utils');
 const { createScheduler } = require('./scheduler');
 const { recordOperation } = require('./stats');
+const { isRestaurantTaskId } = require('./restaurant-plan');
 
 let checking: boolean = false;
 let taskClaimDoneDateKey: string = '';
@@ -146,6 +147,7 @@ function normalizeTaskInfo(taskInfo: any): NormalizedTaskInfo {
         if (!task || typeof task !== 'object') return;
         if ([4, 5].includes(toNum(task.task_type))) return;
         const id: number = toNum(task.id);
+        if (isRestaurantTaskId(id)) return;
         if (id > 0) {
             if (seenIds.has(id)) return;
             seenIds.add(id);
@@ -374,7 +376,13 @@ function onTaskInfoNotify(taskInfo: any, context?: { globalSceneId?: number }): 
         }
         return;
     }
-    if (!isAutomationOn('task')) return;
+    const restaurantTasks = require('./restaurant').restaurantTaskList(taskInfo);
+    if (restaurantTasks.some((task: any) => task.canClaim) && isAutomationOn('restaurant_auto_enabled') && isAutomationOn('restaurant_auto_claim_tasks')) {
+        taskScheduler.setTimeoutTask('restaurant_task_claim', 1000, () =>
+            require('./automation-lock').runExclusiveAutomationTask('restaurant_task_claim', () =>
+                require('./restaurant-auto').claimCompletedTasks(require('../models/store').getAutomation()), { detached: true }));
+    }
+    if (context?.globalSceneId === 3 || !isAutomationOn('task')) return;
 
     const normalized: NormalizedTaskInfo = normalizeTaskInfo(taskInfo);
     const claimable: any[] = [
@@ -403,9 +411,10 @@ async function claimTasksFromList(claimable: any[]): Promise<void> {
 
 // ============ 初始化 ============
 
-function initTaskSystem(): void {
-    cleanupTaskSystem();
+function initTaskSystem({ bootstrap = true } = {}): void {
+    networkEvents.off('taskInfoNotify', onTaskInfoNotify);
     networkEvents.on('taskInfoNotify', onTaskInfoNotify);
+    if (!bootstrap) return;
     taskScheduler.setTimeoutTask('task_init_bootstrap', 4000, () => require('./automation-lock').runExclusiveAutomationTask('task_init', async () => {
         await checkAndClaimTasks();
         if (isAutomationOn('task')) await checkAndClaimIllustratedRewards();

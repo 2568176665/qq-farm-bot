@@ -139,11 +139,13 @@
    - 结算用 `selectDueOrderIds` 加 10s 服务端时钟容差，逐笔发。
    - 接单用 `selectIdleTableInstanceIds`（必须 `item_id=18010001` 且未被占用），`nextOrderCountParam` 取当前最大值 +2。
 4. 读三活动快照：仅当存在可领时才调用（开业大吉 `ot=82`；爆单免费轨 `ot=76`，`countClaimableFreeBoomTiers` 只看 `track_id=1`）。餐厅相聚不写。
-5. 可选好友串门：`getSceneFriendsBrief()` 后最多访问 5 位好友（间隔 1200ms），`try/finally` 调 `LeaveScene`。
+5. 可选好友串门：名单去重后每轮最多访问 5 位好友（间隔 1200ms），下一轮从上次结束处继续。
+6. 每日和成长任务完成通知合并后重新查询餐厅任务，定时经营结束时补领。只领取已解锁、达标且未领取的任务，每批最多 10 项，同一任务 60 秒内不重复自动提交。没有奖励或已领取状态确认时记录异常。
 
 配置项（`shared-state.ts` 默认值；`account-config.ts` 数值键有显式数值归一化，避免被 Boolean 强转）：
 
 - `restaurant_auto_enabled = false`
+- `restaurant_auto_claim_tasks = true`（受餐厅总开关控制，独立于农场任务开关）
 - `restaurant_auto_interval_minutes = 3`（1~1440）
 - `restaurant_auto_settle_orders / create_orders / restock = true`
 - `restaurant_auto_min_gold = 2000`（0~1e8）

@@ -89,6 +89,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_clean_self_trash: boolean;
   /** 自动领取开业大吉可领任务奖励 */
   restaurant_auto_claim_open_tasks: boolean;
+  restaurant_auto_claim_tasks: boolean;
   /** 自动领取爆单计划免费轨奖励 */
   restaurant_auto_claim_boom_tiers: boolean;
   /** 自动摆放新发放的家具（零成本，推进装修/任务） */

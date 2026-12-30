@@ -4,6 +4,10 @@
  */
 
 export const TABLE_FURNITURE_ITEM_ID = 18010001;
+
+export function isRestaurantTaskId(id: number): boolean {
+    return /^[56]\d{5}$/.test(String(id));
+}
 // 抓包内服务端时钟比本地抓包机快约 8 秒；结算到期订单额外给 2 秒容差（服务端按到期硬判定）。
 export const DEFAULT_SERVER_CLOCK_SKEW_MS = 10000;
 

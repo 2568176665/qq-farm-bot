@@ -29,7 +29,7 @@ const { createQingMeiAutomation, isQingMeiAutomationEnabled, QINGMEI_CHECK_INTER
 const { resetSessionGains, recordOperation, initStatsWithPersistence, saveStats } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData } = require('../services/status');
 const { setRecordGoldExpHook } = require('../services/status');
-const { cleanupTaskSystem, checkAndClaimTasks, getTaskClaimDailyState, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
+const { initTaskSystem, cleanupTaskSystem, checkAndClaimTasks, getTaskClaimDailyState, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
 const {
     sellAllFruits,
     getBag,
@@ -620,6 +620,7 @@ async function runStartupSequence(canContinue: () => boolean = () => loginReady)
 }
 
 function startBusinessLoops(): void {
+    initTaskSystem({ bootstrap: false });
     startFarmCheckLoop({ externalScheduler: true });
     startFriendCheckLoop({ externalScheduler: true });
     startUnifiedScheduler();

@@ -215,6 +215,9 @@ async function placeNewFurniture() {
               <p v-if="overview?.newFurniture && lastRun.furniture">
                 家具摆放：{{ lastRun.furniture }}
               </p>
+              <p v-if="lastRun.claimedTasks">
+                本轮领取每日和成长任务奖励 {{ lastRun.claimedTasks }} 项
+              </p>
               <p v-if="lastRun.pendingStudy">
                 学艺召回待确认 {{ lastRun.pendingStudy }} 条，稍后自动复查
               </p>

@@ -1147,6 +1147,9 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_clean_self_trash" label="自动清理自家垃圾" />
               </div>
+          <div class="automation-setting-item">
+            <BaseSwitch v-model="settings.automation.restaurant_auto_claim_tasks" label="自动领取每日和成长任务奖励" />
+          </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_claim_open_tasks" label="自动领开业大吉任务奖励" />
               </div>
