@@ -197,11 +197,18 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     }
 
     // 3. 活动：先只读 List(scene=3) 取进度，仅在可领时发 Operate（避免空刷）
-    if (automation?.restaurant_auto_claim_open_tasks === true || automation?.restaurant_auto_claim_boom_tiers === true) {
+    if (automation.restaurant_auto_claim_open_tasks || automation.restaurant_auto_claim_boom_tiers || automation.restaurant_auto_claim_open_milestones) {
+        let snapshot: any;
         try {
-            const snapshot = await activity.getRestaurantActivitySnapshot();
+            snapshot = await activity.getRestaurantActivitySnapshot();
+        } catch (err: any) {
+            summary.errors.push(`读取餐厅活动失败: ${err.message}`);
+        }
+        try {
             if (automation?.restaurant_auto_claim_open_tasks === true && Number(snapshot?.openTask?.claimableCount) > 0) {
                 summary.openTask = await activity.claimOpenTaskRewards(0);
+                if (!summary.openTask.claimedTaskIds?.length && !summary.openTask.awards?.length)
+                    throw new Error('未返回领取记录或奖励');
                 log('餐厅', `开业大吉领取任务奖励：任务 ${summary.openTask.claimedTaskIds?.join(',') || '无'}`, {
                     module: 'restaurant',
                     event: 'open_task_claim',
@@ -209,9 +216,24 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
                     awards: summary.openTask.awards,
                 });
             }
+        } catch (err: any) {
+            summary.errors.push(`开业大吉任务领奖失败: ${err.message}`);
+        }
+        try {
+            const open = summary.openTask?.openTask ?? snapshot?.openTask;
+            if (automation.restaurant_auto_claim_open_milestones === true && open?.milestones?.some((m: any) => m.state === 2)) {
+                summary.openMilestones = await activity.claimOpenTaskMilestones(0, open);
+                summary.errors.push(...summary.openMilestones.errors);
+            }
+        } catch (err: any) {
+            summary.errors.push(`开业大吉里程碑领取失败: ${err.message}`);
+        }
+        try {
             // 爆单计划免费轨（track 1）可领档位 > 0 时才发 ot=76；进阶轨未解锁同样 state=2，不计入。
             if (automation?.restaurant_auto_claim_boom_tiers === true && Number(snapshot?.boomOrder?.claimableFreeTiers) > 0) {
                 summary.boomOrder = await activity.claimBoomOrderTiers();
+                if (!summary.boomOrder.claimedTierIds?.length && !summary.boomOrder.awards?.length)
+                    throw new Error('未返回领取记录或奖励');
                 log('餐厅', `爆单计划领取战令档位：${summary.boomOrder.claimedTierIds?.join(',') || '无'}`, {
                     module: 'restaurant',
                     event: 'boom_order_claim',
@@ -220,7 +242,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
                 });
             }
         } catch (err: any) {
-            summary.errors.push(`餐厅活动领奖失败: ${err?.message || err}`);
+            summary.errors.push(`爆单计划领奖失败: ${err.message}`);
         }
     }
 
@@ -304,14 +326,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         }
     }
 
-    // 9. [扩展，社区实现补充] 开业大吉里程碑（ot=83）与餐厅相聚邀请礼（ot=110），默认关闭
-    if (automation?.restaurant_auto_claim_open_milestones === true) {
-        try {
-            summary.openMilestones = await activity.claimOpenTaskMilestones(0);
-        } catch (err: any) {
-            summary.errors.push(`开业大吉里程碑领取失败: ${err?.message || err}`);
-        }
-    }
+    // 餐厅相聚邀请礼（ot=110），默认关闭
     if (automation?.restaurant_auto_reunion_invite_claim === true) {
         try {
             const { reunion } = await activity.queryReunionActivity();

@@ -55,3 +55,30 @@ test('最近自动经营保留本轮结果，未开业时覆盖旧结果', async
     auto.recordDueSettlement(run, settlement);
     assert.equal(auto.getLastRestaurantRun().dueSettlement, undefined);
 });
+
+test('开业领奖失败仍领取爆单，空回包不报成功，里程碑复用最新进度', async t => {
+    const auto = require('../dist/services/restaurant-auto');
+    delete require.cache[require.resolve('../dist/services/restaurant-activity')];
+    const activity = require('../dist/services/restaurant-activity');
+    t.mock.method(restaurant, 'getRestaurant', async () => ({ base: {} }));
+    t.mock.method(restaurant, 'runRestaurantBusinessCycle', async () => ({ ok: true }));
+    const openTask = { claimableCount: 1, milestones: [] };
+    const updated = { milestones: [{ id: 3, state: 2 }] };
+    t.mock.method(activity, 'getRestaurantActivitySnapshot', async () => ({ openTask, boomOrder: { claimableFreeTiers: 1 } }));
+    let failed = true;
+    t.mock.method(activity, 'claimOpenTaskRewards', async () => {
+        if (failed) throw new Error('开业失败');
+        return { claimedTaskIds: [2], openTask: updated };
+    });
+    t.mock.method(activity, 'claimBoomOrderTiers', async () => ({ claimedTierIds: [], awards: [] }));
+    const milestones = t.mock.method(activity, 'claimOpenTaskMilestones', async () => ({ errors: [] }));
+    const config = { restaurant_auto_enabled: true, restaurant_auto_claim_open_tasks: true,
+        restaurant_auto_claim_boom_tiers: true, restaurant_auto_claim_open_milestones: true };
+    const first = await auto.checkRestaurantTick(config);
+    assert.ok(first.boomOrder);
+    assert.equal(first.errors.length, 2);
+    assert.equal(milestones.mock.callCount(), 0);
+    failed = false;
+    await auto.checkRestaurantTick(config);
+    assert.equal(milestones.mock.calls[0].arguments[1], updated);
+});

@@ -183,12 +183,12 @@ async function queryReunionActivity(): Promise<any> {
  * 开业大吉累计里程碑领奖：ot=83，field 183 {tier_id}（参考 yinyouzhu / 7hgyk 实现）。
  * tierId=0 时自动从当前快照挑出所有 state===2（可领）的里程碑逐个领取。
  */
-async function claimOpenTaskMilestones(tierId = 0): Promise<any> {
+async function claimOpenTaskMilestones(tierId = 0, openTask?: any): Promise<any> {
     const requested = Math.max(0, Math.floor(Number(tierId) || 0));
     let ids: number[] = requested > 0 ? [requested] : [];
     if (!ids.length) {
-        const snap = await getRestaurantActivitySnapshot();
-        ids = ((snap.openTask?.milestones || []) as any[])
+        const current = openTask ?? (await getRestaurantActivitySnapshot()).openTask;
+        ids = ((current?.milestones || []) as any[])
             .filter(m => Number(m.state) === 2)
             .map(m => Number(m.id))
             .filter(id => id > 0);
@@ -209,7 +209,7 @@ async function claimOpenTaskMilestones(tierId = 0): Promise<any> {
             const rsp = raw183 ? decodeType('TaskTierClaimRsp', raw183) : null;
             for (const cid of (rsp?.claimed_tier_ids || []).map(toNum)) claimedTierIds.push(cid);
             for (const a of wire.toItemList(rsp?.awards)) awards.push({ ...a, name: require('./restaurant').itemName(a.id) });
-            if (!rsp) claimedTierIds.push(id);
+            if (!rsp?.claimed_tier_ids?.length && !rsp?.awards?.length) errors.push(`#${id}: 未返回领取记录或奖励`);
         } catch (err: any) {
             errors.push(`#${id}: ${String(err?.message || err)}`);
         }
