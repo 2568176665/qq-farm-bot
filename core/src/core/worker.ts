@@ -1634,6 +1634,9 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'getRestaurantStaffCandidates':
                     result = await require('../services/restaurant').getStaffCandidates();
                     break;
+                case 'getRestaurantStudyCourses':
+                    result = await require('../services/restaurant').getStudyCourses(args[0]);
+                    break;
                 case 'getRestaurantStudy':
                     result = await require('../services/restaurant').getStudyDispatches();
                     break;

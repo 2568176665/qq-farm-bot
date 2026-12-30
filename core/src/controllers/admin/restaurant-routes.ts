@@ -44,6 +44,7 @@ function mountRestaurantRoutes(app: Application, ctx: AdminContext): void {
     withGet('/api/restaurant/staff', (provider, id) => provider.getRestaurantEmployOverview(id));
     withGet('/api/restaurant/staff/candidates', (provider, id) => provider.getRestaurantStaffCandidates(id));
     withGet('/api/restaurant/study', (provider, id) => provider.getRestaurantStudy(id));
+    withGet('/api/restaurant/study/courses', (provider, id, req) => provider.getRestaurantStudyCourses(id, req.query.gid));
     withGet('/api/restaurant/build', (provider, id) => provider.getRestaurantBuild(id));
     withGet('/api/restaurant/tasks', (provider, id) => provider.getRestaurantTasks(id));
     withGet('/api/restaurant/mall', (provider, id, req) => provider.getRestaurantMall(id, Number(req.query.slot)));

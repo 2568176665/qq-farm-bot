@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import api, { getApiErrorMessage } from '@/api'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useFriendStore } from '@/stores/friend'
 import { useRestaurantStore } from '@/stores/restaurant'
 import { useToastStore } from '@/stores/toast'
+import { buildDishNameMap, formatDishName, itemName } from './restaurant-shared'
 
 const store = useRestaurantStore()
 const friends = useFriendStore()
@@ -14,6 +17,66 @@ const visitorGid = ref('')
 const validGid = computed(() => /^[1-9]\d*$/.test(visitorGid.value.trim()))
 const visitorView = ref<any>(null)
 const visitorLoading = ref(false)
+const courses = ref<any[] | null>(null)
+const selectedCourse = ref<any>(null)
+const courseLoading = ref(false)
+const dishNames = computed(() => buildDishNameMap(store.dishCatalog))
+let request = 0
+
+watch([visitorGid, () => store.accountId], () => {
+  request++
+  courses.value = null
+  selectedCourse.value = null
+  courseLoading.value = false
+  visitorView.value = null
+}, { flush: 'sync' })
+
+async function loadCourses() {
+  if (!validGid.value || courseLoading.value || !store.accountId)
+    return
+  const current = ++request
+  courseLoading.value = true
+  courses.value = null
+  try {
+    const { data } = await api.get('/api/restaurant/study/courses', {
+      headers: { 'x-account-id': store.accountId },
+      params: { gid: visitorGid.value.trim() },
+      skipErrorToast: true,
+    })
+    if (current !== request)
+      return
+    if (!data?.ok)
+      throw new Error(getApiErrorMessage(data, '课程读取失败'))
+    courses.value = data.data.courses
+  }
+  catch (err) {
+    if (current === request)
+      toast.error(getApiErrorMessage(err, '课程读取失败'))
+  }
+  finally {
+    if (current === request)
+      courseLoading.value = false
+  }
+}
+
+async function dispatch() {
+  const course = selectedCourse.value
+  if (!course || !courses.value?.includes(course) || store.actionLoading)
+    return
+  selectedCourse.value = null
+  const current = request
+  const result = await store.runAction('study-dispatch', '/api/restaurant/study/dispatch', {
+    friendGid: visitorGid.value.trim(),
+    courseId: course.courseId,
+  })
+  if (current !== request || !result)
+    return
+  courses.value = null
+  if (result.dispatchId)
+    toast.success('已派遣，可在个人页查看学艺进度')
+  else
+    toast.info('未返回派遣编号，请先核对学艺进度')
+}
 
 watch(() => store.accountId, (id) => {
   visitorGid.value = ''
@@ -30,7 +93,7 @@ async function fetchVisitor() {
   visitorLoading.value = true
   try {
     const res = await store.runAction('visitor', '/api/restaurant/visit-friend', { hostGid: gid })
-    if (account !== store.accountId)
+    if (account !== store.accountId || gid !== visitorGid.value.trim())
       return
     visitorView.value = res
     if (res)
@@ -48,7 +111,7 @@ async function fetchVisitor() {
   <div class="personal-panel">
     <section class="farm-card rounded-2xl p-4">
       <h3 class="text-sm text-ink font-bold">
-        好友餐厅串门清垃圾
+        好友餐厅串门与学艺
       </h3>
       <p class="mt-1 text-xs text-ink-3">
         前往好友餐厅清理垃圾可获得餐厅经验（每位好友每日奖励次数有限，清理不消耗道具）。
@@ -69,6 +132,9 @@ async function fetchVisitor() {
         <BaseButton variant="primary" :disabled="!validGid" :loading="visitorLoading" @click="fetchVisitor">
           进入并清理
         </BaseButton>
+        <BaseButton variant="secondary" :disabled="!validGid || !!store.actionLoading" :loading="courseLoading" @click="loadCourses">
+          查看课程
+        </BaseButton>
       </div>
       <p v-if="friends.friendsListState === 'error'" class="mt-2 text-xs text-danger">
         {{ friends.friendsError }}
@@ -80,5 +146,29 @@ async function fetchVisitor() {
         好友 {{ visitorView.hostGid }}：清垃圾 {{ visitorView.cleanedCount || 0 }} 个，+{{ visitorView.expGain || 0 }} 餐厅经验
       </div>
     </section>
+    <section v-if="courses" class="farm-card rounded-2xl p-4">
+      <h3 class="text-sm text-ink font-bold">
+        可学课程
+      </h3>
+      <p v-if="!courses.length" class="mt-2 text-xs text-ink-3">
+        该好友暂无可学课程。
+      </p>
+      <div v-for="course in courses" :key="course.courseId" class="mt-3 flex items-center justify-between gap-2 text-sm text-ink">
+        <div>
+          {{ formatDishName(course.courseId, dishNames) }} · 等级 {{ course.courseTier }}
+          <p v-if="course.rewardPreview" class="mt-1 text-xs text-ink-3">
+            预计奖励 {{ itemName(course.rewardPreview.id) }} × {{ course.rewardPreview.count }}
+          </p>
+        </div>
+        <BaseButton size="sm" :disabled="!!store.actionLoading || !course.courseId" @click="selectedCourse = course">
+          派遣学艺
+        </BaseButton>
+      </div>
+    </section>
+    <ConfirmModal
+      v-if="selectedCourse" :show="true" title="确认派遣学艺"
+      :message="`前往好友 ${visitorGid} 学习「${formatDishName(selectedCourse.courseId, dishNames)}」？可能产生学费，具体金额以游戏结算为准。`"
+      @cancel="selectedCourse = null" @confirm="dispatch"
+    />
   </div>
 </template>

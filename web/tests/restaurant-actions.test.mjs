@@ -216,3 +216,33 @@ test('餐厅商城切换货架忽略旧回包，变价后取消待确认购买',
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(panel.pending.value, null)
 })
+
+test('切换好友丢弃迟到的课程，派遣只提交当前好友选中的课程', async () => {
+  let resolveFirst
+  const calls = []
+  const store = vue.reactive({
+    accountId: '1', runAction: async (...args) => { calls.push(args); return { dispatchId: 1 } },
+  })
+  const panel = load('components/restaurant/RestaurantFriendsPanel.vue', {
+    '@/stores/restaurant': { useRestaurantStore: () => store },
+    '@/stores/friend': { useFriendStore: () => ({ friends: [{ gid: 88 }] }) },
+    '@/stores/toast': { useToastStore: () => ({ success() {}, error: assert.fail }) },
+    './restaurant-shared': shared,
+    '@/api': { default: { get: async (path, options) => {
+      assert.equal(path, '/api/restaurant/study/courses')
+      if (options.params.gid === '88')
+        return new Promise(resolve => { resolveFirst = resolve })
+      return ok({ courses: [{ courseId: 1902001 }] })
+    } } },
+  }, 'export { visitorGid, courses, selectedCourse, loadCourses, dispatch }')
+  panel.visitorGid.value = '88'
+  const old = panel.loadCourses()
+  panel.visitorGid.value = '99'
+  await panel.loadCourses()
+  resolveFirst(ok({ courses: [] }))
+  await old
+  panel.selectedCourse.value = panel.courses.value[0]
+  await panel.dispatch()
+  await panel.dispatch()
+  assert.deepEqual(calls, [['study-dispatch', '/api/restaurant/study/dispatch', { friendGid: '99', courseId: 1902001 }]])
+})

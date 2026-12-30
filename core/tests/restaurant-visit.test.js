@@ -220,3 +220,14 @@ test('任务商城路由传递账号和货架，领奖与购买走独立写接�
         assert.deepEqual(response, { ok: true, data: ['a', ...args] });
     }
 });
+
+test('查看学艺课程按指定好友读取并保留等级与预览奖励', async () => {
+    reset(async () => ({ courses: [{ course_id: 1902001, course_tier: 2,
+        config: { reward_item: { id: 1034, count: 8 } } }] }));
+    const result = await restaurant.getStudyCourses('99');
+    assert.deepEqual(calls[0].payload, { friend_gid: 99, field_2: 1 });
+    assert.equal(result.courses[0].courseTier, 2);
+    assert.equal(result.courses[0].rewardPreview.count, 8);
+    await assert.rejects(restaurant.getStudyCourses(-1), /gid 无效/);
+    assert.equal(calls.length, 1);
+});

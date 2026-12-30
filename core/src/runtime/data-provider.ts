@@ -238,6 +238,7 @@ function createDataProvider(options: DataProviderOptions) {
         getRestaurantStaffCandidates: (accountRef: string) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStaffCandidates')
         ),
+        getRestaurantStudyCourses: (accountRef: string, gid: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStudyCourses', gid),
         getRestaurantStudy: (accountRef: string) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getRestaurantStudy')
         ),
