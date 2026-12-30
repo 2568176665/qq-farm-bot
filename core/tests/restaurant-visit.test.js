@@ -115,3 +115,19 @@ test('餐厅概览子查询串行执行，单项失败仍返回其余概览数�
     assert.equal(overview.available, true);
     assert.ok(overview.sectionErrors.includes('员工信息读取失败'));
 });
+
+test('手动派遣学艺仅在进场成功后派遣，失败也离场', async () => {
+    const input = { friendGid: 888, courseId: 12 };
+    reset(async () => ({}));
+    await restaurant.dispatchStudy(input);
+    assert.deepEqual(calls.map(c => c.method), ['EnterScene', 'DispatchStudy', 'LeaveScene']);
+    assert.equal(calls[1].payload.course_id, 12);
+    reset(async (_, method) => {
+        if (method === 'DispatchStudy') throw Object.assign(new Error('未开放'), { code: 1054101 });
+    });
+    await assert.rejects(restaurant.dispatchStudy(input), /未开放/);
+    assert.deepEqual(calls.map(c => c.method), ['EnterScene', 'DispatchStudy', 'LeaveScene']);
+    reset(async () => { throw new Error('拒绝进入'); });
+    await assert.rejects(restaurant.dispatchStudy(input), /拒绝进入/);
+    assert.deepEqual(calls.map(c => c.method), ['EnterScene']);
+});

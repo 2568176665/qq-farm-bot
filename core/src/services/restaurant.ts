@@ -572,11 +572,17 @@ async function dispatchStudy(input: { friendGid: number | string; courseId: numb
     const courseId = Number(input?.courseId);
     if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
     if (!Number.isSafeInteger(courseId) || courseId <= 0) throw new Error('课程 course_id 无效');
-    const reply = await rpc(STUDY_SERVICE, 'DispatchStudy', 'RestaurantDispatchStudyRequest', {
-        friend_gid: gid,
-        course_id: courseId,
-        num_or_option: Number(input?.numOrOption) || 1,
-    }, 'RestaurantDispatchStudyReply', '餐厅外出学艺');
+    const isBot = await enterFriendScene(gid);
+    let reply;
+    try {
+        reply = await rpc(STUDY_SERVICE, 'DispatchStudy', 'RestaurantDispatchStudyRequest', {
+            friend_gid: gid,
+            course_id: courseId,
+            num_or_option: Number(input?.numOrOption) || 1,
+        }, 'RestaurantDispatchStudyReply', '餐厅外出学艺');
+    } finally {
+        try { await leaveScene(gid, { isBot }); } catch { /* 避免离场失败导致重复派遣 */ }
+    }
     return {
         dispatchId: toNum(reply?.dispatch_id),
         endTimeMs: toNum(reply?.end_time_ms),
