@@ -323,6 +323,18 @@ async function trialRecipe(recipeId: number | string, materialItemIds: Array<num
     };
 }
 
+async function speedUpActiveResearch(): Promise<any> {
+    const { recipes } = await getRecipeProgress();
+    const active = recipes.find((r: any) => r.status === 4 && r.researchEndMs > Date.now());
+    if (!active) return null;
+    const { currencies } = await getRestaurantBag();
+    if (!(currencies.clockSeconds >= 1) || active.researchEndMs <= Date.now()) return null;
+    const reply = await rpc(RECIPE_SERVICE, 'SpeedUpRecipeResearch', 'SpeedUpRecipeResearchRequest', {
+        recipe_id: active.recipeId, count: 1,
+    }, 'SpeedUpRecipeResearchReply', '餐厅研发加速');
+    return { recipeId: active.recipeId, costs: (reply.costs || []).map(wire.toItemDto) };
+}
+
 async function researchRecipe(recipeId: number | string): Promise<any> {
     const rid = Number(recipeId);
     if (!Number.isSafeInteger(rid) || rid <= 0) throw new Error('菜品 recipe_id 无效');
@@ -1035,6 +1047,7 @@ module.exports = {
     restockDishOne,
     trialRecipe,
     researchRecipe,
+    speedUpActiveResearch,
     replaceDish,
     markRecipeViewed,
     markResearchPopupViewed,

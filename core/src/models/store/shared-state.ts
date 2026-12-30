@@ -188,6 +188,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_place_furniture: true,
         restaurant_auto_visit_friends: false,
         restaurant_auto_research: false,
+        restaurant_auto_speed_research: false,
         restaurant_auto_replace_dish: false,
         restaurant_auto_use_takeout: false,
         restaurant_auto_recall_study: true,

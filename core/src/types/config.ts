@@ -97,6 +97,7 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_visit_friends: boolean;
   /** 参考社区实现补充的扩展自动化项 */
   restaurant_auto_research?: boolean;
+  restaurant_auto_speed_research?: boolean;
   restaurant_auto_replace_dish?: boolean;
   restaurant_auto_use_takeout?: boolean;
   restaurant_auto_recall_study?: boolean;

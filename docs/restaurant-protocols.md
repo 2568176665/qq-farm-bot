@@ -143,6 +143,7 @@
 - `restaurant_auto_min_gold = 2000`（0~1e8）
 - `restaurant_auto_clean_self_trash / claim_open_tasks / claim_boom_tiers / place_furniture = true`
 - `restaurant_auto_visit_friends = false`
+- restaurant_auto_speed_research 默认关闭。开启后仅对已有在研菜谱且时钟余额充足时每轮请求一次加速（count=1），独立于自动研发开关。实际消耗以服务端回包为准。
 - 社区参考补充（默认关）：`restaurant_auto_research = false`、`restaurant_auto_replace_dish = false`、`restaurant_auto_use_takeout = false`、`restaurant_auto_mooch = false`、`restaurant_auto_claim_open_milestones = false`、`restaurant_auto_reunion_invite_claim = false`；召回已到期学艺 `restaurant_auto_recall_study = true`（需总开关开启才执行）。
 
 写操作统一在 `runExclusiveAutomationTask` 下执行，写清中文 `ledgerLabel`，与现有货币流水归因兼容；push 中 `ItemNotify` 对 1034/1035/1036/1104 单独更新 `restaurantWallet` 缓存（`getRestaurantWallet()`），**不改动农场货币分支**，因此不会污染农场金币/点券/经验流水。

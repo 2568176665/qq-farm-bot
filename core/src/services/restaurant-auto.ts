@@ -26,6 +26,7 @@ const RESTAURANT_AUTO_KEYS = [
     'restaurant_auto_place_furniture',
     'restaurant_auto_visit_friends',
     'restaurant_auto_research',
+    'restaurant_auto_speed_research',
     'restaurant_auto_replace_dish',
     'restaurant_auto_use_takeout',
     'restaurant_auto_recall_study',
@@ -219,6 +220,17 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
             }
         } catch (err: any) {
             summary.errors.push(`自动换菜失败: ${err?.message || err}`);
+        }
+    }
+
+    if (automation?.restaurant_auto_speed_research === true) {
+        try {
+            summary.speedResearch = await restaurant.speedUpActiveResearch();
+            if (summary.speedResearch) {
+                log('餐厅', `已请求加速菜品 ${summary.speedResearch.recipeId} 研发`, { module: 'restaurant', event: 'speed_research' });
+            }
+        } catch (err: any) {
+            summary.errors.push(`研发加速失败: ${err?.message || err}`);
         }
     }
 

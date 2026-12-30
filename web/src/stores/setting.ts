@@ -114,6 +114,7 @@ export interface AutomationConfig {
   restaurant_auto_place_furniture?: boolean
   restaurant_auto_visit_friends?: boolean
   restaurant_auto_research?: boolean
+  restaurant_auto_speed_research?: boolean
   restaurant_auto_replace_dish?: boolean
   restaurant_auto_use_takeout?: boolean
   restaurant_auto_recall_study?: boolean

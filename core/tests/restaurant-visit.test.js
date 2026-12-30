@@ -131,3 +131,22 @@ test('手动派遣学艺仅在进场成功后派遣，失败也离场', async ()
     await assert.rejects(restaurant.dispatchStudy(input), /拒绝进入/);
     assert.deepEqual(calls.map(c => c.method), ['EnterScene']);
 });
+
+test('研发加速仅对未结束的在研菜品使用一次时钟，无余额不发送', async () => {
+    let balance = 0;
+    reset(async (_, method) => {
+        if (method === 'GetAllRecipeProgress') return {
+            recipes: [1, 2, 3, 4].map(id => ({ progress: {
+                recipe_id: id, status: id === 1 ? 3 : 4,
+                research: { end_ms: id === 2 ? 1 : Date.now() + 60000 },
+            } })),
+        };
+        if (method === 'GetBag') return { virtual_items: [{ id: 1035, count: balance }] };
+        return {};
+    });
+    assert.equal(await restaurant.speedUpActiveResearch(), null);
+    balance = 10;
+    await restaurant.speedUpActiveResearch();
+    assert.deepEqual(calls.filter(c => c.method === 'SpeedUpRecipeResearch').map(c => c.payload),
+        [{ recipe_id: 3, count: 1 }]);
+});

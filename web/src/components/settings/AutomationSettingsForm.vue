@@ -1169,6 +1169,9 @@ const ranchFeedStages = [
               <BaseSwitch v-model="settings.automation.restaurant_auto_research" label="自动研发新菜谱" />
               <InfoTooltip text="先试菜再研发，会消耗候选食材与餐厅金币。" label="开关说明" />
             </div>
+            <div class="automation-setting-item">
+              <BaseSwitch v-model="settings.automation.restaurant_auto_speed_research" label="使用时钟加速在研菜谱（每轮最多一次）" />
+            </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_use_takeout" label="自动使用小份外卖" />
               </div>
