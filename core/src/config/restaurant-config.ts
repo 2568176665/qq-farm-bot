@@ -92,6 +92,10 @@ export function getRestaurantIngredientName(ingredientId: number): string {
     }
 }
 
+export function canDragRestaurantFurniture(itemId: number): boolean {
+    return ensureCache().furnitureMap.get(Number(itemId))?.canDrag === true;
+}
+
 export function getRestaurantFurnitureName(itemId: number): string {
     const f = ensureCache().furnitureMap.get(Number(itemId));
     return f?.furniture_type ? String(f.furniture_type) : '';

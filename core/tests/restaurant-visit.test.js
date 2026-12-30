@@ -150,3 +150,20 @@ test('研发加速仅对未结束的在研菜品使用一次时钟，无余额�
     assert.deepEqual(calls.filter(c => c.method === 'SpeedUpRecipeResearch').map(c => c.payload),
         [{ recipe_id: 3, count: 1 }]);
 });
+
+test('装修房间展示真实家具坐标，服务端预检拒绝时不保存', async () => {
+    reset(async (_, method) => {
+        if (method === 'GetRestaurant') return { data: { base: { level: 13 }, layout: {
+            version: 6, furnitures: [{ instance_id: 77, item_id: 18010001,
+                pos: { area_type: 102, grid_x: 7, grid_y: 5, rotation: 2 } }],
+        } } };
+        if (method === 'PreviewSaveLayout') throw new Error('家具占格');
+        return {};
+    });
+    const { layout } = await restaurant.getRestaurantOverview();
+    assert.equal(layout.version, 6);
+    assert.equal(layout.furnitures[0].name, '桌椅');
+    assert.deepEqual(layout.furnitures[0].pos, { areaType: 102, gridX: 7, gridY: 5, rotation: 2 });
+    await assert.rejects(restaurant.placeFurnitureAt({ instanceId: 77, gridX: 8, gridY: 5 }), /家具占格/);
+    assert.equal(calls.some(c => c.method === 'SaveLayout'), false);
+});

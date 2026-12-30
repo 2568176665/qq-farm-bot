@@ -871,6 +871,14 @@ async function getRestaurantOverview(): Promise<any> {
         tables,
         idleTableCount: tables.filter((t: any) => !t.busy).length,
         placedFurnitureCount: restaurant.furnitures.length,
+        layout: restaurant.layout && {
+            version: restaurant.layout.version,
+            furnitures: restaurant.furnitures.map((item: any) => ({
+                ...item,
+                name: cfg.getRestaurantFurnitureName(item.itemId),
+                canDrag: cfg.canDragRestaurantFurniture(item.itemId),
+            })),
+        },
         newFurniture: build?.newFurniture || null,
         recipes: unwrap(recipeRes, { recipes: [] }).recipes || [],
         studyDispatches: study.dispatches || [],
