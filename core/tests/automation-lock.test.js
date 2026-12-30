@@ -63,3 +63,14 @@ test('queue timeout cancels only the waiting task and preserves the held lock', 
 test('queue timeout stops counting when a task starts', async () => {
     await runExclusiveAutomationTask('slow', () => new Promise(resolve => setTimeout(resolve, 30)), { waitTimeoutMs: 5 });
 });
+
+test('餐厅面板等待当前任务结束后优先执行，连续操作仍让后台任务推进', async () => {
+    const order = [];
+    const enqueue = (name, foreground = false) =>
+        runExclusiveAutomationTask(name, () => order.push(name), { foreground });
+    await Promise.all([
+        enqueue('active'), enqueue('background1'), enqueue('background2'),
+        enqueue('panel1', true), enqueue('panel2', true),
+    ]);
+    assert.deepEqual(order, ['active', 'panel1', 'background1', 'panel2', 'background2']);
+});

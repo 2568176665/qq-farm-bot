@@ -2196,7 +2196,10 @@ async function handleApiCall(msg: any): Promise<void> {
                 // 与后台自动化并发是安全的。
                 await dispatchPanelMethod();
             } else {
-                await runExclusiveAutomationTask(`api:${method}`, dispatchPanelMethod, { waitTimeoutMs: PANEL_API_LOCK_WAIT_MS });
+                await runExclusiveAutomationTask(`api:${method}`, dispatchPanelMethod, {
+                    waitTimeoutMs: PANEL_API_LOCK_WAIT_MS,
+                    foreground: /restaurant/i.test(method),
+                });
             }
         }
     } catch (e: any) {

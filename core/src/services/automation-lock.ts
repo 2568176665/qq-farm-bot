@@ -17,14 +17,24 @@ interface AutomationLockStore {
 }
 
 const storage: any = new AsyncLocalStorage();
-let tail: Promise<void> = Promise.resolve();
+const foregroundQueue: Array<() => void> = [];
+const regularQueue: Array<() => void> = [];
+let reserved = false;
+
+function releaseTurn(wasForeground: boolean): void {
+    const next = wasForeground
+        ? regularQueue.shift() ?? foregroundQueue.shift()
+        : foregroundQueue.shift() ?? regularQueue.shift();
+    if (next) next();
+    else reserved = false;
+}
 let running = false;
 let runningTask = '';
 
 function runExclusiveAutomationTask<T>(
     taskName: string,
     taskFn: () => T | PromiseLike<T>,
-    options: { detached?: boolean; waitTimeoutMs?: number } = {},
+    options: { detached?: boolean; waitTimeoutMs?: number; foreground?: boolean } = {},
 ): Promise<T> {
     const store: AutomationLockStore | undefined = storage.getStore();
     if (!options.detached && store && store.exclusive && store.active) return Promise.resolve(taskFn());
@@ -46,7 +56,17 @@ function runExclusiveAutomationTask<T>(
         })
         : null;
 
-    const run = tail.then(async () => {
+    const foreground = options.foreground === true;
+    const turn = new Promise<void>(resolve => {
+        if (reserved) {
+            const queue = foreground ? foregroundQueue : regularQueue;
+            queue.push(resolve);
+        } else {
+            reserved = true;
+            resolve();
+        }
+    });
+    const run = turn.then(async () => {
         if (waitTimer) clearTimeout(waitTimer);
         if (cancelled) return undefined as T;
         running = true;
@@ -73,7 +93,8 @@ function runExclusiveAutomationTask<T>(
             runningTask = '';
         }
     });
-    tail = run.then(() => undefined, () => undefined);
+    const release = () => releaseTurn(foreground);
+    run.then(release, release);
     return waiting ? Promise.race([run, waiting]) : run;
 }
 
