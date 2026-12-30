@@ -116,6 +116,7 @@ const nextFriendCheck = ref('--:--:--')
 const localUptime = ref(0)
 let localNextFarmRemainSec = 0
 let localNextFriendRemainSec = 0
+let syncedAt = 0
 let farmQuiet = false
 let friendQuiet = false
 const manualFriendAction = ref<'help' | 'steal' | ''>('')
@@ -146,19 +147,17 @@ async function runManualFriend(kind: 'help' | 'steal') {
 }
 
 function updateCountdowns() {
-  // Update uptime
+  const elapsed = Math.max(0, Math.floor((Date.now() - syncedAt) / 1000))
   if (!status.value?.connection?.connected) {
     nextFarmCheck.value = '账号未登录'
     nextFriendCheck.value = '账号未登录'
   }
   else {
-    localUptime.value++
     if (farmQuiet) {
       nextFarmCheck.value = '静默中'
     }
-    else if (localNextFarmRemainSec > 0) {
-      localNextFarmRemainSec--
-      nextFarmCheck.value = formatDuration(localNextFarmRemainSec)
+    else if (localNextFarmRemainSec > elapsed) {
+      nextFarmCheck.value = formatDuration(localNextFarmRemainSec - elapsed)
     }
     else {
       nextFarmCheck.value = '巡查中…'
@@ -167,9 +166,8 @@ function updateCountdowns() {
     if (friendQuiet) {
       nextFriendCheck.value = '静默中'
     }
-    else if (localNextFriendRemainSec > 0) {
-      localNextFriendRemainSec--
-      nextFriendCheck.value = formatDuration(localNextFriendRemainSec)
+    else if (localNextFriendRemainSec > elapsed) {
+      nextFriendCheck.value = formatDuration(localNextFriendRemainSec - elapsed)
     }
     else {
       nextFriendCheck.value = '巡查中…'
@@ -179,9 +177,7 @@ function updateCountdowns() {
 
 watch(() => status.value?.nextChecks, (nextChecks) => {
   if (nextChecks) {
-    // Only update local counters if they are significantly different or 0
-    // Actually, we should sync from server periodically.
-    // Here we just take server value when it comes.
+    syncedAt = Date.now()
     localNextFarmRemainSec = nextChecks.farmRemainSec || 0
     // 统一好友任务倒计时；兼容旧 Worker 返回的帮助/偷菜字段。
     localNextFriendRemainSec = nextChecks.friendRemainSec
@@ -418,7 +414,11 @@ onMounted(async () => {
 })
 
 // Countdown timer (every 1s)
-useIntervalFn(updateCountdowns, 1000)
+useIntervalFn(() => {
+  if (status.value?.connection?.connected)
+    localUptime.value++
+  updateCountdowns()
+}, 1000)
 </script>
 
 <template>
