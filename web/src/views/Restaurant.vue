@@ -146,7 +146,9 @@ async function placeNewFurniture() {
               <div class="ov-presence">
                 <span class="ov-presence__state" :class="connected ? 'is-online' : 'is-offline'">{{ connected ? '在线' : '离线' }}</span>
                 <span class="ov-presence__item">装修值 {{ overview.decorScore ?? 0 }}</span>
-                <span class="ov-presence__item">家具 {{ overview.placedFurnitureCount ?? 0 }} 件</span>
+                <button type="button" class="ov-presence__item hover:underline" @click="router.push('/restaurant/personal?tab=decor')">
+                  餐厅装修 · {{ overview.placedFurnitureCount ?? 0 }} 件家具
+                </button>
                 <BaseBadge v-if="overview.newFurniture" tone="warning">
                   有新家具待摆放
                 </BaseBadge>

@@ -17,6 +17,7 @@ interface Tab {
 }
 
 const RestaurantTablesPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantTablesPanel.vue'))
+const RestaurantDecorRoom = defineAsyncComponent(() => import('@/components/restaurant/RestaurantDecorRoom.vue'))
 const RestaurantSlotsPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantSlotsPanel.vue'))
 const RestaurantStaffPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantStaffPanel.vue'))
 const RestaurantBagPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantBagPanel.vue'))
@@ -31,6 +32,7 @@ const SECTIONS: Record<Section, Tab[]> = {
     { key: 'slots', label: '菜品槽位', icon: 'i-carbon-grid', panel: RestaurantSlotsPanel },
     { key: 'staff', label: '员工学艺', icon: 'i-carbon-user-identification', panel: RestaurantStaffPanel },
     { key: 'bag', label: '我的背包', icon: 'i-carbon-box', panel: RestaurantBagPanel },
+    { key: 'decor', label: '餐厅装修', icon: 'i-carbon-paint-brush', panel: RestaurantDecorRoom },
   ],
   illustrated: [
     { key: 'progress', label: '研究进度', icon: 'i-carbon-chemistry', panel: RestaurantRecipeProgressPanel },
