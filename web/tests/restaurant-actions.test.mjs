@@ -5,14 +5,14 @@ import ts from 'typescript'
 import * as vue from 'vue'
 import { parse } from 'vue/compiler-sfc'
 
-function load(file, mocks = {}, expose = '') {
+function load(file, mocks = {}, expose = '', props = {}) {
   const source = readFileSync(new URL('../src/' + file, import.meta.url), 'utf8')
   const script = file.endsWith('.vue') ? parse(source).descriptor.scriptSetup.content : source
   const { outputText } = ts.transpileModule(script + expose, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
   const exports = {}
-  new Function('require', 'exports', 'defineProps', outputText)(id => id === 'vue' ? { ...vue, onMounted() {} } : mocks[id] || {}, exports, () => ({}))
+  new Function('require', 'exports', 'defineProps', outputText)(id => id === 'vue' ? { ...vue, onMounted() {} } : mocks[id] || {}, exports, () => props)
   return exports
 }
 
@@ -188,4 +188,31 @@ test('一次手动经营未完成前不重复提交', async () => {
   await Promise.all([run(), run()])
   assert.equal(count, 1)
   assert.equal(store.actionLoading, '')
+})
+
+test('餐厅商城切换货架忽略旧回包，变价后取消待确认购买', async () => {
+  let resolveFirst
+  let price = 12
+  const store = vue.reactive({ accountId: 'a', overview: { available: true } })
+  const panel = load('components/restaurant/RestaurantRewardsPanel.vue', {
+    '@/stores/restaurant': { useRestaurantStore: () => store },
+    '@/stores/toast': { useToastStore: () => ({}) },
+    '@/api': { default: { get: async (path, options) => {
+      assert.equal(path, '/api/restaurant/mall')
+      assert.equal(options.headers['x-account-id'], 'a')
+      if (options.params.slot === 8)
+        return new Promise(resolve => { resolveFirst = resolve })
+      return ok([{ goodsId: 9, price }])
+    } } },
+  }, 'export { slot, rows, pending }', { kind: 'mall' })
+  panel.slot.value = 9
+  await vue.nextTick()
+  resolveFirst(ok([{ goodsId: 8 }]))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(panel.rows.value[0].goodsId, 9)
+  panel.pending.value = panel.rows.value[0]
+  price++
+  store.overview = { available: true }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(panel.pending.value, null)
 })

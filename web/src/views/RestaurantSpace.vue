@@ -18,6 +18,7 @@ interface Tab {
 
 const RestaurantTablesPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantTablesPanel.vue'))
 const RestaurantDecorRoom = defineAsyncComponent(() => import('@/components/restaurant/RestaurantDecorRoom.vue'))
+const RestaurantRewardsPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantRewardsPanel.vue'))
 const RestaurantSlotsPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantSlotsPanel.vue'))
 const RestaurantStaffPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantStaffPanel.vue'))
 const RestaurantBagPanel = defineAsyncComponent(() => import('@/components/restaurant/RestaurantBagPanel.vue'))
@@ -29,9 +30,11 @@ const RestaurantFriendsPanel = defineAsyncComponent(() => import('@/components/r
 const SECTIONS: Record<Section, Tab[]> = {
   personal: [
     { key: 'tables', label: '餐桌订单', icon: 'i-carbon-restaurant', panel: RestaurantTablesPanel },
+    { key: 'tasks', label: '我的任务', icon: 'i-carbon-task', panel: RestaurantRewardsPanel, props: { kind: 'tasks' } },
     { key: 'slots', label: '菜品槽位', icon: 'i-carbon-grid', panel: RestaurantSlotsPanel },
     { key: 'staff', label: '员工学艺', icon: 'i-carbon-user-identification', panel: RestaurantStaffPanel },
     { key: 'bag', label: '我的背包', icon: 'i-carbon-box', panel: RestaurantBagPanel },
+    { key: 'mall', label: '商城', icon: 'i-carbon-shopping-cart', panel: RestaurantRewardsPanel, props: { kind: 'mall' } },
     { key: 'decor', label: '餐厅装修', icon: 'i-carbon-paint-brush', panel: RestaurantDecorRoom },
   ],
   illustrated: [
