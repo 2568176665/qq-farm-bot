@@ -17,7 +17,8 @@ test('同账号重启不重复领分享和行囊，隔日、切号和失败后�
     mock('utils', { getSystemDateKey: () => day, log: () => {}, logWarn: assert.fail });
     const codec = { create: x => x, encode: () => ({ finish: () => [] }), decode: () => ({ can_share: true }) };
     mock('proto', { types: new Proxy({}, { get: () => codec }) });
-    mock('network', { sendMsgAsync: async (_, method) => {
+    let cachedId = 1;
+    mock('network', { getDailyShareInfo: id => ({ claimed: id === cachedId }), sendMsgAsync: async (_, method) => {
         calls++;
         if (method === 'ClaimShareReward' && code) throw Object.assign(new Error('rpc'), { code });
         return {};
@@ -45,6 +46,12 @@ test('同账号重启不重复领分享和行囊，隔日、切号和失败后�
     code = 500;
     await reload();
     code = 0;
+    await reload();
+    assert.equal(calls, 12);
+    day = '20261231';
+    cachedId = 204;
+    await reload();
+    cachedId = 0;
     await reload();
     assert.equal(calls, 12);
 });

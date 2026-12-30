@@ -3,7 +3,7 @@ export {};
  * 每日分享礼包
  */
 
-const { sendMsgAsync } = require('../utils/network');
+const { sendMsgAsync, getDailyShareInfo } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { log, getSystemDateKey } = require('../utils/utils');
 
@@ -73,6 +73,7 @@ async function reportActivityShare(source: number, scene: number): Promise<any> 
 async function checkDailyShareStatus(force: boolean = false): Promise<boolean> {
     const now: number = Date.now();
     claimed ??= dailyClaimState('share');
+    if (!claimed.done && getDailyShareInfo(DAILY_SHARE_ID).claimed) claimed.done = true;
     if (claimed.done) {
         checkedDateKey = getSystemDateKey();
         checkStatus = 'already_claimed';
