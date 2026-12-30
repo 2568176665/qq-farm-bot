@@ -79,7 +79,6 @@ test('不再残留未注册的 bg-primary 工具类，硬编码灰阶文字已�
     assert.doesNotMatch(read(rel), /bg-primary(?![-\w])/, rel)
   }
   for (const rel of [
-    'src/components/settings/AccountKeepAliveCard.vue',
     'src/components/settings/AutomationSettingsForm.vue',
     'src/components/settings/PushMessageCard.vue',
   ]) {

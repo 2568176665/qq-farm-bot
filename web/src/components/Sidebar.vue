@@ -312,15 +312,6 @@ const connectionStatus = computed(() => {
       pulse: true,
     }
   }
-  if (runtimeState === 'relogin_waiting') {
-    const deadline = Number(currentAccount.value?.reloginAt)
-    const seconds = Number.isFinite(deadline) ? Math.max(0, Math.ceil((deadline - now.value.getTime()) / 1000)) : 0
-    return {
-      text: seconds > 0 ? `等待重登（${seconds}s）` : '自动重登中',
-      color: 'bg-warning',
-      pulse: true,
-    }
-  }
   if (runtimeState === 'stopping') {
     return {
       text: '停止中…',
@@ -347,7 +338,7 @@ const connectionStatus = computed(() => {
 
 const canManualRelogin = computed(() =>
   connectionStatus.value.text === '未连接'
-  && !['logging_in', 'relogin_waiting'].includes(String(currentAccount.value?.runtimeState || '')),
+  && currentAccount.value?.runtimeState !== 'logging_in',
 )
 
 const spaceTitleLabel = computed(() => route.meta.gameSpace === 'ranch' ? '牧场' : (route.meta.gameSpace === 'restaurant' ? '餐厅' : '农场'))
@@ -572,7 +563,6 @@ watch([isSidebarCollapsed, sidebarOpen, isDesktop, () => route.path], closeFlyou
         </div>
       </div>
 
-      <!-- Re-login prompt when account is stopped/disconnected (not while logging in or waiting to relogin) -->
       <button
         v-if="canManualRelogin"
         type="button"

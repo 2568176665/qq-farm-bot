@@ -34,40 +34,27 @@ function memoryStore(initialSystemConfig) {
     return { store, reload: () => shared.loadGlobalConfig(), saved: () => saved };
 }
 
-// setSystemConfig 会写 autoCodeRefresh / autoStartAccounts，但 loadGlobalConfig 重建
-// systemConfig 的字段白名单漏了这两个，于是重启后被静默重置回默认值：面板上关掉
-// 「掉线自动重登」，过一次启动就又变成开启，机器人会在手机登录 60 秒后把手机顶掉。
-test('autoCodeRefresh and autoStartAccounts survive a restart', () => {
+test('ignore obsolete reconnect settings and startup settings', () => {
     const h = memoryStore(null);
     h.store.setSystemConfig({
-        autoCodeRefresh: { offlineEnabled: false, offlineDelaySeconds: 90 },
-        autoStartAccounts: false,
+        autoCodeRefresh: { offlineEnabled: true, offlineDelaySeconds: 90 },
+        autoStartAccounts: true,
     });
 
-    // 写入侧本来就是对的：磁盘上确实存了关闭状态。
     const onDisk = h.saved().systemConfig;
-    assert.equal(onDisk.autoCodeRefresh.offlineEnabled, false);
-    assert.equal(onDisk.autoStartAccounts, false);
+    assert.equal(onDisk.autoCodeRefresh, undefined);
+    assert.equal(onDisk.autoStartAccounts, undefined);
 
-    // 重启：读回来必须还是关闭，而不是回落到默认值。
     h.reload();
     const after = h.store.getSystemConfig();
-    assert.equal(after.autoCodeRefresh.offlineEnabled, false);
-    assert.equal(after.autoCodeRefresh.offlineDelaySeconds, 90);
-    assert.equal(after.autoStartAccounts, false);
+    assert.equal(after.autoCodeRefresh, undefined);
+    assert.equal(after.autoStartAccounts, undefined);
 });
 
-// 老配置里没有这两个字段，缺省仍必须是开启，保证升级后行为不变。
-test('configs written before these options existed keep both switches enabled', () => {
-    const h = memoryStore({ clientVersion: '1.18.0.6_20261201', platform: 'qq' });
+test('legacy settings are ignored when loading from disk', () => {
+    const h = memoryStore({ clientVersion: '1.18.0.6_20261201', platform: 'qq', autoStartAccounts: true, autoCodeRefresh: { offlineEnabled: true } });
     h.reload();
     const after = h.store.getSystemConfig();
-    assert.equal(after.autoCodeRefresh.offlineEnabled, true);
-    assert.equal(after.autoCodeRefresh.offlineDelaySeconds,
-        config_DEFAULT().autoCodeRefresh.offlineDelaySeconds);
-    assert.equal(after.autoStartAccounts, true);
+    assert.equal(after.autoCodeRefresh, undefined);
+    assert.equal(after.autoStartAccounts, undefined);
 });
-
-function config_DEFAULT() {
-    return require('../dist/config/config').getDefaultSystemConfig();
-}

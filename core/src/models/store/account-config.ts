@@ -23,8 +23,6 @@ const {
     normalizeBagSeedFallbackStrategy,
     normalizePlantingLandOverrides,
     normalizeTwoByTwoRegion,
-    normalizeKickoutRelogin,
-    normalizeKickoutDelayMinutes,
     normalizeIntervals,
     normalizeTimeString,
     normalizeAutoAcceptFriendMinLevel,
@@ -292,14 +290,6 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
         next.twoByTwoRegion = normalizeTwoByTwoRegion(cfg.twoByTwoRegion);
     }
 
-    if (cfg.kickoutRelogin !== undefined && cfg.kickoutRelogin !== null) {
-        next.kickoutRelogin = normalizeKickoutRelogin(cfg.kickoutRelogin);
-    }
-
-    if (Object.hasOwn(cfg, 'kickoutDelayMinutes') && cfg.kickoutDelayMinutes !== undefined) {
-        next.kickoutDelayMinutes = normalizeKickoutDelayMinutes(cfg.kickoutDelayMinutes);
-    }
-
     if (cfg.autoAcceptFriendMinLevel !== undefined && cfg.autoAcceptFriendMinLevel !== null) {
         next.autoAcceptFriendMinLevel = normalizeAutoAcceptFriendMinLevel(cfg.autoAcceptFriendMinLevel, next.autoAcceptFriendMinLevel);
     }
@@ -378,14 +368,6 @@ function getPlantingLandOverrides(accountId?: unknown) {
 
 function getTwoByTwoRegion(accountId?: unknown) {
     return normalizeTwoByTwoRegion(readAccount(accountId).twoByTwoRegion);
-}
-
-function getKickoutRelogin(accountId?: unknown): boolean {
-    return normalizeKickoutRelogin(readAccount(accountId).kickoutRelogin);
-}
-
-function getKickoutDelayMinutes(accountId?: unknown): number | null {
-    return normalizeKickoutDelayMinutes(readAccount(accountId).kickoutDelayMinutes);
 }
 
 function getIntervals(accountId?: unknown): IntervalConfig {
@@ -614,8 +596,6 @@ module.exports = {
     getBagSeedFallbackStrategy,
     getPlantingLandOverrides,
     getTwoByTwoRegion,
-    getKickoutRelogin,
-    getKickoutDelayMinutes,
     getIntervals,
     getFriendQuietHours,
     getFriendStealQuietHours,

@@ -56,7 +56,7 @@
 - **8（断网清空账号并自动切第 1 个账号）**：按第 2 节契约 1 修改 `stores/account.ts` 的 `fetchAccounts`。
 - **9（加载/失败显示“暂无账号”）**：侧边栏部分（第 1 波 `Sidebar.vue`）与 `Settings.vue` 部分（第 2 波 `Settings.vue`）分别按契约 1 三分支改空态，提供「重试」按钮调 `fetchAccounts()`。
 - **10（退出登录失败停在原页）**：`Sidebar.vue` `handleLogout` 包 `try/catch`：成功走原跳转；失败时用 `try { await userStore.logout() } catch {}` 明确策略——检查 `userStore.logout` 实现：若其在 `finally` 已清本地 token，则 catch 中本地已是登出态，应补 `await router.replace('/login')` 并 `toast.warning('已清除本地登录状态，请重新登录')`；若 token 未清则保留并 toast 报错。保证用户点击退出后一定到达 `/login` 或看到明确错误。
-- **11（登录中/重登中误显示“未连接”）**：`Sidebar.vue` 状态映射为 `logging_in` → 琥珀色「登录中…」、`relogin_waiting` → 琥珀色「等待重登（Xs）」或「自动重登中」；这两态不显示「重新登录」按钮（或按钮改为「查看进度」且只打开只读状态弹窗，避免重复登录），仅 `stopped`/明确断线失败才显示「重新登录」。读 `Account.runtimeState` 字段（已在接口定义中存在）。
+- **11（登录中误显示“未连接”）** 登录期间侧栏显示「登录中…」并隐藏手动登录按钮。
 - **12（Token 复制失败让手动复制掩码）**：`Sidebar.vue` 复制失败时不再提示全选掩码复制；改为提供「显示完整 Token」开关（点击后临时展示明文并聚焦可选中文本，或直接在失败 toast/弹窗中给出只读明文输入框供手动选择复制），成功复制仍默认掩码保护。侧边栏「我的 Token」菜单项文案改为「我的访问令牌（Token）」或副标题提示用途（先看该页面对用户的用途，改成易懂名称如「面板访问令牌」）。
 
 ### 13–20：个人页签、未保存保护、首页与运行日志
@@ -100,7 +100,7 @@
 - **34（保存到所有账号覆盖草稿/漏字段/无进度）**：
   - `Settings.vue`：点「保存到所有账号」先弹确认弹窗，列出将覆盖的账号数与说明「会把当前策略/自动化表单中的设置应用到全部 N 个账号」，勾选确认后执行。
   - `bulk-account-settings.mjs`：补全好友间隔 `friendMin/friendMax`（先读后端设置结构确认字段名）以及其它同表单已展示给用户的批量项，使复制内容与实际展示一致；字段不匹配错误转换为友好中文字段名映射表，不暴露 `automation.xxx` 原始键；增加 `onProgress(current, total, accountName)` 回调与 `shouldCancel()` 支持，UI 展示「正在保存 2/5：账号名」进度、可取消后续账号，循环期间禁用所有表单输入与单个保存按钮，汇总明确列出成功、失败（含服务端已保存但回读不一致的单独标注）账号名单。同步更新 `bulk-account-settings.test.mjs` 覆盖新增字段复制。
-- **35（账号卡冒泡切账号 + 启停状态误导）**：`Settings.vue` 账号卡内启动/停止/编辑/设置/删除等所有按钮点击加 `@click.stop`（或处理函数首参 `event?.stopPropagation()`）；齿轮「设置」跳转改为 `{ path: '/settings', query: { tab: 'account' } }`（若本意打开该账号特定设置弹窗则调原弹窗函数并保证页签同步，先读 `openSettings` 原意图修正 query 使落到对应页签），避免无 query 时停在旧页签或从 `/ranch/settings` 串空间；启停按钮加 `:loading="togglingIds.has(acc.id)"`，在 `logging_in`/`stopping`/`relogin_waiting` 状态显示「登录中…/停止中…」并禁用重复点击（不再显示可点的「停止」却静默 return）。
+- **35（账号卡冒泡切账号 + 启停状态误导）**：`Settings.vue` 账号卡内启动/停止/编辑/设置/删除等所有按钮点击加 `@click.stop`（或处理函数首参 `event?.stopPropagation()`）；齿轮「设置」跳转改为 `{ path: '/settings', query: { tab: 'account' } }`（若本意打开该账号特定设置弹窗则调原弹窗函数并保证页签同步，先读 `openSettings` 原意图修正 query 使落到对应页签），避免无 query 时停在旧页签或从 `/ranch/settings` 串空间；启停按钮加 `:loading="togglingIds.has(acc.id)"`，在 `logging_in`/`stopping` 状态显示「登录中…/停止中…」并禁用重复点击（不再显示可点的「停止」却静默 return）。
 - **36（清理已停止账号失败静默报成功）**：`confirmClearStopped` 收集 `results` 成功与失败明细；全部成功才用 success toast，部分成功用 warning toast 明确「成功清理 X 个，失败 Y 个（失败账号名/原因）」并保留失败项在列表中供重试。
 - **37（种子假加载中/背包种子失败无重试）**：`Settings.vue` 增加 `seedOptionsError`、`bagSeedsError` ref；失败时**不**设置 `seedOptionsLoadedAccountId`/`bagSeedsLoadedAccountId`（或记录已尝试账号但在 reconnect 时不因已标记而跳过），失败文案旁给「重试」按钮；离线/失败时预览下拉禁用但显示「种子数据未加载，点击重试」而不是假「加载中…」；切账号 watcher 重置 `bagSeedsLoading`（并用请求序号保证旧账号迟到响应不写回新账号），确保 loading 不会永转。
 

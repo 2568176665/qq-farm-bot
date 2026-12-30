@@ -118,46 +118,6 @@ test('52: 清空渠道需二次确认；QQ 机器人行主按钮打开配置而�
   assert.match(source, /清空将删除已保存的凭证并停用该渠道/)
 })
 
-test('53: 保活弹窗使用 draftDelay 草稿，取消丢弃、确定才写回卡片值', async () => {
-  const posts = []
-  const api = {
-    get: async () => ({ data: { ok: true, data: { saved: { autoCodeRefresh: { offlineEnabled: true, offlineDelaySeconds: 60 } } } } }),
-    post: async (url, body) => {
-      posts.push({ url, body })
-      return { data: { ok: true, data: { saved: body } } }
-    },
-  }
-  let a11yUsed = false
-  const s = runSfcSetup('components/settings/AccountKeepAliveCard.vue', [
-    'config', 'draftDelay', 'open', 'configure', 'closeModal', 'submit', 'onKeydown',
-  ], {
-    imports: {
-      '@/api': { __esModule: true, default: api, getApiErrorMessage: getApiErrorMessageMock },
-      '@/composables/use-modal-a11y': {
-        useModalA11y: () => { a11yUsed = true; return { onKeydown: () => {} } },
-      },
-    },
-  })
-  await s.lifecycle.mount[0]()
-  assert.equal(s.config.value.offlineDelaySeconds, 60)
-  assert.equal(a11yUsed, true, '接入了 use-modal-a11y')
-
-  s.configure()
-  s.draftDelay.value = 600
-  s.closeModal() // 取消/遮罩关闭
-  assert.equal(s.open.value, false)
-  assert.equal(s.config.value.offlineDelaySeconds, 60, '取消后卡片值不被草稿修改')
-  assert.equal(posts.length, 0)
-
-  s.configure()
-  s.draftDelay.value = 120
-  await s.submit()
-  assert.equal(s.open.value, false)
-  assert.equal(s.config.value.offlineDelaySeconds, 120)
-  assert.equal(posts.length, 1)
-  assert.equal(posts[0].body.autoCodeRefresh.offlineDelaySeconds, 120)
-})
-
 test('54: SMTP 加载失败禁止保存并可重试；dirty 时测试提供先保存再测试/仅测已保存', async () => {
   let failLoad = true
   const posts = []

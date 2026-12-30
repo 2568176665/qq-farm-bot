@@ -148,7 +148,7 @@
 | 被踢 / 断线 | Worker 自退 + 上报 | 主进程停 Worker、置错误状态、触发推送 |
 | 长期离线 | `relogin-reminder` + `offlineDeleteSec` | 超时推送提醒 → 停 → 删除账号 |
 
-`client.ts` 调 `runtimeEngine.start({ autoStartAccounts: false })`，**所以重启主进程后账号需要手动拉起**——这是有意设计，不是 bug。
+主进程重启时仅接管仍在线的托管会话，其余账号需手动启动。
 
 ---
 
@@ -614,7 +614,7 @@ Settings.vue → POST /api/settings/save
 | `services/rate-limiter.ts` | **零引用**（`sendWithRetry` 没人调） | 真实限流在 `utils/network.ts` 的班次队列 |
 | 订阅 `account:all` 的 Socket 连接 | 收不到实时 `status:update` / `log:new`，只有快照 | 多账号"全局日志"功能实际是断的 |
 | 前端未监听 `account-log:new` | 只用 REST `/api/account-logs` 拉取 | 账号动作日志不实时 |
-| 主进程重启后账号不自动跑 | `autoStartAccounts: false` 是刻意的 | 重启后需手动点启动 |
+| 主进程重启后账号不自动跑 | 启动时仅接管已有会话 | 重启后需手动点启动 |
 | 登录后改网关地址/版本/设备 | `applyRuntimeConfig` 只接受未登录时的这几个字段 | 改了要重启账号 |
 | 掉线不重连 | code 一次性，Worker 自退 | 想持续挂机必须保证 code 新鲜（QQ 可用 QQFarmCodeHelper 自动同步） |
 

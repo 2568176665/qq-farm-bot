@@ -26,8 +26,7 @@ const REQUEST_TIMEOUT_MS = 2500;
  * 重试多少次都是同一个结果，探到一次就停止探测。
  *
  * LOGIN_REQUIRED 不在此列：它表示 NapCat 里的 QQ 当前没有登录，属于可恢复状态
- * （重新登录 NapCat 后就能继续重签），所以每次掉线仍应尝试，并由掉线重登的
- * 次数闸门负责限流。
+ * （重新登录 NapCat 后就能继续重签）。
  */
 const UNSUPPORTED_CODES = /^(?:TASK_EXPIRED|LOGOUT_REQUIRED|WORKFLOW_BUSY|INVALID_SIGNATURE|SIGNATURE_REQUIRED)$/i;
 
@@ -80,11 +79,11 @@ function resetQqCodeRefreshState(): void {
 }
 
 /**
- * 当前进程能否对 QQ 账号做免扫码重签（掉线重登的准入条件）。
+ * 当前进程能否对 QQ 账号做免扫码重签。
  *
  * 需要启用 QQ 扫码服务并填好 NapCat 地址与签名；一旦探测到该服务不支持
  * 免扫码重签（标准 qq-miniapp-auth 就是这种），这里直接返回 false，
- * 避免掉线后反复重登必然失败、把账号日志刷满。
+ * 避免重复尝试不支持的重签。
  */
 function isQqCodeRefreshConfigured(): boolean {
     if (unsupported) return false;
@@ -143,7 +142,7 @@ async function tryRefreshQqGameCode(accountId: unknown): Promise<QqCodeRefreshRe
         }
         const reason = String(data?.code || data?.error || '').trim();
         // 只有明确的「服务不支持免扫码重签」才永久停止探测；其余失败（含 NapCat
-        // 掉线、临时 5xx）保留重试机会，由掉线重登的次数闸门限流。
+        // 掉线、临时 5xx）保留重试机会。
         if (UNSUPPORTED_CODES.test(reason)) unsupported = true;
         return { ok: false, skipped: unsupported, error: reason || 'QQ 授权服务未返回新 Code' };
     }

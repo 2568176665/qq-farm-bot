@@ -259,10 +259,6 @@ export interface AccountConfig {
   autoAcceptHarvestStealEnabled: boolean;
   autoAcceptHarvestStealHarvest: number;
   autoAcceptHarvestStealSteal: number;
-  /** 被顶号（手机等其他端登录同一账号）后是否自动顶回；false = 让号给手机端。 */
-  kickoutRelogin: boolean;
-  /** 被顶号后重登延迟（分钟）：null = 跟随系统掉线重登秒数，0 = 立刻顶回，1-120 = 延迟分钟。 */
-  kickoutDelayMinutes: number | null;
 }
 
 export interface OfflineReminderChannel {
@@ -354,9 +350,6 @@ export interface SystemConfig {
   os: string;
   timeZone: string;
   deviceInfo: DeviceInfo;
-  /** 掉线重登策略：账号掉线后等待一段时间自动续期并重登。 */
-  autoCodeRefresh?: { offlineEnabled: boolean; offlineDelaySeconds: number };
-  autoStartAccounts?: boolean;
 }
 
 export interface GlobalConfig {

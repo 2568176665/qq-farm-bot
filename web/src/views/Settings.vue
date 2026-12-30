@@ -18,7 +18,6 @@ import AutomationSettingsForm from '@/components/settings/AutomationSettingsForm
 import BagSeedPriorityItem from '@/components/settings/BagSeedPriorityItem.vue'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
 import PanelUserTokenCards from '@/components/settings/PanelUserTokenCards.vue'
-import AccountKeepAliveCard from '@/components/settings/AccountKeepAliveCard.vue'
 import GiftCodeRedeemPanel from '@/components/settings/GiftCodeRedeemPanel.vue'
 import LandTypeSeedSettings from '@/components/settings/LandTypeSeedSettings.vue'
 import PushChannelsManager from '@/components/settings/PushChannelsManager.vue'
@@ -272,13 +271,12 @@ function isAccountToggleDisabled(account: any) {
   const state = account?.runtimeState
   return togglingIds.value.has(id)
     || isAccountBusy(account)
-    || state === 'relogin_waiting'
     || state === 'stopping'
 }
 
 function getAccountToggleLabel(account: any) {
   const state = account?.runtimeState
-  if (state === 'logging_in' || state === 'relogin_waiting')
+  if (state === 'logging_in')
     return '登录中…'
   if (state === 'stopping')
     return '停止中…'
@@ -1347,8 +1345,6 @@ const localAutomationSettings = ref<AutomationSettingsFormModel>({
   friendItemAutoPlaceGids: [] as number[],
   friendItemAutoPlaceItemIds: [] as number[],
   friendItemAutoPlaceIntervalMinutes: 30,
-  kickoutRelogin: true,
-  kickoutDelayMinutes: null as number | string | null,
 })
 
 const fertilizerOptions = [
@@ -1391,8 +1387,6 @@ function syncLocalAutomationSettings() {
     localAutomationSettings.value.friendItemAutoPlaceGids = [...(settings.value.friendItemAutoPlaceGids ?? [])]
     localAutomationSettings.value.friendItemAutoPlaceItemIds = [...(settings.value.friendItemAutoPlaceItemIds ?? [])]
     localAutomationSettings.value.friendItemAutoPlaceIntervalMinutes = settings.value.friendItemAutoPlaceIntervalMinutes ?? 30
-    localAutomationSettings.value.kickoutRelogin = settings.value.kickoutRelogin !== false
-    localAutomationSettings.value.kickoutDelayMinutes = settings.value.kickoutDelayMinutes ?? null
     savedAutomationSnapshot.value = JSON.stringify(localAutomationSettings.value)
   }
 }
@@ -1454,14 +1448,6 @@ async function executeSaveAutomationSettings() {
     const payload = (inRanch.value || isRestaurantSpace.value) ? { automation } : { ...JSON.parse(JSON.stringify(source)), automation }
     if (!inRanch.value && !isRestaurantSpace.value) {
       payload.automation.fertilizer_land_types = normalizeFertilizerLandTypes(payload.automation.fertilizer_land_types)
-      const rawDelay = payload.kickoutDelayMinutes
-      if (rawDelay === '' || rawDelay === null || rawDelay === undefined) {
-        payload.kickoutDelayMinutes = null
-      }
-      else {
-        const parsedDelay = Number(rawDelay)
-        payload.kickoutDelayMinutes = Number.isFinite(parsedDelay) ? Math.max(0, Math.min(120, Math.round(parsedDelay))) : null
-      }
     }
     const res = await settingStore.saveSettings(accountId, payload)
     if (accountId !== currentAccountId.value)
@@ -2954,7 +2940,6 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
           <PanelUserTokenCards />
-          <AccountKeepAliveCard @notify="(message, type) => type === 'danger' ? toast.error(message) : toast.success(message)" />
           <GameResourceSyncPanel />
           <GiftCodeRedeemPanel />
 

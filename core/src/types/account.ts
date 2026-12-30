@@ -40,8 +40,6 @@ export interface Account {
   wxCredentialNeedsRescan?: boolean;
   /** 账号运行时状态（由 data-provider 投影，不落盘）。 */
   runtimeState?: string;
-  /** 等待掉线重登的时间戳（仅 relogin_waiting 时有效）。 */
-  reloginAt?: number;
 }
 
 export interface AccountsData {

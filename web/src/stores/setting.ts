@@ -431,8 +431,6 @@ export interface SettingsState {
   friendItemAutoPlaceIntervalMinutes: number
   plantingLandOverrides: Record<string, { seedId: number }>
   twoByTwoRegion: { enabled: boolean, landIds: number[] }
-  kickoutRelogin: boolean
-  kickoutDelayMinutes: number | null
 }
 
 type SaveableSettingsKey
@@ -467,8 +465,6 @@ type SaveableSettingsKey
     | 'friendItemAutoPlaceIntervalMinutes'
     | 'plantingLandOverrides'
     | 'twoByTwoRegion'
-    | 'kickoutRelogin'
-    | 'kickoutDelayMinutes'
 
 export type SettingsSavePayload = Partial<Pick<SettingsState, SaveableSettingsKey>>
 
@@ -504,8 +500,6 @@ const SAVEABLE_SETTINGS_KEYS: SaveableSettingsKey[] = [
   'friendItemAutoPlaceIntervalMinutes',
   'plantingLandOverrides',
   'twoByTwoRegion',
-  'kickoutRelogin',
-  'kickoutDelayMinutes',
 ]
 
 function createDefaultSettings(): SettingsState {
@@ -543,8 +537,6 @@ function createDefaultSettings(): SettingsState {
     friendItemAutoPlaceIntervalMinutes: 30,
     plantingLandOverrides: {},
     twoByTwoRegion: { enabled: false, landIds: [] },
-    kickoutRelogin: true,
-    kickoutDelayMinutes: null,
   }
 }
 
@@ -619,8 +611,6 @@ export const useSettingStore = defineStore('setting', () => {
         ...defaults.twoByTwoRegion,
         ...(cloneValue(data.twoByTwoRegion) || {}),
       },
-      kickoutRelogin: data.kickoutRelogin !== false,
-      kickoutDelayMinutes: data.kickoutDelayMinutes ?? defaults.kickoutDelayMinutes,
     }
   }
 

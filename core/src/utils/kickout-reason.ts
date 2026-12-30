@@ -36,16 +36,6 @@ function isServerMaintenanceKick(reasonCode: number): boolean {
     return [3, 4, 5].includes(Number(reasonCode));
 }
 
-const MAINTENANCE_RECONNECT_DELAY_MS = 5 * 60_000;
-const MAINTENANCE_RECONNECT_MAX_DELAY_MS = 15 * 60_000;
-const MAINTENANCE_RECONNECT_MAX_ATTEMPTS = 12;
-
-/** 维护窗口重连退避：第 1 次 5 分钟、第 2 次 10 分钟、第 3 次起 15 分钟封顶（attempt 为 1 起始）。 */
-function maintenanceReconnectDelayMs(attempt: number): number {
-    const index = Math.max(0, (Number(attempt) || 1) - 1);
-    return Math.min(MAINTENANCE_RECONNECT_MAX_DELAY_MS, MAINTENANCE_RECONNECT_DELAY_MS * 2 ** index);
-}
-
 /**
  * 维护期 ManualAuth 常见 `code=0 message=`（无业务错误码、无文案）：属于临时拒绝，
  * 不能当成票据作废去滚 OAuth token 或清登录缓冲。
@@ -60,9 +50,5 @@ module.exports = {
     kickoutReasonLabel,
     describeKickoutReason,
     isServerMaintenanceKick,
-    MAINTENANCE_RECONNECT_DELAY_MS,
-    MAINTENANCE_RECONNECT_MAX_DELAY_MS,
-    MAINTENANCE_RECONNECT_MAX_ATTEMPTS,
-    maintenanceReconnectDelayMs,
     isMaintenanceManualAuthReject,
 };

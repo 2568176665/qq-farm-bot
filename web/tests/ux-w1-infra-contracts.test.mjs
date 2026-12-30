@@ -285,7 +285,7 @@ test('useUnsavedEditGuard keeps legacy default and guards route/reload when enab
   assert.equal(guardState.size, 0)
 })
 
-test('router, Login and Sidebar wire the required UX recovery contracts', () => {
+test('router and Login wire the required UX recovery contracts', () => {
   const routerSrc = readFileSync(new URL('../src/router/index.ts', import.meta.url), 'utf8')
   assert.match(routerSrc, /path: '\/:pathMatch\(\.\*\)\*'/)
   assert.match(routerSrc, /redirect: '\/'/)
@@ -305,13 +305,16 @@ test('router, Login and Sidebar wire the required UX recovery contracts', () => 
   assert.match(loginSrc, /admin/)
   assert.doesNotMatch(loginSrc, /window\.location\.href = '\/'/)
 
+})
+
+test('Sidebar retains manual login without an automatic login countdown', () => {
   const sidebarSrc = readFileSync(new URL('../src/components/Sidebar.vue', import.meta.url), 'utf8')
   assert.match(sidebarSrc, /accountsLoading/)
   assert.match(sidebarSrc, /accountsError/)
   assert.match(sidebarSrc, /账号加载中…/)
   assert.match(sidebarSrc, /retryFetchAccounts/)
-  assert.match(sidebarSrc, /等待重登（\$\{seconds\}s）/)
   assert.match(sidebarSrc, /canManualRelogin/)
+  assert.doesNotMatch(sidebarSrc, /relogin_waiting|等待重登/)
   // 面板用户与面板访问令牌已移至设置页组件；侧栏不再包含它们
   assert.doesNotMatch(sidebarSrc, /已清除本地登录状态，请重新登录/)
   assert.doesNotMatch(sidebarSrc, /面板访问令牌/)

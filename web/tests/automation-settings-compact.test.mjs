@@ -40,7 +40,7 @@ test('自动控制页采用自动平衡多栏和快速定位导航，并移除�
   assert.ok(!form.includes('href="#'), '定位跳转不应修改路由 hash')
   assert.ok(!form.includes('travel_auto_start_trip'), 'travel_auto_start_trip 已废弃不应再出现在开关里')
   assert.ok(!form.includes('mystery_shop_allow_diamond'), 'mystery_shop_allow_diamond 已失效不应再出现在开关里')
-  for (const key of ['farm', 'friend', 'item-place', 'close-friend', 'fertilizer', 'solar', 'travel', 'snow', 'qingmei', 'mystery', 'kickout']) {
+  for (const key of ['farm', 'friend', 'item-place', 'close-friend', 'fertilizer', 'solar', 'travel', 'snow', 'qingmei', 'mystery']) {
     assert.ok(form.includes(`data-auto-card="${key}"`), `缺少 data-auto-card="${key}"`)
   }
   assert.match(form, /\.automation-card-layout\s*\{\s*column-count:\s*2/)

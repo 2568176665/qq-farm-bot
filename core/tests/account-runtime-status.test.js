@@ -8,6 +8,7 @@ const runtimeState = require('../dist/services/account-runtime-state');
 function setup() {
     const workers = {};
     const children = [];
+    const reloginRequests = [];
     const manager = createWorkerManager({
         fork: () => {
             const child = new EventEmitter();
@@ -32,12 +33,13 @@ function setup() {
         buildConfigSnapshotForAccount: () => ({}),
         getOfflineAutoDeleteMs: () => 3600000,
         triggerOfflineReminder: () => {},
+        onAccountOffline: id => reloginRequests.push(id),
         addOrUpdateAccount: () => ({}),
         deleteAccount: () => {},
         codeRetryDelayMs: 20,
         codeRetryMinIntervalMs: 600000,
     });
-    return { manager, workers, children };
+    return { manager, workers, children, reloginRequests };
 }
 
 function emitOnline(child) {
@@ -68,7 +70,7 @@ test('重登成功：残留 offline 被连上事件冲回 running，不再「运
     assert.equal(state.state, 'running');
 });
 
-test('子进程退出收尾为已停止，但不覆盖等待重登', () => {
+test('子进程退出收尾为已停止，但保留掉线状态', () => {
     runtimeState.resetAccountRuntimeStates();
     const ctx = setup();
     ctx.manager.startWorker({ id: 'C', name: '非仙', code: 'C', platform: 'qq' });
@@ -79,16 +81,19 @@ test('子进程退出收尾为已停止，但不覆盖等待重登', () => {
     assert.equal(runtimeState.getAccountRuntimeState('C').state, 'stopped');
 });
 
-test('掉线排了重登后，晚到的进程退出不把状态改回已停止', () => {
-    runtimeState.resetAccountRuntimeStates();
-    const ctx = setup();
-    ctx.manager.startWorker({ id: 'D', name: '风有声有风', code: 'C', platform: 'qq' });
-    emitOnline(ctx.children[0]);
-    runtimeState.setAccountRuntimeState('D', 'relogin_waiting', { reloginAt: Date.now() + 60000 });
-
-    ctx.children[0].emit('exit', 0, null);
-    assert.equal(runtimeState.getAccountRuntimeState('D').state, 'relogin_waiting');
-});
+for (const event of [{ type: 'account_disconnected' }, { type: 'account_kicked', reasonCode: 1 }, { type: 'account_kicked', reasonCode: 4 }]) {
+    test(`${event.type} ${event.reasonCode ?? ''} 后进程退出保留掉线状态且不触发重登`, () => {
+        runtimeState.resetAccountRuntimeStates();
+        const ctx = setup();
+        ctx.manager.startWorker({ id: 'D', name: '风有声有风', code: 'C', platform: 'qq' });
+        emitOnline(ctx.children[0]);
+        ctx.children[0].emit('message', event);
+        ctx.children[0].emit('exit', 0, null);
+        assert.equal(runtimeState.getAccountRuntimeState('D').state, 'offline');
+        assert.equal(ctx.children.length, 1);
+        assert.deepEqual(ctx.reloginRequests, []);
+    });
+}
 
 test('手动停止先进停止中，进程退出后收尾为已停止', () => {
     runtimeState.resetAccountRuntimeStates();

@@ -10,7 +10,7 @@ const { createDataProvider } = require('./data-provider');
 const { createReloginReminderService } = require('./relogin-reminder');
 const { createRuntimeState } = require('./runtime-state');
 const { createWorkerManager } = require('./worker-manager');
-const { startWxKeepAlive, stopWxKeepAlive, applyWxKeepAliveConfig, notifyAccountOffline, cancelPendingRelogin } = require('../services/wx-keepalive');
+const { startWxKeepAlive, stopWxKeepAlive } = require('../services/wx-keepalive');
 
 const { listHostedSessions, findAccountSession } = require('../session/ipc');
 
@@ -71,9 +71,6 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         sendConfiguredPush,
     } = reloginReminder;
 
-    // 保活回调要在 workerManager 之后才能拿到 restartWorker，这里用一层间接引用避免循环依赖。
-    const wxKeepAliveBridge: { notify?: (accountId: string, accountName: string, reason: string, reasonCode?: number) => void } = {};
-
     // QQ 机器人单聊推送（重要日志）：独立于 pushoo 渠道，掉线提醒与事件动态都走这里
     const qqBotPush = createQqBotPushService({
         store,
@@ -125,27 +122,14 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             if (onLog) onLog(entry, accountId, accountName);
             try { qqBotPush.enqueueLog(entry, accountName, accountId); } catch {}
         },
-        onAccountOffline: (accountId: string, _accountName: string, reason: string, reasonCode?: number) => {
-            if (typeof wxKeepAliveBridge.notify === 'function') wxKeepAliveBridge.notify(accountId, _accountName, reason, reasonCode);
-        },
     });
-
-    wxKeepAliveBridge.notify = (accountId: string, _accountName: string, reason: string, reasonCode?: number) => {
-        notifyAccountOffline(accountId, reason, reasonCode);
-    };
 
     function startAccountKeepAlive(): void {
         startWxKeepAlive({
-            restartWorker: (account: any) => restartWorker(account),
             isAccountRunning: (accountId: string) => !!workers[String(accountId)],
             log,
             addAccountLog,
         });
-    }
-
-    /** 系统配置里改了「掉线重登」后，把新策略读回来。 */
-    function applyAccountKeepAliveConfig(): void {
-        applyWxKeepAliveConfig();
     }
 
     const dataProvider = createDataProvider({
@@ -167,8 +151,6 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         startWorker: startAccountWorker,
         stopWorker: stopAccountWorker,
         restartWorker,
-        // 手动停止 / 启动 / 重启要先撤掉「等待重登」，否则定时器到点会把账号拉回来。
-        cancelPendingRelogin,
     });
 
     runtimeEvents.on('log', (entry: any) => {
@@ -201,19 +183,8 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         }
     }
 
-    function startAllAccounts(): void {
-        const accounts = (store.getAccounts().accounts || []);
-        if (accounts.length > 0) {
-            log('系统', `发现 ${accounts.length} 个账号，正在启动...`);
-            accounts.forEach((acc: any) => startWorker(acc));
-        } else {
-            log('系统', '未发现账号，请访问管理面板添加账号');
-        }
-    }
-
-    async function start(options: { startAdminServer?: boolean; autoStartAccounts?: boolean } = {}): Promise<void> {
+    async function start(options: { startAdminServer?: boolean } = {}): Promise<void> {
         const shouldStartAdminServer = options.startAdminServer !== false;
-        const shouldAutoStartAccounts = options.autoStartAccounts !== false;
 
         const savedSystemConfig = store.getSystemConfig();
         if (savedSystemConfig) {
@@ -231,10 +202,8 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
             const sessions = await listHostedSessions();
             for (const account of store.getAccounts().accounts) {
                 const session = findAccountSession(sessions, account);
-                if (session || shouldAutoStartAccounts) startWorker(account, session?.sessionId);
+                if (session) startWorker(account, session.sessionId);
             }
-        } else if (shouldAutoStartAccounts) {
-            startAllAccounts();
         }
 
         startAccountKeepAlive();
@@ -255,7 +224,6 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         dataProvider,
         qqBotPush,
         start,
-        startAllAccounts,
         stopAllAccounts,        detachAllWorkers,
         broadcastConfigToWorkers,
         broadcastGameConfigReload,
@@ -266,7 +234,6 @@ function createRuntimeEngine(options: RuntimeEngineOptions = {}) {
         log,
         addAccountLog,
         startAccountKeepAlive,
-        applyAccountKeepAliveConfig,
     };
 }
 

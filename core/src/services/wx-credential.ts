@@ -10,7 +10,7 @@ export {};
  *      下一轮，buffer 等真正要换 Code 时再取（YYB-Go-Enhanced 的 keepalive
  *      也是这个立场：buffer recovery happens on demand）。
  *   2. refreshAccountCredential —— token + loginBuffer + Code 全链路。
- *      只在「确实缺 Code」时调用：掉线重登、用户手动续期、补 Code 失败兜底。
+ *      只在「确实缺 Code」时调用：用户手动续期、补 Code 失败兜底。
  *
  * 错误一律过 recovery-policy 分类：`-14` 不滚 token，`-109` 直接判需要重新扫码，
  * 其余按剩余寿命退避。这样才不会出现「AppID 拒绝 → 重新登录 → 更频繁被拒」的
@@ -112,7 +112,7 @@ function hasRenewableCredential(account: any): boolean {
 
 /**
  * 同一账号的续期串行化。refreshtoken 是一次性滚动凭证：手动按钮、到期前预防续期、
- * 掉线重登、启动前换码并发时都会拿同一个旧 token 去刷新，第二个必然被服务端
+ * 手动续期、启动前换码并发时都会拿同一个旧 token 去刷新，第二个必然被服务端
  * 拒绝，且旧 token 已作废却没落盘新值 —— 之后所有续期都会持续失败。
  * 串行后第二个任务会在第一个结束后重新读取账号，拿到的是最新 token。
  */

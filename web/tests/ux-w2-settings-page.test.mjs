@@ -70,8 +70,6 @@ function createBaseSettingsData() {
     plantOrderRandom: false,
     plantDelaySeconds: 0,
     emailClaimHour: 10,
-    kickoutRelogin: true,
-    kickoutDelayMinutes: null,
     offlineReminder: defaultOfflineConfig(),
     automation: { farm: true, friend: false, fertilizer_buy_organic: false, fertilizer_buy_normal: false },
   }
@@ -586,13 +584,11 @@ test('第35条：内层按钮阻止冒泡、齿轮跳转带 tab query、启停�
   assert.equal(h.accountStore.currentAccountId, 'acc-2')
 
   assert.equal(h.s.getAccountToggleLabel({ runtimeState: 'logging_in', running: true }), '登录中…')
-  assert.equal(h.s.getAccountToggleLabel({ runtimeState: 'relogin_waiting', running: true }), '登录中…')
   assert.equal(h.s.getAccountToggleLabel({ runtimeState: 'stopping', running: true }), '停止中…')
   assert.equal(h.s.isAccountToggleDisabled({ id: 'x', runtimeState: 'logging_in' }), true)
-  assert.equal(h.s.isAccountToggleDisabled({ id: 'x', runtimeState: 'relogin_waiting' }), true)
   assert.equal(h.s.isAccountToggleDisabled({ id: 'x', runtimeState: 'stopping' }), true)
 
-  await h.s.toggleAccount({ id: 'acc-2', runtimeState: 'relogin_waiting', running: true })
+  await h.s.toggleAccount({ id: 'acc-2', runtimeState: 'logging_in', running: true })
   assert.equal(h.accountStore.startCalls.length, 0)
   assert.equal(h.accountStore.stopCalls.length, 0)
 

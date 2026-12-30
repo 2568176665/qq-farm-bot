@@ -9,7 +9,6 @@ const {
     kickoutReasonLabel,
     describeKickoutReason,
     isServerMaintenanceKick,
-    maintenanceReconnectDelayMs,
     isMaintenanceManualAuthReject,
 } = require('../dist/utils/kickout-reason');
 const { classifyProtocolError } = require('../dist/services/wx-login/recovery-policy');
@@ -31,7 +30,7 @@ function loadWxCredential(overrides = {}) {
     return sandbox.module.exports;
 }
 
-test('KickoutReason 0~11 中文映射与维护判定、退避窗口', () => {
+test('KickoutReason 0~11 中文映射与维护判定', () => {
     assert.equal(kickoutReasonLabel(4), '服务器维护中，请稍后再试');
     assert.equal(kickoutReasonLabel(10), '客户端版本过低，请升级');
     assert.equal(describeKickoutReason(4, '未知'), '服务器维护中，请稍后再试');
@@ -40,10 +39,6 @@ test('KickoutReason 0~11 中文映射与维护判定、退避窗口', () => {
     assert.equal(isServerMaintenanceKick(4), true);
     assert.equal(isServerMaintenanceKick(5), true);
     assert.equal(isServerMaintenanceKick(1), false);
-    assert.deepEqual(
-        [1, 2, 3, 4].map(a => maintenanceReconnectDelayMs(a) / 60_000),
-        [5, 10, 15, 15],
-    );
     assert.equal(isMaintenanceManualAuthReject('ManualAuth rejected: code=0 message='), true);
     assert.equal(isMaintenanceManualAuthReject('ManualAuth rejected: code=0 message=; detail'), true);
     assert.equal(isMaintenanceManualAuthReject('ManualAuth rejected: code=-10 message=ticket expired'), false);

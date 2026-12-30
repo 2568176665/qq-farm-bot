@@ -30,8 +30,7 @@ export type AutomationSettingsFormModel = Pick<
   | 'friendItemAutoPlaceGids'
   | 'friendItemAutoPlaceItemIds'
   | 'friendItemAutoPlaceIntervalMinutes'
-  | 'kickoutRelogin'
-> & { emailClaimHour: number | string, kickoutDelayMinutes: number | string | null }
+> & { emailClaimHour: number | string }
 
 const props = withDefaults(defineProps<{
   inRanch?: boolean
@@ -142,7 +141,6 @@ const autoJumpItems = [
   { key: 'snow', label: '围炉', title: '雪乡围炉' },
   { key: 'qingmei', label: '酿酒', title: '琼酿换万金' },
   { key: 'mystery', label: '商人', title: '神秘商人' },
-  { key: 'kickout', label: '重登', title: '被顶号重登策略' },
 ]
 
 function scrollToAutoCard(key: string) {
@@ -1064,48 +1062,6 @@ const ranchFeedStages = [
               </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.mystery_shop_allow_gold_bean" label="金豆豆" />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section data-auto-card="kickout" class="farm-card rounded-2xl p-4">
-          <div class="mb-3 flex items-center justify-between gap-2">
-            <div class="flex min-w-0 items-center gap-2.5">
-              <div class="h-8 w-8 flex shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-                <span class="i-carbon-renew text-lg" />
-              </div>
-              <div class="flex items-center gap-1">
-                <h4 class="text-sm text-ink font-bold">
-                  被顶号重登策略
-                </h4>
-                <InfoTooltip text="手机等端登录顶下线时的自动顶回策略（按当前账号生效）" label="被顶号重登策略说明" />
-              </div>
-            </div>
-          </div>
-
-          <div class="space-y-3">
-            <div class="automation-setting-item">
-              <BaseSwitch v-model="settings.kickoutRelogin" label="被顶号后自动顶回" />
-            </div>
-            <p v-if="!settings.kickoutRelogin" class="m-0 text-xs text-ink-3">
-              当前手机优先：让给手机端不顶回（断线重登不受影响）。
-            </p>
-            <div v-else class="space-y-2">
-              <div class="flex items-end gap-2">
-                <BaseInput
-                  :model-value="settings.kickoutDelayMinutes ?? ''"
-                  label="顶回延迟（分钟）"
-                  type="number"
-                  min="0"
-                  max="120"
-                  placeholder="留空跟随系统"
-                  class="min-w-0 flex-1"
-                  @update:model-value="(val: string | number | undefined) => {
-                    settings.kickoutDelayMinutes = val === '' || val === undefined ? null : val
-                  }"
-                />
-                <InfoTooltip class="mb-2" text="填 0 立即顶回；留空跟随系统重登秒数。需「系统设置 → 掉线自动重登」开启且账号具备免扫码凭证。" label="顶回延迟说明" />
               </div>
             </div>
           </div>

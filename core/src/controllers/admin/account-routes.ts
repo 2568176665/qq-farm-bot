@@ -36,7 +36,7 @@ function toPublicAccountsPayload(data: any, canPreflight: (a: any) => boolean, s
             safe.wxPreflightSupported = typeof canPreflight === 'function' ? !!canPreflight(account) : false;
             // QQ 账号不走微信续期机制，不下发这个字段，避免面板误渲染。
             if (String(safe.platform || '') === 'wx') {
-                // 「能不能滚 token」和「掉线后能不能免扫码自愈」不是同一件事：只有
+                // 「能不能滚 token」和「能不能手动免扫码续期」不是同一件事：只有
                 // loginBuffer 的账号滚不了 token，但换 Code 完全没问题。
                 safe.wxCanRecover = typeof canRecover === 'function' ? !!canRecover(account) : false;
                 const recorded = stats && stats[String(safe.id ?? '')];
@@ -119,9 +119,9 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
     // API: 手动续期（全链路：滚 token -> 换 loginBuffer -> 换游戏 Code）
     app.post('/api/accounts/:id/renew', async (req: Request, res: Response) => {
         try {
-            const { refreshAndMaybeRestart } = require('../../services/wx-keepalive');
+            const { renewCredential } = require('../../services/wx-keepalive');
             const accountId = resolveAccId(ctx, req.params.id) || String(req.params.id || '');
-            const ok = await refreshAndMaybeRestart(accountId, 'manual');
+            const ok = await renewCredential(accountId, 'manual');
             res.json({ ok, data: { accountId, renewed: !!ok } });
         } catch (e: any) {
             handleApiError(res, e);
@@ -343,12 +343,6 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
             const before = ctx.provider.getAccounts();
             const target = findAccountByRef(before.accounts || [], req.params.id);
-            // 账号要被删掉，任何一条「等待重登」的定时器都必须先撤掉，
-            // 否则到点它会用一个已经不存在的账号去换 Code 并把进程拉起来。
-            try {
-                const { cancelPendingRelogin } = require('../../services/wx-keepalive');
-                cancelPendingRelogin(resolvedId);
-            } catch { /* 保活模块不可用时不影响删除 */ }
             await ctx.provider.stopAccount(resolvedId);
             const data = deleteAccount(resolvedId);
             if (ctx.provider.addAccountLog) {
@@ -715,8 +709,6 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const bagSeedFallbackStrategy = id && (typeof store.getBagSeedFallbackStrategy === 'function') ? store.getBagSeedFallbackStrategy(id) : 'level';
             const plantingLandOverrides = id && (typeof store.getPlantingLandOverrides === 'function') ? store.getPlantingLandOverrides(id) : {};
             const twoByTwoRegion = id && (typeof store.getTwoByTwoRegion === 'function') ? store.getTwoByTwoRegion(id) : { enabled: false, landIds: [] };
-            const kickoutRelogin = id && (typeof store.getKickoutRelogin === 'function') ? store.getKickoutRelogin(id) : true;
-            const kickoutDelayMinutes = id && (typeof store.getKickoutDelayMinutes === 'function') ? store.getKickoutDelayMinutes(id) : null;
             const autoAcceptFriendMinLevel = id && (typeof store.getAutoAcceptFriendMinLevel === 'function') ? store.getAutoAcceptFriendMinLevel(id) : 0;
             const autoAcceptRequireOwnLevel = id && (typeof store.getAutoAcceptRequireOwnLevel === 'function') ? store.getAutoAcceptRequireOwnLevel(id) : false;
             const autoAcceptHarvestStealEnabled = id && (typeof store.getAutoAcceptHarvestStealEnabled === 'function') ? store.getAutoAcceptHarvestStealEnabled(id) : true;
@@ -729,7 +721,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const friendItemAutoPlaceIntervalMinutes = friendItemAutoPlace.intervalMinutes;
             const ui = store.getUI();
             const offlineReminder = store.getOfflineReminder();
-            res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, friendStealQuietHours, automation, stealDelaySeconds, stealBlacklist, stealMatureDelayMinutes, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedDefaultLandTypes, bagSeedFallbackStrategy, plantingLandOverrides, twoByTwoRegion, kickoutRelogin, kickoutDelayMinutes, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, friendItemAutoPlaceGids, friendItemAutoPlaceItemIds, friendItemAutoPlaceIntervalMinutes, ui, offlineReminder } });
+            res.json({ ok: true, data: { intervals, strategy, preferredSeed, friendQuietHours, friendStealQuietHours, automation, stealDelaySeconds, stealBlacklist, stealMatureDelayMinutes, plantOrderRandom, plantDelaySeconds, fertilizerBuyOrganicCount, fertilizerBuyOrganicThresholdHours, fertilizerBuyNormalCount, fertilizerBuyNormalThresholdHours, fertilizerBuyCheckIntervalMinutes, bagSeedPriority, bagSeedMultiLandReservationEnabled, bagSeedLandTypes, bagSeedDefaultLandTypes, bagSeedFallbackStrategy, plantingLandOverrides, twoByTwoRegion, autoAcceptFriendMinLevel, autoAcceptRequireOwnLevel, autoAcceptHarvestStealEnabled, autoAcceptHarvestStealHarvest, autoAcceptHarvestStealSteal, friendItemAutoPlaceGids, friendItemAutoPlaceItemIds, friendItemAutoPlaceIntervalMinutes, ui, offlineReminder } });
         } catch (e: any) {
             handleApiError(res, e);
         }
@@ -805,17 +797,9 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
     app.post('/api/settings/system-config', (req: Request, res: Response) => {
         try {
-            const { serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo, autoCodeRefresh, autoStartAccounts } = req.body || {};
-            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo, autoCodeRefresh, autoStartAccounts });
+            const { serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo } = req.body || {};
+            const saved = store.setSystemConfig({ serverUrl, clientVersion, wxClientVersion, platform, os, timeZone, deviceInfo });
             updateRuntimeConfig(saved);
-            // 掉线重登策略改了要让保活模块重新读一次配置并写进系统日志；
-            // ctx.provider 是 data-provider 的产物，没有这个方法，直接调保活模块。
-            if (autoCodeRefresh !== undefined) {
-                try {
-                    const { applyWxKeepAliveConfig } = require('../../services/wx-keepalive');
-                    applyWxKeepAliveConfig();
-                } catch { /* 保活模块不可用时不影响配置保存 */ }
-            }
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
                 ctx.provider.broadcastConfig('');
             }
