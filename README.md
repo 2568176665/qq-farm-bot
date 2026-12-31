@@ -196,6 +196,8 @@ Code 具有时效性；登录失败时应先重新获取 Code 或重新扫码。
 
 QQ 扫码登录依赖外部 [qq-miniapp-auth](https://github.com/liyangpengs/qq-miniapp-auth) 服务。登录设置中的 NapCat 接口地址需填写该服务的可访问地址，NapCat 接口签名需与其 `API_SIGNING_SECRET` 配置一致；两者会保存在本机数据目录中，由后端调用外部服务时读取。QQ 扫码登录默认关闭，开启前必须同时配置接口地址和签名。
 
+QQ 账号掉线后的免扫码补 Code 需要额外的快速登录能力，部署侧通过 `FARM_QQ_AUTO_QUICK_LOGIN_UINS` 指定允许自动快速登录的 QQ 号白名单（逗号或空格分隔），并提供 `NAPCAT_WEBUI_URL` / `NAPCAT_WEBUI_TOKEN`（或 `NAPCAT_OPENAUTH_URL` / `FARM_NAPCAT_PLUGIN_TOKEN`）。白名单默认为空，未配置时不会自动切换 NapCat 登录号；连续失败或快登凭据被服务端作废后自动补码会停止并提示重新扫码。
+
 ## 配置说明
 
 ### 环境变量
@@ -207,6 +209,9 @@ QQ 扫码登录依赖外部 [qq-miniapp-auth](https://github.com/liyangpengs/qq-
 | `TZ` | `Asia/Shanghai` | Docker Compose | 容器时区 |
 | `NODE_ENV` | `production` | Docker | Compose 当前固定为生产环境 |
 | `LOG_LEVEL` | `info` | 后端 | 服务端日志级别 |
+| `FARM_QQ_AUTO_QUICK_LOGIN_UINS` | 空 | 后端 | 允许自动快速登录并补 Code 的 QQ 号白名单，逗号或空格分隔 |
+| `NAPCAT_WEBUI_URL` / `NAPCAT_WEBUI_TOKEN` | 空 | 后端 | NapCat WebUI 地址与令牌，用于检查/恢复快速登录态 |
+| `NAPCAT_OPENAUTH_URL` / `FARM_NAPCAT_PLUGIN_TOKEN` | 空 | 后端 | 二维码授权服务的环境变量兜底地址与签名 |
 
 管理员账号不通过环境变量初始化。首次运行会自动创建 `admin` / `admin`，之后的管理员凭据保存在数据目录的 `admin.json` 中。项目不提供注册或新增管理员功能。
 
