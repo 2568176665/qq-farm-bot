@@ -3,12 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { GIANT_SUPER_TIER, normalizeGiantBookState, isGiantSuperComplete, selectGiantBookTarget } = require('../dist/services/ranch/giant-book-target');
+const { GIANT_SUPER_TIER, normalizeGiantBookState, isGiantSuperComplete, selectGiantBookTarget } = require('../src/services/ranch/giant-book-target');
 
 function loadBook({ reply, animals, mutations }) {
     const calls = [];
     const mock = (name, exports) => {
-        const id = require.resolve(`../dist/${name}`);
+        const id = require.resolve(`../src/${name}`);
         require.cache[id] = { id, filename: id, loaded: true, exports };
     };
     mock('services/ranch/transport', {
@@ -27,7 +27,7 @@ function loadBook({ reply, animals, mutations }) {
         signature: () => '',
         error: (code, message) => Object.assign(new Error(message), { code }),
     });
-    const id = require.resolve('../dist/services/ranch/book');
+    const id = require.resolve('../src/services/ranch/book');
     delete require.cache[id];
     return { book: require(id), calls };
 }
@@ -79,10 +79,11 @@ test('巨大图鉴目标按官方 sort 推进，只返回当前可购买的金�
 
 test('巨大图鉴轻量读取只调用一次 type=101 普通图鉴并归一化缺失 giant 为未完成', async () => {
     const animals = [
+        [60001, { id: 60001, name: '鸡', product_item: { id: 2060001 } }],
         [60002, { id: 60002, name: '鸭', product_item: { id: 2060002 } }],
         [60003, { id: 60003, name: '鹅', product_item: { id: 2060003 } }],
     ];
-    const mutations = [[60002, { giant_product_item: 2065002 }], [60003, { giant_product_item: 2065003 }]];
+    const mutations = [[60001, { giant_product_item: 0 }], [60002, { giant_product_item: 2065002 }], [60003, { giant_product_item: 2065003 }]];
     const { book, calls } = loadBook({
         animals,
         mutations,
@@ -91,6 +92,7 @@ test('巨大图鉴轻量读取只调用一次 type=101 普通图鉴并归一化�
             list: [
                 // 故意把鹅放前面，验证返回按 Illustrated.json.sort 排成鸭、鹅。
                 { fruit_id: 2060003, giant: { unlocked: true, tier: 4, tier_reached_mask: 0 } },
+                { fruit_id: 2060001 },
                 { fruit_id: 2060002 },
             ],
         },

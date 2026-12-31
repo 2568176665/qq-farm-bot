@@ -12,7 +12,7 @@ const giantProducts = new Map<number, number>();
 const giantBookTargets: Array<{ animalId: number; fruitId: number; sort: number; name: string }> = [];
 for (const [animalId, mutation] of mutationMap) {
     const animal = animalMap.get(animalId);
-    if (!animal) continue;
+    if (!animal || !(mutation.giant_product_item > 0)) continue;
     const fruitId = Number(animal.product_item.id);
     giantProducts.set(fruitId, mutation.giant_product_item);
     giantBookTargets.push({

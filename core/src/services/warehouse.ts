@@ -1,4 +1,5 @@
 import type { SellConditionContext } from '../config/sell-conditions';
+import eventPlants from '../gameConfig/EventPlants.json';
 
 export {};
 /**
@@ -13,6 +14,8 @@ const { toLong, toNum, toTimeSec, log, logWarn, sleep, getSystemDateKey } = requ
 const { getSellConditionContext } = require('./activity-windows');
 const { updateStatusGold } = require('./status');
 
+// 活动目录可能缺少占地和等级，仅用于背包展示。
+const eventSeeds = new Map(eventPlants.filter(p => p.seed_id).map(p => [Number(p.seed_id), p]));
 const SELL_BATCH_SIZE: number = 15;
 const LOCKABLE_ITEM_TYPES: Set<number> = new Set([17, 6, 5]);
 const FERTILIZER_RELATED_IDS: Set<number> = new Set([
@@ -617,7 +620,8 @@ async function getBagDetail(): Promise<any> {
         const groupKey: string = `uid:${uid}`;
         const info: any = getItemById(id) || null;
         let name: string = info && info.name ? String(info.name) : '';
-        const itemType: number = info ? (Number(info.type) || 0) : 0;
+        const eventSeed = eventSeeds.get(id);
+        const itemType: number = Number(info?.type) || (eventSeed ? 5 : 0);
         let category: string = 'item';
         if (id === 1 || id === 1001) {
             name = '金币';
@@ -632,7 +636,7 @@ async function getBagDetail(): Promise<any> {
             if (!name) name = `${getFruitName(id)}果实`;
             category = 'fruit';
         } else if (itemType === 5 || getPlantBySeedId(id)) {
-            const p: any = getPlantBySeedId(id);
+            const p: any = getPlantBySeedId(id) || eventSeed;
             if (!name) name = `${p && p.name ? p.name : '未知'}种子`;
             category = 'seed';
         }
@@ -669,7 +673,7 @@ async function getBagDetail(): Promise<any> {
                 priceId,
                 price,
                 priceUnit,
-                level: info ? (Number(info.level) || 0) : 0,
+                level: Number(info?.level ?? eventSeed?.level) || 0,
                 interactionType,
                 description: info?.desc ? String(info.desc) : '',
                 viewable: Number(info?.to_see || 0) > 0,
