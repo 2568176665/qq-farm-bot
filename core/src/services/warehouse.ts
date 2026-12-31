@@ -88,6 +88,7 @@ async function sellItems(items: any[]): Promise<any> {
             if (uid > 0 && !byUid.has(uid)) byUid.set(uid, item);
         }
     }
+    const priceById = new Map<number, number>();
     for (const item of requested) {
         const id: number = toNum(item && item.id);
         const count: number = toNum(item && item.count);
@@ -102,12 +103,37 @@ async function sellItems(items: any[]): Promise<any> {
         if (!sellInfo.sellable) {
             throw new SaleValidationError(`${info?.name || `物品${id}`}当前不可出售`);
         }
+        const goldPrice = (sellInfo?.sells || []).find((row: any) => Number(row.currencyId) === 1001)?.price;
+        if (Number(goldPrice) > 0) priceById.set(id, Number(goldPrice));
     }
     const payload: any[] = requested.map(toSellItem);
     const body: Uint8Array = types.SellRequest.encode(types.SellRequest.create({ items: payload })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.itempb.ItemService', 'Sell', body);
     const reply = types.SellReply.decode(replyBody);
-    if (reply.sell_items?.length) require('./operation-ledger').recordLedger('farm', 'sell', '出售物品', { costs: reply.sell_items.map((item: any) => ({ id: String(item.id), name: getItemById(toNum(item.id))?.name || '', count: String(item.count) })), rewards: (reply.get_items || []).map((item: any) => ({ id: String(item.id), name: getItemById(toNum(item.id))?.name || '', count: String(item.count) })) });
+    try {
+        const sold = Array.isArray(reply.sell_items) && reply.sell_items.length ? reply.sell_items : requested;
+        const merged = new Map<number, { id: number; name: string; count: number; unitPrice?: number }>();
+        for (const item of sold) {
+            const id = toNum(item?.id);
+            const count = toNum(item?.count);
+            if (!(id > 0) || !(count > 0)) continue;
+            const row = merged.get(id) || {
+                id,
+                name: getFruitName(id) || String(getItemById(id)?.name || `物品${id}`),
+                count: 0,
+                ...(priceById.has(id) ? { unitPrice: priceById.get(id) } : {}),
+            };
+            row.count += count;
+            merged.set(id, row);
+        }
+        const inferred = deriveGoldGainFromSellReply(reply, Number(getUserState()?.gold) || 0);
+        if (merged.size) {
+            require('./operation-ledger').recordSell({
+                items: Array.from(merged.values()),
+                goldEarned: Math.max(0, Number(inferred.gain) || 0),
+            });
+        }
+    } catch { /* 流水只是旁路记录 */ }
     return reply;
 }
 

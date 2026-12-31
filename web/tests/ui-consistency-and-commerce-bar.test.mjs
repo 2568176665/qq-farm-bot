@@ -72,7 +72,7 @@ test('餐厅经营自动化归属餐厅空间自动控制 Tab，保存只提交 
 
 test('不再残留未注册的 bg-primary 工具类，硬编码灰阶文字已收敛为 token', () => {
   for (const rel of [
-    'src/views/OperationLedger.vue',
+    'src/views/CurrencyLedger.vue',
     'src/components/activity/QingMeiBrewTab.vue',
     'src/components/analytics/CropScatterChart.vue',
   ]) {

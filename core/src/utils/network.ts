@@ -35,6 +35,7 @@ const {
     selectDispatchIndex,
 } = require('./request-priority');
 const { getAmbientRequestClass, getLedgerSource } = require('./request-context');
+const currencyLedger = require('../services/currency-ledger');
 const { startAceRuntime, stopAceRuntime, getAceDiagnostics } = require('../services/ace');
 
 // ============ 事件发射器 (用于推送通知) ============
@@ -76,6 +77,16 @@ interface SendMsgOptions {
     expectReply?: boolean;
     /** 显式货币流水标签（稳定中文业务名，不含数量/价格）；随请求在途传递，不受后续 RPC 插队覆盖。 */
     ledgerLabel?: string;
+    /** 业务动作在发请求时声明的流水归因，见 currency-ledger.ts。 */
+    ledgerAttribution?: LedgerAttributionHint;
+}
+
+interface LedgerAttributionHint {
+    key: string;
+    label: string;
+    summary?: string;
+    method?: string;
+    direction?: 'in' | 'out' | 'none';
 }
 
 interface PendingRequest {
@@ -85,6 +96,7 @@ interface PendingRequest {
     methodName?: string;
     startedMono?: number;
     ledgerLabel?: string;
+    ledgerAttribution?: LedgerAttributionHint;
     requestClass: RequestClass;
     criticalLane?: CriticalLane;
 }
@@ -109,6 +121,7 @@ interface QueuedRequest {
     enqueuedAt: number;
     expectReply: boolean;
     ledgerLabel?: string;
+    ledgerAttribution?: LedgerAttributionHint;
 }
 
 class GatewayError extends Error {
@@ -159,29 +172,20 @@ const networkScheduler = createScheduler('network');
 const gatewayTokens = new GatewayTokenProvider();
 let lastHeartbeatMono = performance.now();
 let lastInboundMono = performance.now();
-// 货币归因使用在途请求 + 2 秒内最近完成请求多候选竞争，不再用「8 秒内最后出站 RPC」单槽位覆盖。
-const MAX_RECENT_LEDGER_REQUESTS = 16;
-const recentCompletedRequests: Array<{ serviceName: string; methodName: string; at: number; ledgerLabel?: string }> = [];
-
-function rememberCompletedRequest(pending: PendingRequest | undefined): void {
-    if (!pending || !pending.methodName) return;
-    recentCompletedRequests.push({
-        serviceName: pending.serviceName || '',
-        methodName: pending.methodName,
-        at: performance.now(),
-        ledgerLabel: pending.ledgerLabel,
-    });
-    if (recentCompletedRequests.length > MAX_RECENT_LEDGER_REQUESTS) recentCompletedRequests.shift();
+// ============ 货币流水 ============
+// 推送不带变动原因，按推送到达时网关上的请求推断：仍在等回包的请求优先，其次是刚完成的请求。
+// 显式归因跟着请求走；无回包请求（expectReply=false）没有 PendingRequest，发送成功时也要留下时间戳。
+interface RecentRequestTrace {
+    serviceName: string;
+    methodName: string;
+    at: number;
+    ledgerAttribution?: LedgerAttributionHint;
 }
+const recentCompletedRequests: RecentRequestTrace[] = [];
+const MAX_RECENT_COMPLETED_REQUESTS = 16;
 
-function rememberNoReplyRequest(request: QueuedRequest): void {
-    recentCompletedRequests.push({
-        serviceName: request.serviceName || '',
-        methodName: request.methodName,
-        at: performance.now(),
-        ledgerLabel: request.ledgerLabel,
-    });
-    if (recentCompletedRequests.length > MAX_RECENT_LEDGER_REQUESTS) recentCompletedRequests.shift();
+function serviceShortName(serviceName: unknown): string {
+    return String(serviceName || '').split('.').pop() || '';
 }
 
 function composeLedgerLabel(label: unknown): string | undefined {
@@ -192,30 +196,97 @@ function composeLedgerLabel(label: unknown): string | undefined {
     return `${prefix}·${clean}`;
 }
 
-function currentLedgerSource(fallback: string): string {
-    const pendingTraces: any[] = [];
-    for (const p of pendingCallbacks.values()) {
-        if (!p || !p.methodName) continue;
-        pendingTraces.push({
-            serviceName: p.serviceName || '',
-            methodName: p.methodName,
-            at: Number(p.startedMono) || 0,
-            ledgerLabel: p.ledgerLabel,
-        });
-    }
-    const { pickLedgerSourceFromTraces } = require('../services/currency-ledger');
-    const traced = pickLedgerSourceFromTraces(pendingTraces, recentCompletedRequests, performance.now());
-    return traced || fallback;
+/** 旧调用方仍传 ledgerLabel：转成显式归因，保留中文标签与「自动」来源前缀。 */
+function legacyLedgerAttribution(label: string, serviceName: string, methodName: string): LedgerAttributionHint | undefined {
+    const clean = String(label || '').trim();
+    if (!clean) return undefined;
+    const method = serviceName && methodName ? `${serviceShortName(serviceName)}.${methodName}` : methodName;
+    return {
+        key: `label.${clean}`,
+        label: clean,
+        summary: clean,
+        ...(method ? { method } : {}),
+    };
 }
 
-function recordCurrencyBalance(currency: 'gold' | 'coupon' | 'diamond' | 'goldBean', value: number, fallback: string): void {
-    const accountId = process.env.FARM_ACCOUNT_ID;
-    if (!accountId || !Number.isFinite(value) || value < 0) return;
-    try {
-        const source = fallback === 'login_sync' ? 'login_sync' : currentLedgerSource(fallback);
-        require('../services/currency-ledger').observeBalance(accountId, currency, value, source);
-    } catch {}
+/** 兼容旧测试钩子：返回当前在途/最近请求的归因标签，否则回退到给定来源。 */
+function currentLedgerSource(fallback: string): string {
+    const pending = Array.from(pendingCallbacks.values())
+        .filter(item => item && item.methodName)
+        .map(item => ({
+            serviceName: item.serviceName || '',
+            methodName: item.methodName || '',
+            at: item.startedMono ?? 0,
+            ledgerAttribution: item.ledgerAttribution,
+        }));
+    const attr = currencyLedger.pickAttribution(pending, recentCompletedRequests, performance.now());
+    const label = String(attr?.label || '').trim();
+    return label && attr.key !== 'server_push' ? label : fallback;
 }
+
+function rememberRecentRequest(trace: RecentRequestTrace): void {
+    if (!trace.methodName) return;
+    recentCompletedRequests.push(trace);
+    if (recentCompletedRequests.length > MAX_RECENT_COMPLETED_REQUESTS) recentCompletedRequests.shift();
+}
+
+function rememberCompletedRequest(pending: PendingRequest | undefined): void {
+    if (!pending || !pending.methodName) return;
+    rememberRecentRequest({
+        serviceName: pending.serviceName || '',
+        methodName: pending.methodName,
+        at: performance.now(),
+        ledgerAttribution: pending.ledgerAttribution,
+    });
+}
+
+function rememberNoReplyRequest(request: QueuedRequest): void {
+    if (!request.methodName) return;
+    rememberRecentRequest({
+        serviceName: request.serviceName || '',
+        methodName: request.methodName,
+        at: performance.now(),
+        ledgerAttribution: request.ledgerAttribution,
+    });
+}
+
+function currentLedgerAttribution(direction?: 'in' | 'out'): any {
+    const pending = Array.from(pendingCallbacks.values()).map(item => ({
+        serviceName: item.serviceName || '',
+        methodName: item.methodName || '',
+        at: item.startedMono ?? 0,
+        ledgerAttribution: item.ledgerAttribution,
+    }));
+    if (direction === 'in' || direction === 'out') {
+        return currencyLedger.pickAttribution(pending, recentCompletedRequests, performance.now(), direction);
+    }
+    return currencyLedger.pickAttribution(pending, recentCompletedRequests, performance.now());
+}
+
+/** 推送里拿到的是权威余额（BasicNotify 金币、RechargeInfoNotify 钻石）。 */
+function recordLedgerBalance(currency: string, balance: number, direction?: 'in' | 'out'): void {
+    const accountId = process.env.FARM_ACCOUNT_ID || '';
+    if (!accountId) return;
+    currencyLedger.observeBalance(accountId, currency, balance, currentLedgerAttribution(direction));
+}
+
+/**
+ * ItemNotify：count > 0 时是变化后的总量，否则只有增量，交给账本按已知余额换算。
+ * `previousBalance` 是更新 userState 之前的旧显示值，仅用来判断 count 型推送的变化方向（入账/扣款），
+ * 让归因能排除「只会扣款」的显式归因去解释一笔入账（反之亦然）。
+ */
+function recordLedgerItemChange(currency: string, count: number, delta: number, previousBalance?: number): void {
+    const accountId = process.env.FARM_ACCOUNT_ID || '';
+    if (!accountId) return;
+    let direction: 'in' | 'out' | undefined = delta > 0 ? 'in' : delta < 0 ? 'out' : undefined;
+    if (!direction && count > 0 && typeof previousBalance === 'number' && Number.isFinite(previousBalance)) {
+        if (count > previousBalance) direction = 'in';
+        else if (count < previousBalance) direction = 'out';
+    }
+    if (count > 0) currencyLedger.observeBalance(accountId, currency, count, currentLedgerAttribution(direction));
+    else if (delta !== 0) currencyLedger.observeDelta(accountId, currency, delta, currentLedgerAttribution(direction));
+}
+
 let heartbeatMissCount = 0;
 // 出站请求 / 入站帧的按秒记账，只用于日志取证，不参与任何调度判定。
 const trafficMeter = createTrafficMeter();
@@ -342,6 +413,7 @@ function drainRequestQueue(): void {
             methodName: request.methodName,
             startedMono: performance.now(),
             ledgerLabel: request.ledgerLabel,
+            ledgerAttribution: request.ledgerAttribution,
             requestClass: request.requestClass,
             criticalLane: request.criticalLane,
             expectedErrorCodes: request.expectedErrorCodes,
@@ -578,8 +650,14 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
         { priority: options.priority, requestClass: options.requestClass, criticalLane },
         getAmbientRequestClass(),
     );
+    const ledgerAttribution: LedgerAttributionHint | undefined = options.ledgerAttribution
+        || (options.ledgerLabel ? legacyLedgerAttribution(composeLedgerLabel(options.ledgerLabel) || '', serviceName, methodName) : undefined);
     if (hosted) {
-        return hosted.request(serviceName, methodName, bodyBytes, { timeoutMs, requestClass, criticalLane, expectReply, expectedErrorCodes: [...expectedErrorCodes] }, options)
+        return hosted.request(serviceName, methodName, bodyBytes, {
+            timeoutMs, requestClass, criticalLane, expectReply, expectedErrorCodes: [...expectedErrorCodes],
+            ...(ledgerAttribution ? { ledgerAttribution } : {}),
+            ...(options.ledgerLabel ? { ledgerLabel: composeLedgerLabel(options.ledgerLabel) } : {}),
+        }, options)
             .then(result => {
                 invalidateForecastForReply(serviceName, methodName);
                 return result;
@@ -617,6 +695,7 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
             bodyBytes,
             expectedErrorCodes,
             ledgerLabel: composeLedgerLabel(options.ledgerLabel),
+            ledgerAttribution,
             resolve,
             reject,
             timeoutKey: `request_timeout_${requestId}`,
@@ -659,7 +738,7 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
     });
 }
 
-async function sendMsgNoReply(serviceName: string, methodName: string, bodyBytes: Buffer, options: { ledgerLabel?: string; priority?: RequestPriority; requestClass?: RequestClass } = {}): Promise<void> {
+async function sendMsgNoReply(serviceName: string, methodName: string, bodyBytes: Buffer, options: { ledgerLabel?: string; ledgerAttribution?: LedgerAttributionHint; priority?: RequestPriority; requestClass?: RequestClass } = {}): Promise<void> {
     // 即使调用方不需要回包，也必须经过同一调度器，不能绕过心跳/ACE保护和并发上限。
     // 不写死班次，交给环境班次判定：后台任务发的通知不该被当成前台流量。
     await sendMsgAsync(serviceName, methodName, bodyBytes, { ...options, expectReply: false });
@@ -834,34 +913,35 @@ function handleNotify(msg: any): void {
                         else if (delta !== 0) userState.exp = Math.max(0, Number(userState.exp || 0) + delta);
                         updateStatusLevel(userState.level, userState.exp);
                     } else if (id === 1 || id === 1001) {
+                        const previousGold = Number(userState.gold || 0);
                         if (count > 0) {
                             userState.gold = count;
                         } else if (delta !== 0) {
                             userState.gold = Math.max(0, Number(userState.gold || 0) + delta);
                         }
                         updateStatusGold(userState.gold);
-                        recordCurrencyBalance('gold', userState.gold, 'item_notify');
+                        recordLedgerItemChange('gold', count, delta, previousGold);
                     } else if (id === 1002) {
+                        const previousCoupon = Number(userState.coupon || 0);
                         if (count > 0) {
                             userState.coupon = count;
                         } else if (delta !== 0) {
                             userState.coupon = Math.max(0, Number(userState.coupon || 0) + delta);
                         }
-                        recordCurrencyBalance('coupon', userState.coupon, 'item_notify');
+                        recordLedgerItemChange('coupon', count, delta, previousCoupon);
                     } else if (id === 1004) {
-                        if (count > 0) {
-                            recordCurrencyBalance('diamond', count, 'item_notify');
-                        }
+                        if (count > 0) recordLedgerBalance('diamond', count);
                     } else if ((id === 7002 || id === 1008) && delta > 0) {
                         // 集市货币到账后唤醒牧场例程，按最新余额和报价兑换。
                         networkEvents.emit('ranchMarketStockReady', { id, count, delta });
                     } else if (id === 1005) {
+                        const previousGoldBean = Number(userState.goldBean || 0);
                         if (count > 0) {
                             userState.goldBean = count;
                         } else if (delta !== 0) {
                             userState.goldBean = Math.max(0, Number(userState.goldBean || 0) + delta);
                         }
-                        recordCurrencyBalance('goldBean', userState.goldBean, 'item_notify');
+                        recordLedgerItemChange('goldBean', count, delta, previousGoldBean);
                     } else if (id === 1034 || id === 1035 || id === 1036 || id === 1104) {
                         // 餐厅货币/经验（proto3 余额归零时省略 count，需用 delta 兜底）。
                         const key = id === 1034 ? 'gold' : id === 1035 ? 'clockSeconds' : id === 1036 ? 'ticket' : 'exp';
@@ -893,8 +973,11 @@ function handleNotify(msg: any): void {
                     if (hasOwn(notify.basic, 'gold')) {
                         const nextGold = toNum(notify.basic.gold);
                         if (Number.isFinite(nextGold) && nextGold >= 0) {
+                            const previousGold = Number(userState.gold || 0);
                             userState.gold = nextGold;
                             shouldUpdateGoldView = true;
+                            // BasicNotify 只给变动后总量：相对于更新前的金币判断方向，供归因按方向匹配
+                            recordLedgerBalance('gold', nextGold, nextGold > previousGold ? 'in' : nextGold < previousGold ? 'out' : undefined);
                         }
                     }
                     if (hasOwn(notify.basic, 'exp')) {
@@ -906,7 +989,6 @@ function handleNotify(msg: any): void {
                     }
                     if (shouldUpdateGoldView) {
                         updateStatusGold(userState.gold);
-                        recordCurrencyBalance('gold', userState.gold, 'basic_notify');
                     }
                     if (userState.level !== oldLevel) {
                         recordOperation('levelUp', 1);
@@ -1029,6 +1111,8 @@ function handleNotify(msg: any): void {
             try {
                 const notify = types.RechargeInfoNotify.decode(eventBody);
                 networkEvents.emit('rechargeInfoChanged', notify);
+                // 钻石只下发绝对余额，由账本与上次余额做差
+                if (notify.info && hasOwn(notify.info, 'balance')) recordLedgerBalance('diamond', toNum(notify.info.balance));
             } catch {}
             return;
         }
@@ -1275,7 +1359,7 @@ async function sendLogin(context: ConnectionContext, onLoginSuccess?: () => void
         userState.name = reply.basic.name || '未知';
         userState.level = toNum(reply.basic.level);
         userState.gold = toNum(reply.basic.gold);
-        recordCurrencyBalance('gold', userState.gold, 'login_sync');
+        recordLedgerBalance('gold', userState.gold);
         userState.exp = toNum(reply.basic.exp);
         userState.openId = String(reply.basic.open_id || '').trim();
         userState.avatarUrl = String(reply.basic.avatar_url || '').trim();

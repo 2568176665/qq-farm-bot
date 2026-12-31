@@ -4,7 +4,7 @@ export {};
  */
 
 const { CONFIG, PlantPhase } = require('../../config/config');
-const { getPlantById, getItemById } = require('../../config/gameConfig');
+const { getPlantById, getItemById, getPlantName, getPlantExp } = require('../../config/gameConfig');
 const { isAutomationOn, getAutomation, getFertilizerBuyOrganicCount, getFertilizerBuyOrganicThresholdHours, getFertilizerBuyNormalCount, getFertilizerBuyNormalThresholdHours, getFertilizerBuyCheckIntervalMinutes } = require('../../models/store');
 const { getUserState, networkEvents } = require('../../utils/network');
 const { toNum, toTimeSec, serverTimeToLocalMs, log, logWarn, randomDelay } = require('../../utils/utils');
@@ -223,6 +223,29 @@ function autoHarvestLandIds(status: any): number[] {
  * 催熟施肥后只重查并收获一次，避免形成请求循环。
  * 跟随收获也会走多季补肥：这批作物进入下一季后，主循环里的补肥已经跑完了。
  */
+/** 从收获前的土地快照提取账本需要的作物信息（exp 来自作物配置）。 */
+function harvestLedgerInfoFromLands(lands: any[], ids: number[], knownInfo?: any[]): any[] {
+    const idSet = new Set(ids.map(id => toNum(id)));
+    const known = new Map<number, any>((Array.isArray(knownInfo) ? knownInfo : [])
+        .map((info: any) => [toNum(info.landId), info]));
+    const rows: any[] = [];
+    for (const land of Array.isArray(lands) ? lands : []) {
+        const id = toNum(land?.id);
+        if (!idSet.has(id)) continue;
+        const pre = known.get(id);
+        const plantId = toNum(pre?.plantId || land?.plant?.id);
+        const fruitNum = toNum(pre?.fruitNum || land?.plant?.fruit_num);
+        rows.push({
+            landId: id,
+            plantId,
+            name: pre?.name || String(land?.plant?.name || '') || (plantId ? getPlantName(plantId) : ''),
+            exp: pre ? toNum(pre.exp) : (plantId ? getPlantExp(plantId) : 0),
+            ...(fruitNum > 0 ? { fruitNum } : {}),
+        });
+    }
+    return rows;
+}
+
 async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boolean = false, pacing?: any): Promise<number> {
     await randomDelay(500, 800);
     let latest: any;
@@ -238,11 +261,12 @@ async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boo
     if (lands.length === 0) return 0;
 
     const ownGid = toNum(getUserState().gid);
-    const harvestable = autoHarvestLandIds(analyzeLands(lands, false, ownGid));
+    const harvestStatus = analyzeLands(lands, false, ownGid);
+    const harvestable = autoHarvestLandIds(harvestStatus);
     if (harvestable.length === 0) return 0;
 
     try {
-        const harvestReply = await harvest(harvestable);
+        const harvestReply = await harvest(harvestable, true, harvestLedgerInfoFromLands(lands, harvestable, harvestStatus.harvestableInfo));
         actions.push(`施肥后收获${harvestable.length}`);
         recordOperation('harvest', harvestable.length);
         networkEvents.emit('farmHarvested', {
@@ -314,7 +338,7 @@ async function runFarmOperation(
             if (ids.includes(toNum(land.id))) lastHarvestAttempt.set(toNum(land.id), cropKey(land));
         }
         try {
-            const reply = await harvest(ids, isAll);
+            const reply = await harvest(ids, isAll, harvestLedgerInfoFromLands(source, ids));
             const updated = reply.land || [];
             const completed = isAll ? ids : ids.filter(id => updated.some((land: any) => toNum(land.id) === id));
             if (!completed.length) return;

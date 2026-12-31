@@ -14,6 +14,9 @@ const { addOrUpdateAccount, deleteAccount } = store;
 const { findAccountByRef } = require('../../services/account-resolver');
 const { updateRuntimeConfig, getRuntimeConfig, getDefaultSystemConfig, getDevicePresets, getTimeZoneOptions } = require('../../config/config');
 const { formatSystemDateTime24 } = require('../../utils/utils');
+const { readLedger } = require('../../services/currency-ledger');
+const { readFarmLedger, readRanchLedger } = require('../../services/operation-ledger');
+const { accountKey } = require('../../services/ledger-store');
 
 const {
     getAccId,
@@ -62,29 +65,109 @@ function buildProviderCodeHealth(ctx: AdminContext): any {
 
 function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 
-    app.get('/api/operation-ledger', (req: Request, res: Response) => {
+    // API: 货币流水（worker 写入磁盘，主进程直接读文件，账号未运行时也能查历史）
+    app.get('/api/currency-ledger', (req: Request, res: Response) => {
         try {
-            const accountId = getAccId(ctx, req);
-            if (!accountId || !findAccountByRef(getAccountList(ctx), accountId)) return res.status(404).json({ ok: false, error: '账号不存在' });
-            const space = String(req.query.space || 'farm');
-            if (!['farm', 'ranch'].includes(space)) return res.status(400).json({ ok: false, error: '流水类型无效' });
-            const data = require('../../services/operation-ledger').readLedger(accountId, space, Number(req.query.days), Number(req.query.limit));
+            const id = getAccId(ctx, req);
+            if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            const data = readLedger(id, {
+                days: req.query.days,
+                currency: req.query.currency,
+                limit: req.query.limit,
+                before: req.query.before ? String(req.query.before) : '',
+                reason: req.query.reason ? String(req.query.reason) : '',
+                keyword: req.query.keyword ? String(req.query.keyword) : '',
+            });
             res.json({ ok: true, data });
         } catch (e: any) {
             handleApiError(res, e);
         }
     });
 
-    app.get('/api/currency-ledger', (req: Request, res: Response) => {
+    // API: 货币流水导出 CSV（受 /api 统一鉴权保护；字段与页面明细一致，时间用服务端时区）
+    app.get('/api/currency-ledger/export', (req: Request, res: Response) => {
         try {
-            const accountId = getAccId(ctx, req);
-            if (!accountId || !findAccountByRef(getAccountList(ctx), accountId)) return res.status(404).json({ ok: false, error: '账号不存在' });
-            const data = require('../../services/currency-ledger').readCurrencyLedger(accountId, {
-                currency: String(req.query.currency || ''),
-                days: Number(req.query.days),
-                limit: Number(req.query.limit),
-            });
+            const id = getAccId(ctx, req);
+            if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            const { currencyLedgerCsv } = require('../../services/ledger-export');
+            const allEntries: any[] = [];
+            let before = '';
+            let timeZone = '';
+            const MAX_EXPORT_ROWS = 50000;
+            const MAX_PAGES = 100;
+            for (let page = 0; page < MAX_PAGES && allEntries.length < MAX_EXPORT_ROWS; page++) {
+                const data = readLedger(id, {
+                    days: req.query.days,
+                    currency: req.query.currency,
+                    reason: req.query.reason ? String(req.query.reason) : '',
+                    keyword: req.query.keyword ? String(req.query.keyword) : '',
+                    limit: 500,
+                    before,
+                });
+                timeZone = data.timeZone || timeZone;
+                allEntries.push(...data.entries);
+                if (!data.hasMore || !data.nextCursor) break;
+                before = data.nextCursor;
+            }
+            const csv = currencyLedgerCsv({ entries: allEntries, timeZone }, { timeZone });
+            const stamp = formatSystemDateTime24().replace(/[-: ]/g, '').slice(0, 12);
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="currency-ledger-${accountKey(id)}-${stamp}.csv"`);
+            res.send(csv);
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    // API: 农作物流水 / 牧场流水（同一套查询参数，scene 决定读哪个账本）
+    app.get('/api/operation-ledger', (req: Request, res: Response) => {
+        try {
+            const id = getAccId(ctx, req);
+            if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            const scene = String(req.query.scene || 'farm');
+            if (scene !== 'farm' && scene !== 'ranch') {
+                return res.status(400).json({ ok: false, error: 'scene 只能是 farm 或 ranch' });
+            }
+            const query = {
+                days: req.query.days,
+                op: req.query.op ? String(req.query.op) : '',
+                limit: req.query.limit,
+                before: req.query.before ? String(req.query.before) : '',
+            };
+            const data = scene === 'ranch' ? readRanchLedger(id, query) : readFarmLedger(id, query);
             res.json({ ok: true, data });
+        } catch (e: any) {
+            handleApiError(res, e);
+        }
+    });
+
+    // API: 农作物流水 / 牧场流水导出 CSV（受 /api 统一鉴权保护；scene 决定读哪个账本）
+    app.get('/api/operation-ledger/export', (req: Request, res: Response) => {
+        try {
+            const id = getAccId(ctx, req);
+            if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
+            const scene = String(req.query.scene || 'farm');
+            if (scene !== 'farm' && scene !== 'ranch') {
+                return res.status(400).json({ ok: false, error: 'scene 只能是 farm 或 ranch' });
+            }
+            const { operationLedgerCsv } = require('../../services/ledger-export');
+            const allEntries: any[] = [];
+            let before = '';
+            const MAX_EXPORT_ROWS = 50000;
+            const MAX_PAGES = 100;
+            for (let page = 0; page < MAX_PAGES && allEntries.length < MAX_EXPORT_ROWS; page++) {
+                const data = scene === 'ranch'
+                    ? readRanchLedger(id, { days: req.query.days, op: req.query.op ? String(req.query.op) : '', limit: 500, before })
+                    : readFarmLedger(id, { days: req.query.days, op: req.query.op ? String(req.query.op) : '', limit: 500, before });
+                allEntries.push(...data.entries);
+                if (!data.hasMore || !data.nextCursor) break;
+                before = data.nextCursor;
+            }
+            const csv = operationLedgerCsv({ entries: allEntries }, { type: scene });
+            const stamp = formatSystemDateTime24().replace(/[-: ]/g, '').slice(0, 12);
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="${scene}-ledger-${accountKey(id)}-${stamp}.csv"`);
+            res.send(csv);
         } catch (e: any) {
             handleApiError(res, e);
         }

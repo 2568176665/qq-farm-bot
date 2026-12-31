@@ -686,7 +686,23 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                     .some(animal => animal.mutation?.mutation_type > 0) };
         });
 
-        if (result.status === 'confirmed' && result.completed > 0) require('../operation-ledger').recordLedger('ranch', action, plan.label, { count: result.completed, costs: result.costs, rewards: result.rewards });
+        // 牧场流水：只记确认生效、会产生资源变化的动作；上锁、赠送好友不计入本账号流水
+        if (result.status === 'confirmed' && result.completed > 0 && action !== 'setItemLock' && !before.recipient) {
+            try {
+                const toLedgerItem = (item: any) => ({
+                    id: Number(item.id),
+                    name: String(item.name || `物品${item.id}`),
+                    count: Number(item.count) || 0,
+                });
+                require('../operation-ledger').recordRanchOperation({
+                    action,
+                    label: plan.label || action,
+                    completed: result.completed,
+                    costs: (result.costs || []).map(toLedgerItem),
+                    rewards: (result.rewards || []).map(toLedgerItem),
+                });
+            } catch { /* 流水只是旁路记录 */ }
+        }
         if (result.harvestedGiant) require('../../utils/network').networkEvents.emit('ranchBookReward', 'giant', true);
         if (!direct || action !== 'feed' || input.produceAfterFeed !== true || result.status !== 'confirmed') return result;
         if (!after) throw error('RANCH_STATE_CHANGED', '喂养已完成，未能读取栏舍状态，未发起生产');

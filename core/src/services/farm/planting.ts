@@ -12,6 +12,8 @@ const { toNum, getServerTimeSec, log, logWarn, sleep } = require('../../utils/ut
 const { types } = require('../../utils/proto');
 const { getPlantRankings } = require('../analytics');
 const { recordOperation } = require('../stats');
+const { buildLedgerAttribution } = require('../../utils/ledger-attribution');
+const farmLedger = require('../operation-ledger');
 const { getBagSeeds } = require('../warehouse');
 const { getCareerInfoOrNull } = require('../career');
 const { getAllLands, buyGoods, removePlant, fertilizeOne, decodeChangedLands } = require('./api');
@@ -182,7 +184,6 @@ async function plantSeeds(seedId: number | string, landIds: number[], options: {
             }
 
             plantedLandIds.push(resolvedMasterId);
-            require('../operation-ledger').recordLedger('farm', 'plant', `种植${getPlantNameBySeedId(toNum(seedId))}`, { seedId: String(seedId), count: 1, landIds: resolvedOccupiedIds });
             for (const occupiedId of resolvedOccupiedIds) occupiedLandIds.add(occupiedId);
             for (const expectedId of layout.landIds) reservedLandIds.add(expectedId);
         } catch (e: any) {
@@ -198,6 +199,14 @@ async function plantSeeds(seedId: number | string, landIds: number[], options: {
     }
     if (!uncertain && plantedLandIds.length > 0 && selectedLayouts.length < requestedLayouts.length) {
         pacing.deferred = true;
+    }
+    if (!uncertain && plantedLandIds.length > 0) {
+        farmLedger.recordPlant({
+            seedId: toNum(seedId),
+            seedName: getPlantNameBySeedId(toNum(seedId)),
+            landCount: new Set(plantedLandIds).size,
+            landIds: [...new Set(plantedLandIds)],
+        });
     }
     return {
         planted: plantedLandIds.length,
@@ -778,10 +787,26 @@ async function purchaseSeed(goodsIdInput: unknown, countInput: unknown): Promise
     if (count > remaining) throw new Error('购买数量超过剩余限购数量');
     const price = toNum(goods.price);
     if (price <= 0 || toNum(state.gold) < price * count) throw new Error('金币不足或商品价格无效');
-    const reply = await buyGoods(goodsId, count, price);
+    const seedId = toNum(goods.item_id);
+    const seedName = getPlantNameBySeedId(seedId);
+    const reply = await buyGoods(goodsId, count, price, buildLedgerAttribution({
+        domain: 'farm',
+        defaultSource: '自家农场',
+        action: 'buy_seed',
+        goodsId: seedId,
+        detail: `已购买「${seedName}」种子 ×${count}（金币 ${price * count}）`,
+        summaryAction: `购买种子「${seedName}」`,
+        method: 'ShopService.BuyGoods',
+        direction: 'out',
+    }));
+    let paidGold = 0;
     for (const item of reply.cost_items || []) {
-        if (toNum(item.id) === 1001) state.gold = Math.max(0, toNum(state.gold) - toNum(item.count));
+        if (toNum(item.id) === 1001) {
+            paidGold += toNum(item.count);
+            state.gold = Math.max(0, toNum(state.gold) - toNum(item.count));
+        }
     }
+    farmLedger.recordBuySeed({ seedId, seedName, count, totalCost: paidGold || price * count, unitPrice: price });
     return reply;
 }
 
@@ -1037,7 +1062,17 @@ async function plantSpecificSeedOnLands(
         let actualSeedId = targetSeedId;
         let receivedCount = purchaseUnits * unitItemCount;
         try {
-            const buyReply = await buyGoods(goods.goodsId, purchaseUnits, goods.price);
+            const buySeedName = getPlantNameBySeedId(targetSeedId);
+            const buyReply = await buyGoods(goods.goodsId, purchaseUnits, goods.price, buildLedgerAttribution({
+                domain: 'farm',
+                defaultSource: '自家农场',
+                action: 'buy_seed',
+                goodsId: targetSeedId,
+                detail: `已购买「${buySeedName}」种子 ×${receivedCount}（金币 ${goods.price * purchaseUnits}）`,
+                summaryAction: `购买种子「${buySeedName}」`,
+                method: 'ShopService.BuyGoods',
+                direction: 'out',
+            }));
             if (buyReply && Array.isArray(buyReply.get_items) && buyReply.get_items.length > 0) {
                 const got = buyReply.get_items[0];
                 const gotId = toNum(got && got.id);
@@ -1050,6 +1085,13 @@ async function plantSpecificSeedOnLands(
                     if (state) state.gold = Math.max(0, toNum(state.gold) - toNum(item && item.count));
                 }
             }
+            farmLedger.recordBuySeed({
+                seedId: actualSeedId,
+                seedName: getPlantNameBySeedId(actualSeedId),
+                count: receivedCount,
+                totalCost: goods.price * purchaseUnits,
+                unitPrice: goods.price,
+            });
         } catch (e: any) {
             logWarn('购买', `按土地类型购买 ${seedName || targetSeedId} 失败: ${e.message}`, {
                 module: 'warehouse', event: '购买种子', result: 'error', seedId: targetSeedId,
@@ -1436,7 +1478,16 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
         let actualSeedId = candidate.seedId;
         let receivedSeedCount = purchaseUnits * unitItemCount;
         try {
-            const buyReply = await buyGoods(candidate.goodsId, purchaseUnits, candidate.price);
+            const buyReply = await buyGoods(candidate.goodsId, purchaseUnits, candidate.price, buildLedgerAttribution({
+                domain: 'farm',
+                defaultSource: '自家农场',
+                action: 'buy_seed',
+                goodsId: candidate.seedId,
+                detail: `已购买「${seedName}」种子 ×${receivedSeedCount}（金币 ${candidate.price * purchaseUnits}）`,
+                summaryAction: `购买种子「${seedName}」`,
+                method: 'ShopService.BuyGoods',
+                direction: 'out',
+            }));
             if (buyReply.get_items && buyReply.get_items.length > 0) {
                 const gotItem = buyReply.get_items[0];
                 const gotId = toNum(gotItem && gotItem.id);
@@ -1451,6 +1502,13 @@ async function plantFromShop(landsToPlant: number[], state: any, overrideStrateg
             if (buyReply.cost_items) {
                 for (const item of buyReply.cost_items) state.gold -= toNum(item.count);
             }
+            farmLedger.recordBuySeed({
+                seedId: actualSeedId,
+                seedName: getPlantNameBySeedId(actualSeedId),
+                count: receivedSeedCount,
+                totalCost: candidate.price * purchaseUnits,
+                unitPrice: candidate.price,
+            });
             log('购买', `已购买${getPlantNameBySeedId(actualSeedId)}种子 x${purchaseUnits * unitItemCount}, 花费 ${candidate.price * purchaseUnits} 金币`, {
                 module: 'warehouse', event: '购买种子', result: 'ok', seedId: actualSeedId,
                 count: purchaseUnits * unitItemCount, purchaseUnits, cost: candidate.price * purchaseUnits

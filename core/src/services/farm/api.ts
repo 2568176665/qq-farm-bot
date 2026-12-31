@@ -7,6 +7,7 @@ const protobuf = require('protobufjs');
 const { sendMsgAsync, getUserState, networkEvents } = require('../../utils/network');
 const { types } = require('../../utils/proto');
 const { toLong, toNum, sleep, randomDelay, log, logWarn } = require('../../utils/utils');
+const { buildLedgerAttribution } = require('../../utils/ledger-attribution');
 
 // 操作限制更新回调 (由 friend.js 设置)
 let onOperationLimitsUpdate: ((limits: any) => void) | null = null;
@@ -86,16 +87,57 @@ async function refreshLands(
     return reply;
 }
 
-async function harvest(landIds: number[], isAll = true): Promise<any> {
+function collectHarvestFruitGains(items: any[]): Array<{ id: number; name: string; count: number }> {
+    const { getItemById, getFruitName, getPlantByFruitId } = require('../../config/gameConfig');
+    const merged = new Map<number, { id: number; name: string; count: number }>();
+    for (const item of Array.isArray(items) ? items : []) {
+        const id = toNum(item?.id);
+        const count = toNum(item?.count);
+        if (!(id > 0) || !(count > 0)) continue;
+        const info = getItemById(id);
+        const type = Number(info?.type) || 0;
+        if (type !== 6 && type !== 17 && !getPlantByFruitId(id)) continue;
+        const row = merged.get(id) || { id, name: String(info?.name || '') || getFruitName(id), count: 0 };
+        row.count += count;
+        merged.set(id, row);
+    }
+    return Array.from(merged.values());
+}
+
+async function harvest(landIds: number[], isAll = true, harvestInfo?: any[]): Promise<any> {
     const state = getUserState();
     const body = types.HarvestRequest.encode(types.HarvestRequest.create({
         land_ids: landIds,
         host_gid: toLong(state.gid),
         is_all: isAll,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
+        ledgerAttribution: buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '自家农场',
+            action: 'harvest',
+            detail: `收获 ${landIds.length} 块土地`,
+            summaryAction: '收获作物',
+            method: 'PlantService.Harvest',
+            direction: 'none',
+        }),
+    });
     const reply = decodeChangedLands(types.HarvestReply, replyBody);
-    if (reply.land?.length) require('../operation-ledger').recordLedger('farm', 'harvest', '收获作物', { count: reply.land.length });
+    if (reply.land?.length) {
+        try {
+            require('../operation-ledger').recordHarvest({
+                harvestCount: reply.land.length,
+                harvestInfo: (Array.isArray(harvestInfo) ? harvestInfo : []).map((info: any) => ({
+                    landId: toNum(info.landId),
+                    plantId: toNum(info.plantId),
+                    name: info.name,
+                    exp: toNum(info.exp),
+                    ...(toNum(info.fruitNum) > 0 ? { fruitNum: toNum(info.fruitNum) } : {}),
+                })),
+                fruitGains: collectHarvestFruitGains(reply.items),
+            });
+        } catch {}
+    }
     return reply;
 }
 
@@ -157,6 +199,14 @@ async function hasNormalFertilizer(): Promise<boolean> {
     return false;
 }
 
+// 农作物流水：只记服务端确认成功的施肥；旁路记录出错不影响施肥。
+function recordFertilizeLedger(fertilizerId: number, appliedLandIds: number[]): void {
+    if (!appliedLandIds.length) return;
+    try {
+        require('../operation-ledger').recordFertilize({ fertilizerId, landIds: appliedLandIds });
+    } catch {}
+}
+
 // 官方一键施肥：一条请求提交多个地块，每个地块只施一次。
 async function fertilizeBatch(landIds: number[], fertilizerId: number, automatic = false): Promise<any> {
     if (automatic && fertilizerId === NORMAL_FERTILIZER_ID && !await hasNormalFertilizer()) return { land: [] };
@@ -169,6 +219,11 @@ async function fertilizeBatch(landIds: number[], fertilizerId: number, automatic
     if (reply.operation_limits && onOperationLimitsUpdate) {
         onOperationLimitsUpdate(reply.operation_limits);
     }
+    const requested = new Set<number>(landIds.map(landId => toNum(landId)));
+    const applied = (Array.isArray(reply.land) ? reply.land : [])
+        .map((land: any) => toNum(land?.id))
+        .filter((landId: number) => requested.has(landId));
+    recordFertilizeLedger(fertilizerId, applied);
     return reply;
 }
 
@@ -191,6 +246,8 @@ function isSkippableFertilizeLandError(error: any): boolean {
 async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTILIZER_ID, propagateErrors: boolean = false): Promise<number> {
     if (landIds.length && fertilizerId === NORMAL_FERTILIZER_ID && !await hasNormalFertilizer()) return 0;
     let successCount: number = 0;
+    const appliedLandIds: number[] = [];
+    try {
     for (const landId of landIds) {
         try {
             const body = types.FertilizeRequest.encode(types.FertilizeRequest.create({
@@ -200,6 +257,7 @@ async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTIL
             const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Fertilize', body);
             decodeChangedLands(types.FertilizeReply, replyBody);
             successCount++;
+            appliedLandIds.push(landId);
         } catch (error) {
             if (isSkippableFertilizeLandError(error)) {
                 log('施肥', `第 ${landId} 块地当前不能施肥，已跳过`, {
@@ -216,6 +274,9 @@ async function fertilize(landIds: number[], fertilizerId: number = NORMAL_FERTIL
             }
         }
         if (landIds.length > 1) await sleep(50);  // 50ms 间隔
+    }
+    } finally {
+        recordFertilizeLedger(fertilizerId, appliedLandIds);
     }
     return successCount;
 }
@@ -256,11 +317,13 @@ async function fertilizeOrganicLoop(landIds: number[] | any[], propagateErrors: 
 
     let successCount: number = 0;
     let idx: number = 0;
+    const appliedLandIds: number[] = [];
     const operationLimit = Math.min(
         MAX_ORGANIC_FERTILIZE_OPERATIONS,
         ids.length * MAX_ORGANIC_FERTILIZE_ROUNDS,
     );
 
+    try {
     while (successCount < operationLimit) {
         const landId = ids[idx];
         try {
@@ -271,6 +334,7 @@ async function fertilizeOrganicLoop(landIds: number[] | any[], propagateErrors: 
             const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Fertilize', body);
             decodeChangedLands(types.FertilizeReply, replyBody);
             successCount++;
+            appliedLandIds.push(landId);
         } catch (error) {
             // 常见是有机肥耗尽，按需求直接停止
             if (propagateErrors) throw error;
@@ -279,6 +343,9 @@ async function fertilizeOrganicLoop(landIds: number[] | any[], propagateErrors: 
 
         idx = (idx + 1) % ids.length;
         await randomDelay(1000, 1500);
+    }
+    } finally {
+        recordFertilizeLedger(ORGANIC_FERTILIZER_ID, appliedLandIds);
     }
 
     if (successCount >= operationLimit) {
@@ -296,11 +363,25 @@ async function removePlant(landIds: number[]): Promise<any> {
     return decodeChangedLands(types.RemovePlantReply, replyBody);
 }
 
-async function upgradeLand(landId: number): Promise<any> {
+async function upgradeLand(landId: number, ledger?: { fromLevel?: number }): Promise<any> {
     const body = types.UpgradeLandRequest.encode(types.UpgradeLandRequest.create({
         land_id: toLong(landId),
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UpgradeLand', body);
+    const detail = ledger?.fromLevel
+        ? `土地#${landId} 升级（Lv${ledger.fromLevel} → Lv${ledger.fromLevel + 1}）`
+        : `土地#${landId} 升级`;
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UpgradeLand', body, {
+        ledgerAttribution: buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '自家农场',
+            action: 'upgrade_land',
+            detail,
+            summaryAction: `土地#${landId} 升级`,
+            goodsId: landId,
+            method: 'PlantService.UpgradeLand',
+            direction: 'out',
+        }),
+    });
     return types.UpgradeLandReply.decode(replyBody);
 }
 
@@ -309,7 +390,18 @@ async function unlockLand(landId: number, doShared: boolean = false): Promise<an
         land_id: toLong(landId),
         do_shared: !!doShared,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UnlockLand', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UnlockLand', body, {
+        ledgerAttribution: buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '自家农场',
+            action: 'unlock_land',
+            detail: `解锁土地#${landId}`,
+            summaryAction: `土地#${landId} 解锁`,
+            goodsId: landId,
+            method: 'PlantService.UnlockLand',
+            direction: 'out',
+        }),
+    });
     return types.UnlockLandReply.decode(replyBody);
 }
 
@@ -323,16 +415,19 @@ async function getShopInfo(shopId: number): Promise<any> {
     return types.ShopInfoReply.decode(replyBody);
 }
 
-async function buyGoods(goodsId: number, num: number, price: number): Promise<any> {
+async function buyGoods(goodsId: number, num: number, price: number, ledgerAttribution?: any): Promise<any> {
     const body = types.BuyGoodsRequest.encode(types.BuyGoodsRequest.create({
         goods_id: toLong(goodsId),
         num: toLong(num),
         price: toLong(price),
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.shoppb.ShopService', 'BuyGoods', body);
-    const reply = types.BuyGoodsReply.decode(replyBody);
-    require('../operation-ledger').recordLedger('farm', 'buy', '购买商品', { goodsId, count: num, costs: (reply.cost_items || []).map((item: any) => ({ id: String(item.id), count: String(item.count) })), rewards: (reply.get_items || []).map((item: any) => ({ id: String(item.id), count: String(item.count) })) });
-    return reply;
+    const { body: replyBody } = await sendMsgAsync(
+        'gamepb.shoppb.ShopService',
+        'BuyGoods',
+        body,
+        ledgerAttribution ? { ledgerAttribution } : undefined,
+    );
+    return types.BuyGoodsReply.decode(replyBody);
 }
 
 // ============ 变异图鉴 ============

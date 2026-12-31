@@ -175,7 +175,16 @@ async function claim(): Promise<any> {
             }
             const claimed = boughtCount >= BigInt(state.limitCount);
             cached = { ...state, claimed, available: false, boughtCount: String(boughtCount), reason: claimed ? '今日已领取' : state.reason };
-            require('../operation-ledger').recordLedger('ranch', 'dailyBenefit', '领取每日福利', { count: 1, rewards: reply.reward_items.map(itemDto) });
+            const rewards = reply.reward_items.map(itemDto);
+            try {
+                require('../operation-ledger').recordRanchOperation({
+                    action: 'claimDailyBenefit',
+                    label: '领取每日福利',
+                    completed: 1,
+                    costs: [],
+                    rewards: rewards.map((item: any) => ({ id: Number(item.id), name: String(item.name || `物品${item.id}`), count: Number(item.count) || 0 })),
+                });
+            } catch { /* 流水只是旁路记录 */ }
             return { skipped: false, claimed, rewards: reply.reward_items.map(itemDto) };
         });
     }));
