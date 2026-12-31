@@ -95,12 +95,17 @@ export const useFriendStore = defineStore('friend', () => {
   const knownFriendSettingsLoading = computed(() => settingsRequest.value === 'load')
   const knownFriendSettingsSaving = computed(() => settingsRequest.value === 'save')
   let settingsSequence = 0
+  let interactSequence = 0
   let friendsRequestSequence = 0
   watch(() => accountStore.currentAccountId, () => {
     settingsSequence++
     settingsRequest.value = null
     knownFriendSettings.value = null
     friendsRequestSequence++
+    interactSequence++
+    interactRecords.value = []
+    interactLoading.value = false
+    interactError.value = ''
     friends.value = []
     loading.value = false
     friendsListState.value = 'unloaded'
@@ -387,6 +392,7 @@ export const useFriendStore = defineStore('friend', () => {
   async function fetchInteractRecords(accountId: string) {
     if (!accountId)
       return
+    const sequence = ++interactSequence
     interactLoading.value = true
     interactError.value = ''
     interactRecords.value = []
@@ -395,6 +401,8 @@ export const useFriendStore = defineStore('friend', () => {
       const res = await api.get('/api/interact-records', {
         headers: { 'x-account-id': accountId },
       })
+      if (sequence !== interactSequence)
+        return
       if (res.data.ok) {
         interactRecords.value = Array.isArray(res.data.data) ? res.data.data : []
       }
@@ -403,10 +411,12 @@ export const useFriendStore = defineStore('friend', () => {
       }
     }
     catch (error: any) {
-      interactError.value = getApiErrorMessage(error, '加载访客记录失败')
+      if (sequence === interactSequence)
+        interactError.value = getApiErrorMessage(error, '加载访客记录失败')
     }
     finally {
-      interactLoading.value = false
+      if (sequence === interactSequence)
+        interactLoading.value = false
     }
   }
 

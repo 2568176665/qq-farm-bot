@@ -250,3 +250,16 @@ test('107: 密友写操作捕获发起账号请求头，迟到重读不倒回 ac
   assert.equal(store.overview.marker, 'B-again')
   assert.equal(store.accountId, 'B')
 })
+
+test('访客记录忽略切换账号前的迟到响应', async (t) => {
+  const { store, account, calls } = setupFriendStore(t)
+  const first = store.fetchInteractRecords('acc-a')
+  account.currentAccountId = 'acc-b'
+  await Promise.resolve()
+  const second = store.fetchInteractRecords('acc-b')
+  calls[1].resolve({ data: { ok: true, data: [2] } })
+  await second
+  calls[0].resolve({ data: { ok: true, data: [1] } })
+  await first
+  assert.deepEqual(store.interactRecords, [2])
+})

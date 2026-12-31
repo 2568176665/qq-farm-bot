@@ -224,6 +224,7 @@ function autoHarvestLandIds(status: any): number[] {
  * 跟随收获也会走多季补肥：这批作物进入下一季后，主循环里的补肥已经跑完了。
  */
 async function harvestMatureOwnLandsOnce(actions: string[], propagateErrors: boolean = false, pacing?: any): Promise<number> {
+    await randomDelay(500, 800);
     let latest: any;
     try {
         latest = await getAllLands();

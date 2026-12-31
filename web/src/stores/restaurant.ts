@@ -9,7 +9,7 @@ import api, { getApiErrorMessage } from '@/api'
  */
 
 function accountHeaders(accountId: string) {
-  return { headers: { 'x-account-id': accountId } }
+  return { timeout: 45000, headers: { 'x-account-id': accountId } }
 }
 
 export const useRestaurantStore = defineStore('restaurant', () => {
@@ -150,7 +150,7 @@ export const useRestaurantStore = defineStore('restaurant', () => {
     actionLoading.value = key
     actionError.value = ''
     try {
-      const { data } = await api.post(path, body, { ...accountHeaders(acc), timeout: 35000, skipErrorToast: true })
+      const { data } = await api.post(path, body, { ...accountHeaders(acc), skipErrorToast: true })
       if (current !== generation)
         return null
       if (!data?.ok)

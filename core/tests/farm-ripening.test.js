@@ -59,7 +59,7 @@ test('manual land upgrade acts only on the requested eligible land', async () =>
     const calls = [];
     const status = { harvestable: [], needWeed: [], needBug: [], needWater: [], needInteractionCleanup: [],
         dead: [], empty: [], unlockable: [2], upgradable: [1, 3], growing: [] };
-    const { runFarmOperation } = load('../dist/services/farm/scheduler', {
+    const { runFarmOperation } = loadSrc('src/services/farm/scheduler.ts', {
         '../../models/store': { getAutomation: () => ({}), isAutomationOn: () => false },
         '../../utils/network': { getUserState: () => ({ gid: 1 }), networkEvents: { emit() {} } },
         '../../utils/utils': { toNum: Number, log() {}, logWarn() {} },
@@ -162,10 +162,10 @@ test('patrol reuses its land read and rechecks once for harvest only after succe
         const land = growingLand(1, 120);
         const status = { harvestable: [], needWeed: [], needBug: [], needWater: [], needInteractionCleanup: [],
             dead: [], empty: [], unlockable: [], upgradable: [], growing: [1] };
-        const { runFarmOperation } = load('../dist/services/farm/scheduler', {
+        const { runFarmOperation } = loadSrc('src/services/farm/scheduler.ts', {
             '../../models/store': { getAutomation: () => ({ fertilizer: 'normal_ripen' }), isAutomationOn: () => false },
             '../../utils/network': { getUserState: () => ({ gid: 1 }), networkEvents: { emit() {} } },
-            '../../utils/utils': { toNum: Number, log() {}, logWarn() {} },
+            '../../utils/utils': { toNum: Number, log() {}, logWarn() {}, async randomDelay(min, max) { calls.push([min, max]); } },
             '../stats': { recordOperation() {} },
             './api': {
                 getAllLands: async () => { calls.push('read'); return { lands: [land] }; },
@@ -186,7 +186,7 @@ test('patrol reuses its land read and rechecks once for harvest only after succe
             },
         });
         assert.equal((await runFarmOperation('all', null, true)).hadWork, successful);
-        assert.deepEqual(calls, successful ? ['read', 'ripen', 'read', 'harvest:1'] : ['read', 'ripen']);
+        assert.deepEqual(calls, successful ? ['read', 'ripen', [500, 800], 'read', 'harvest:1'] : ['read', 'ripen']);
     }
 });
 
@@ -196,7 +196,7 @@ test('ripened harvest clears the leftovers and replants in the same cycle', asyn
         const land = growingLand(1, 120);
         const status = { harvestable: [], needWeed: [], needBug: [], needWater: [], needInteractionCleanup: [],
             dead: [], empty: [], unlockable: [], upgradable: [], growing: [1] };
-        const { runFarmOperation } = load('../dist/services/farm/scheduler', {
+        const { runFarmOperation } = loadSrc('src/services/farm/scheduler.ts', {
             '../../models/store': { getAutomation: () => ({ fertilizer: 'normal_ripen' }), isAutomationOn: () => false },
             '../../utils/network': { getUserState: () => ({ gid: 1 }), networkEvents: { emit() {} } },
             '../../utils/utils': { toNum: Number, log() {}, logWarn() {}, randomDelay: async () => {} },
