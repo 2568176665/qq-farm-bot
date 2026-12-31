@@ -18,22 +18,24 @@ const stageRef = ref<HTMLElement | null>(null)
 const furniture = computed<Furniture[]>(() => (store.overview?.layout?.furnitures || []).filter((f: Furniture) => f.pos && f.pos.gridX && f.pos.gridY))
 const selectedId = ref(0)
 const selected = computed(() => furniture.value.find(f => f.instanceId === selectedId.value))
-const draft = ref<Furniture['pos'] | null>(null)
+const drafts = ref(new Map<number, Furniture['pos']>())
+const draft = computed(() => drafts.value.get(selectedId.value) ?? null)
+const saving = ref(false)
 const pointer = ref<number | null>(null)
 const failedIcons = ref<Record<number, boolean>>({})
-const busy = computed(() => !!store.actionLoading)
-const dirty = computed(() => {
-  const pos = selected.value?.pos
-  const edit = draft.value
-  return !!pos && !!edit && (pos.gridX !== edit.gridX || pos.gridY !== edit.gridY || pos.rotation !== edit.rotation)
-})
+const busy = computed(() => saving.value || !!store.actionLoading)
+const changes = computed(() => Array.from(drafts.value).filter(([id, pos]) => {
+  const item = furniture.value.find(f => f.instanceId === id)
+  return item?.canDrag && (item.pos.gridX !== pos.gridX || item.pos.gridY !== pos.gridY || item.pos.rotation !== pos.rotation)
+}))
+const dirty = computed(() => changes.value.length > 0)
 const hoverCell = computed(() => draft.value && ({ x: draft.value.gridX, y: draft.value.gridY }))
 
 watch(() => [store.accountId, store.overview?.layout?.version].join(':'), () => {
   selectedId.value = 0
-  draft.value = null
+  drafts.value.clear()
   pointer.value = null
-})
+}, { flush: 'sync' })
 
 // 房间投影与网格取自 muyuewang/qq-farm-bot-li@cbefd2d，当前摆放接口支持 14 × 14。
 const STAGE_W = 1000
@@ -117,11 +119,12 @@ const walls = computed(() => {
 })
 
 function select(item: Furniture, event?: PointerEvent) {
-  if (busy.value || (dirty.value && selectedId.value !== item.instanceId))
+  if (busy.value)
     return
   if (item.instanceId !== selectedId.value) {
     selectedId.value = item.instanceId
-    draft.value = { ...item.pos }
+    if (!drafts.value.has(item.instanceId))
+      drafts.value.set(item.instanceId, { ...item.pos })
   }
   if (event && item.canDrag && event.isPrimary && event.button === 0) {
     pointer.value = event.pointerId
@@ -139,29 +142,39 @@ function move(event: PointerEvent) {
 }
 
 function position(item: Furniture) {
-  const pos = selectedId.value === item.instanceId && draft.value ? draft.value : item.pos
+  const pos = drafts.value.get(item.instanceId) ?? item.pos
   const p = proj(pos.gridX, pos.gridY)
   return { left: `${p.x / 10}%`, top: `${p.y / 7}%`, zIndex: selectedId.value === item.instanceId ? 100 : pos.gridX + pos.gridY }
 }
 
 async function save() {
-  const item = selected.value
-  if (!item?.canDrag || !draft.value || !dirty.value || busy.value)
+  if (!dirty.value || busy.value)
     return
   const account = store.accountId
-  const result = await store.runAction('layout', '/api/restaurant/furniture/place', {
-    instanceId: item.instanceId,
-    ...draft.value,
-  }, account)
-  if (!result || store.accountId !== account)
-    return
-  if (!result.placed) {
-    toast.info('已提交，请刷新核对家具位置')
-    return
+  const batch = changes.value
+  saving.value = true
+  let saved = 0
+  try {
+    for (const [instanceId, pos] of batch) {
+      const result = await store.runAction('layout', '/api/restaurant/furniture/place', { instanceId, ...pos }, account)
+      if (store.accountId !== account)
+        return
+      const actual = result?.placed?.pos
+      if (result?.placed?.instanceId !== instanceId || !actual || actual.gridX !== pos.gridX
+        || actual.gridY !== pos.gridY || actual.rotation !== pos.rotation || actual.areaType !== pos.areaType
+        || result.version !== store.overview?.layout?.version) {
+        toast.info(`已确认 ${saved}/${batch.length} 件，已停止保存，请刷新核对布局`)
+        return
+      }
+      saved++
+      drafts.value.delete(instanceId)
+    }
+    toast.success(`已保存 ${saved} 件家具`)
+    selectedId.value = 0
   }
-  toast.success('家具布局已保存')
-  selectedId.value = 0
-  draft.value = null
+  finally {
+    saving.value = false
+  }
 }
 </script>
 
@@ -175,7 +188,7 @@ async function save() {
     </p>
     <template v-else>
       <p class="mt-2 text-xs text-ink-3">
-        拖动家具调整位置，每次保存一件。保存前会先检查占格。
+        可连续拖动多件家具。按选中顺序逐件校验并保存，遇到冲突会停止，已保存的位置保留。
       </p>
       <div ref="stageRef" class="room">
         <svg class="decor-stage__svg" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
@@ -231,13 +244,13 @@ async function save() {
           <BaseButton size="sm" :disabled="busy" @click="draft.rotation = draft.rotation % 4 + 1">
             旋转 · {{ draft.rotation }}
           </BaseButton>
-          <BaseButton size="sm" :disabled="busy || !dirty" @click="draft = { ...selected.pos }">
+          <BaseButton size="sm" :disabled="busy || !dirty" @click="drafts.set(selected.instanceId, { ...selected.pos })">
             还原
           </BaseButton>
-          <BaseButton size="sm" variant="primary" :disabled="busy || !dirty" :loading="store.actionLoading === 'layout'" @click="save">
-            保存布局
-          </BaseButton>
         </template>
+        <BaseButton size="sm" variant="primary" :disabled="busy || !dirty" :loading="saving" @click="save">
+          保存布局（{{ changes.length }}）
+        </BaseButton>
       </div>
     </template>
   </section>

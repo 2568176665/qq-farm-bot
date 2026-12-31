@@ -983,6 +983,7 @@ async function getRestaurantOverview(): Promise<any> {
         maxStaffCount: staff?.maxStaffCount || 3,
         buff: staff?.buff || null,
         lowStockSlotCount: plan.findSlotsNeedingRestock(restaurant.slots).length,
+        recentBusiness: require('./restaurant-auto').recentBusiness(),
         lastAutomation: require('./restaurant-auto').getLastRestaurantRun(),
         slots: restaurant.slots,
         mainSlots: restaurant.mainSlots,
@@ -1040,6 +1041,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         settledCount: 0,
         settledGold: 0,
         settledExp: 0,
+        createAttempts: 0,
         createdOrders: 0,
         pendingOrders: [] as any[],
         cleanedTrash: 0,
@@ -1117,6 +1119,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         let cursor = plan.nextOrderCountParam(currentOrders);
         for (const tableId of idleTables) {
             try {
+                summary.createAttempts++;
                 const r = await processOrdersCreate(tableId, cursor);
                 summary.settledCount += r.settled.length;
                 summary.settledGold += r.goldGain;

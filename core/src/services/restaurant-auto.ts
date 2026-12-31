@@ -120,8 +120,31 @@ async function claimCompletedTasks(automation: any) {
 
 let lastRun: Record<string, unknown> | null = null;
 
+const businessHistory: Array<{ at: number; attempts: number; created: number; settled: number; gold: number; restock: number }> = [];
+
+function recentBusiness() {
+    const cutoff = Date.now() - 3600000;
+    while (businessHistory.length && businessHistory[0].at <= cutoff) businessHistory.shift();
+    const total = { attempts: 0, created: 0, settled: 0, gold: 0, restock: 0 };
+    for (const row of businessHistory) {
+        total.attempts += row.attempts;
+        total.created += row.created;
+        total.settled += row.settled;
+        total.gold += row.gold;
+        total.restock += row.restock;
+    }
+    return total;
+}
+
+function recordBusiness(b: any) {
+    businessHistory.push({ at: Date.now(), attempts: b.createAttempts || 0, created: b.createdOrders || 0,
+        settled: b.settledCount || 0, gold: b.settledGold || 0, restock: b.restockCost || 0 });
+    recentBusiness();
+}
+
 function recordDueSettlement(run: Record<string, unknown>, result: any): void {
     if (!lastRun || lastRun !== run) return;
+    recordBusiness({ settledCount: result.settledCount, settledGold: result.goldGain });
     lastRun.dueSettlement = {
         at: Date.now(),
         count: result.settledCount || 0,
@@ -361,6 +384,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     summary.tasks = await claimCompletedTasks(automation);
     summary.errors.push(...summary.tasks.errors);
     const b = summary.business || {};
+    if (b.ok) recordBusiness(b);
     lastRun = {
         at: Date.now(),
         created: b.createdOrders || 0,
@@ -382,6 +406,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
 module.exports = {
     claimCompletedTasks,
     nextRestaurantFriends,
+    recentBusiness,
     recordDueSettlement,
     getLastRestaurantRun: () => lastRun,
     RESTAURANT_AUTO_INTERVAL_MINUTES_DEFAULT,

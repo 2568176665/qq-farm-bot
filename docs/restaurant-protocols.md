@@ -36,7 +36,7 @@
 
 在「好友 → 好友串门」选择好友或输入 GID 后，可查看课程等级与预计奖励。手动派遣按本地协议传 friend_gid 和 course_id，成功进场后无论派遣结果如何均尝试离场。
 
-在餐厅「个人 → 餐厅装修」中拖动可移动家具，选中后可旋转或还原。每次保存一件，先校验占格，校验失败不会写入。切换账号或布局版本变化时清除本地编辑。房间投影和家具图标来自 [qq-farm-bot-li](https://github.com/muyuewang/qq-farm-bot-li/tree/cbefd2d/web)。
+在餐厅「个人 → 餐厅装修」中拖动可移动家具，选中后可旋转或还原。可连续编辑多件，按选中顺序逐件校验占格、保存并核对回包。失败时停止，已保存的部分不回滚。切换账号或布局版本变化时清除本地编辑。房间投影和家具图标来自 [qq-farm-bot-li](https://github.com/muyuewang/qq-farm-bot-li/tree/cbefd2d/web)。
 
 家具与菜品 ID 规则：
 
@@ -149,6 +149,7 @@
 - `restaurant_auto_interval_minutes = 3`（1~1440）
 - `restaurant_auto_settle_orders / create_orders / restock = true`
 - `restaurant_auto_min_gold = 2000`（0~1e8），补货与雇佣共用保底。
+- 经营概况显示本次运行最近 60 分钟的自动建单、结算收入与补货支出，含延迟结算，不含手动操作和雇佣支出。重启后重新统计。
 - `restaurant_auto_hire` 和 `restaurant_auto_reassign` 默认关闭。按灶台和岗位上限安排厨师、服务员和安保，每轮先调岗或补雇一人。仅选最低报价 NPC，同价优先岗位特长匹配者。
 - `restaurant_auto_clean_self_trash / claim_open_tasks / claim_boom_tiers / place_furniture = true`
 - `restaurant_auto_visit_friends = false`

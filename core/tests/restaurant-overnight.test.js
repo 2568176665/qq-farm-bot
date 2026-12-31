@@ -9,12 +9,12 @@ function mock(path, exports) {
 const calls = [];
 const replies = {};
 const codec = { verify: () => null, create: x => x, encode: x => ({ finish: () => Buffer.from(JSON.stringify(x)) }), decode: x => JSON.parse(x) };
-mock('../dist/utils/proto', { types: new Proxy({}, { get: () => codec }) });
-mock('../dist/utils/network', { sendMsgAsync: async (_, method, body) => {
+mock('../src/utils/proto', { types: new Proxy({}, { get: () => codec }) });
+mock('../src/utils/network', { sendMsgAsync: async (_, method, body) => {
     calls.push([method, JSON.parse(body)]);
     return { body: Buffer.from(JSON.stringify(replies[method] || {})) };
 } });
-const restaurant = require('../dist/services/restaurant');
+const restaurant = require('../src/services/restaurant');
 
 test('建单同时返回的结算收益和待到期订单均保留', async () => {
     replies.GetRestaurant = { data: { base: {}, layout: { furnitures: [{ instance_id: 3, item_id: 18010001 }] } } };
@@ -33,13 +33,13 @@ test('按静态类型上架主餐，跳过无容量槽位和配餐槽', async ()
 });
 
 test('未达到邀请档位不领取', async () => {
-    mock('../dist/services/restaurant-activity', { queryReunionActivity: async () => ({ reunion: { invited: 0, tiers: [{ tierId: 1, threshold: 1 }] } }) });
-    const result = await require('../dist/services/restaurant-auto').checkRestaurantTick({ restaurant_auto_reunion_invite_claim: true });
+    mock('../src/services/restaurant-activity', { queryReunionActivity: async () => ({ reunion: { invited: 0, tiers: [{ tierId: 1, threshold: 1 }] } }) });
+    const result = await require('../src/services/restaurant-auto').checkRestaurantTick({ restaurant_auto_reunion_invite_claim: true });
     assert.deepEqual(result.errors, []);
 });
 
 test('最近自动经营保留本轮结果，未开业时覆盖旧结果', async () => {
-    const auto = require('../dist/services/restaurant-auto');
+    const auto = require('../src/services/restaurant-auto');
     replies.GetRestaurant = { data: { base: {} } };
     const { run } = await auto.checkRestaurantTick({ restaurant_auto_restock: true });
     const settlement = { settledCount: 4, goldGain: 266, expGain: 556, errors: [] };
@@ -57,9 +57,9 @@ test('最近自动经营保留本轮结果，未开业时覆盖旧结果', async
 });
 
 test('开业领奖失败仍领取爆单，空回包不报成功，里程碑复用最新进度', async t => {
-    const auto = require('../dist/services/restaurant-auto');
-    delete require.cache[require.resolve('../dist/services/restaurant-activity')];
-    const activity = require('../dist/services/restaurant-activity');
+    const auto = require('../src/services/restaurant-auto');
+    delete require.cache[require.resolve('../src/services/restaurant-activity')];
+    const activity = require('../src/services/restaurant-activity');
     t.mock.method(restaurant, 'getRestaurant', async () => ({ base: {} }));
     t.mock.method(restaurant, 'runRestaurantBusinessCycle', async () => ({ ok: true }));
     const openTask = { claimableCount: 1, milestones: [] };
@@ -81,4 +81,22 @@ test('开业领奖失败仍领取爆单，空回包不报成功，里程碑复�
     failed = false;
     await auto.checkRestaurantTick(config);
     assert.equal(milestones.mock.calls[0].arguments[1], updated);
+});
+
+test('近一小时经营统计合并延迟结算并移除过期数据', async t => {
+    let now = Date.now() + 3600001;
+    t.mock.method(Date, 'now', () => now);
+    const auto = require('../src/services/restaurant-auto');
+    t.mock.method(restaurant, 'getRestaurant', async () => ({ base: {} }));
+    t.mock.method(restaurant, 'runRestaurantBusinessCycle', async () => ({
+        ok: true, createdOrders: 2, createAttempts: 3, settledCount: 1, settledGold: 15, restockCost: 8,
+    }));
+    const { run } = await auto.checkRestaurantTick({});
+    now += 1000;
+    auto.recordDueSettlement(run, { settledCount: 2, goldGain: 35 });
+    assert.deepEqual(auto.recentBusiness(), { attempts: 3, created: 2, settled: 3, gold: 50, restock: 8 });
+    now += 3599000;
+    assert.equal(auto.recentBusiness().gold, 35);
+    now += 1000;
+    assert.equal(auto.recentBusiness().gold, 0);
 });

@@ -29,6 +29,8 @@ const overview = computed(() => store.overview)
 const restaurant = computed(() => overview.value?.restaurant || null)
 const tables = computed<any[]>(() => overview.value?.tables || [])
 const activeOrders = computed<any[]>(() => overview.value?.activeOrders || [])
+const recent = computed(() => overview.value?.recentBusiness)
+const staffing = computed(() => overview.value?.staffPlan)
 const lastRun = computed(() => overview.value?.lastAutomation)
 const recipes = computed<any[]>(() => overview.value?.recipes || [])
 const items = computed<any[]>(() => overview.value?.items || [])
@@ -198,6 +200,19 @@ async function placeNewFurniture() {
               <strong class="ov-tile__value">{{ item.value }}</strong>
             </div>
           </div>
+          <div v-if="recent && (recent.attempts || recent.settled || recent.restock)" class="mt-3 text-xs text-ink-2 space-y-1">
+            <p>近 60 分钟自动经营 · 建单成功 {{ recent.created }}/{{ recent.attempts }}，结算 {{ recent.settled }} 单</p>
+            <p>结算收入 {{ formatNum(recent.gold) }} 金币，补货支出 {{ formatNum(recent.restock) }} 金币</p>
+            <p v-if="recent.attempts > recent.created" class="text-warning">
+              {{ recent.attempts - recent.created }} 次建单未确认，{{ overview.lowStockSlotCount ? '建议先检查库存' : '请查看经营日志' }}
+            </p>
+          </div>
+          <p v-if="staffing" class="mt-3 text-xs text-ink-2">
+            {{ staffing.stoves }} 个灶台 · 在岗 / 建议
+            <span v-for="(name, i) in ['厨师', '服务员', '安保']" :key="name" class="ml-2">
+              {{ name }} {{ staffing.counts[i + 1] }}/{{ staffing.targets[i + 1] }}
+            </span>
+          </p>
           <div v-if="lastRun" class="mt-3 text-xs text-ink-2 space-y-1">
             <p>最近自动经营 · {{ formatTime(lastRun.at) }}</p>
             <p v-if="lastRun.reason">
