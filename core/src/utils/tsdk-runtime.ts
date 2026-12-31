@@ -10,16 +10,16 @@ const { CONFIG } = require('../config/config');
 const { ensureDataDir, getResourcePath } = require('../config/runtime-paths');
 const { log, logWarn } = require('./utils');
 
-// 两端各自下发独立构建（QQ 客户端 1.19.0.2_20261228，微信客户端 1.19.0.2_20261228）：
-//   QQ   v3.9.0.1798376485 / 161051 B / 354e69c4…（QQEX 解包目录 1112386029_3_4063580f3fbf8e3af3e7fd0baea8c236）
-//   微信  v3.9.0.1798375661 / 161005 B / ab251328…（2026-12-28 微信包内 tsdk/tsdk.wasm）
+// 两端各自下发独立构建（QQ 客户端 1.19.0.8_20261228，微信客户端 1.19.0.8_20261228）：
+//   QQ   v3.9.0.1798455819 / 160930 B / 35fc50a0…（QQEX 解包目录 1112386029_3_b3d5303b82b0c9557047f185785cb7c5）
+//   微信  v3.9.0.1798454949 / 160877 B / 451e303b…（2026-12-29 第 102 包 tsdk/tsdk.wasm）
 // 二进制与版本号必须成对换：version 会被写进 wasm 内部再上报，
 // 只改其一会让 ACE 初始化直接失败。
-const TSDK_VERSION = 'v3.9.0.1798376485';
-const TSDK_SHA256 = '354e69c49b7cfba706229a0adfd8aca46c235120d537913980670931c25d43d6';
+const TSDK_VERSION = 'v3.9.0.1798455819';
+const TSDK_SHA256 = '35fc50a0e0b26b09d80dd2c3f81ee52b9396fd112a34e1981d170cf278659709';
 const TSDK_BUILDS = Object.freeze({
     qq: { file: 'tsdk.wasm', version: TSDK_VERSION, sha256: TSDK_SHA256 },
-    wx: { file: 'tsdk-wx.wasm', version: 'v3.9.0.1798375661', sha256: 'ab251328dbf0e232e14bff51a40e8d8b6471ecb86974142de5977018ee9365fa' },
+    wx: { file: 'tsdk-wx.wasm', version: 'v3.9.0.1798454949', sha256: '451e303b1a80d2a41304d43a5f10730d729e852740aa66bb962ad9582d867cf6' },
 });
 const MINI_PROGRAM_APP_IDS = Object.freeze({
     qq: '1112386029',

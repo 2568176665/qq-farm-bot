@@ -132,10 +132,10 @@ test('parallel QQ and WeChat workers select their own protocol, App ID and WASM'
     assert.equal(result[1].host.userDataPath, undefined);
     // 2026-12-01 起 QQ 与微信各自下发独立构建：文件、哈希与版本号都不同。
     assert.notEqual(result[0].build.file, result[1].build.file);
-    assert.equal(result[0].build.version, 'v3.9.0.1798376485');
-    assert.equal(result[1].build.version, 'v3.9.0.1798375661');
-    assert.equal(result[0].build.sha256, '354e69c49b7cfba706229a0adfd8aca46c235120d537913980670931c25d43d6');
-    assert.equal(result[1].build.sha256, 'ab251328dbf0e232e14bff51a40e8d8b6471ecb86974142de5977018ee9365fa');
+    assert.equal(result[0].build.version, 'v3.9.0.1798455819');
+    assert.equal(result[1].build.version, 'v3.9.0.1798454949');
+    assert.equal(result[0].build.sha256, '35fc50a0e0b26b09d80dd2c3f81ee52b9396fd112a34e1981d170cf278659709');
+    assert.equal(result[1].build.sha256, '451e303b1a80d2a41304d43a5f10730d729e852740aa66bb962ad9582d867cf6');
 });
 
 test('previous built-in default version migrates even when it was saved later than the new evidence time', () => {
