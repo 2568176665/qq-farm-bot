@@ -19,6 +19,7 @@ const visitorView = ref<any>(null)
 const visitorLoading = ref(false)
 const courses = ref<any[] | null>(null)
 const selectedCourse = ref<any>(null)
+const studyTasks = ref<{ gid: string, desc: string }[]>([])
 const courseLoading = ref(false)
 const dishNames = computed(() => buildDishNameMap(store.dishCatalog))
 let request = 0
@@ -47,7 +48,12 @@ async function loadCourses() {
       return
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '课程读取失败'))
-    courses.value = data.data.courses
+    const target = studyTasks.value.find(t => t.gid === visitorGid.value.trim())
+    const preferred = (course: any) => {
+      const name = store.overview?.dishCatalog?.find((d: any) => d.recipeId === course.courseId)?.name
+      return Number(Boolean(name && target?.desc.includes(name)))
+    }
+    courses.value = data.data.courses.sort((a: any, b: any) => preferred(b) - preferred(a))
   }
   catch (err) {
     if (current === request)
@@ -78,11 +84,29 @@ async function dispatch() {
     toast.info('未返回派遣编号，请先核对学艺进度')
 }
 
-watch(() => store.accountId, (id) => {
+watch(() => store.accountId, async (id, _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  studyTasks.value = []
   visitorGid.value = ''
   visitorView.value = null
   if (id && !friends.friends.length)
     void friends.fetchFriendsCache(id)
+  if (!id)
+    return
+  try {
+    const { data } = await api.get('/api/restaurant/tasks', { headers: { 'x-account-id': id }, skipErrorToast: true })
+    if (stale || !data?.ok || !Array.isArray(data.data))
+      return
+    studyTasks.value = data.data.flatMap((task: any) => {
+      const desc = String(task.desc || '')
+      const gid = desc.match(/好友\s*(?:GID|ID)?\s*[:：#]?\s*([1-9]\d*)/i)?.[1]
+      return gid && desc.includes('偷师') && task.unlocked && !task.claimed && !task.canClaim ? [{ gid, desc }] : []
+    })
+  }
+  catch {
+    // 任务不可用时仍支持手动选课。
+  }
 }, { immediate: true })
 
 async function fetchVisitor() {
@@ -116,6 +140,9 @@ async function fetchVisitor() {
       <p class="mt-1 text-xs text-ink-3">
         前往好友餐厅清理垃圾可获得餐厅经验（每位好友每日奖励次数有限，清理不消耗道具）。
       </p>
+      <BaseButton v-for="task in studyTasks" :key="task.desc" size="sm" :disabled="!!store.actionLoading" @click="visitorGid = task.gid; loadCourses()">
+        {{ task.desc }}
+      </BaseButton>
       <div class="mt-3 flex flex-wrap items-center gap-2">
         <select v-if="friends.friends.length" v-model="visitorGid" aria-label="选择好友" class="max-w-full border border-line rounded-lg bg-surface1 p-2 text-sm text-ink">
           <option value="">

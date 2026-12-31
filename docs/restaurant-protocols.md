@@ -148,7 +148,8 @@
 - `restaurant_auto_claim_tasks = true`（受餐厅总开关控制，独立于农场任务开关）
 - `restaurant_auto_interval_minutes = 3`（1~1440）
 - `restaurant_auto_settle_orders / create_orders / restock = true`
-- `restaurant_auto_min_gold = 2000`（0~1e8）
+- `restaurant_auto_min_gold = 2000`（0~1e8），补货与雇佣共用保底。
+- `restaurant_auto_hire` 和 `restaurant_auto_reassign` 默认关闭。按灶台和岗位上限安排厨师、服务员和安保，每轮先调岗或补雇一人。仅选最低报价 NPC，同价优先岗位特长匹配者。
 - `restaurant_auto_clean_self_trash / claim_open_tasks / claim_boom_tiers / place_furniture = true`
 - `restaurant_auto_visit_friends = false`
 - restaurant_auto_speed_research 默认关闭。开启后仅对已有在研菜谱且时钟余额充足时每轮请求一次加速（count=1），独立于自动研发开关。实际消耗以服务端回包为准。

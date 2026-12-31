@@ -192,6 +192,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_speed_research: false,
         restaurant_auto_replace_dish: false,
         restaurant_auto_use_takeout: false,
+        restaurant_auto_hire: false,
+        restaurant_auto_reassign: false,
         restaurant_auto_recall_study: true,
         restaurant_auto_mooch: false,
         restaurant_auto_claim_wage: true,

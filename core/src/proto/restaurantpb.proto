@@ -63,9 +63,9 @@ message StaffMember {
     StaffProfile profile = 2;
     uint32 post_type = 3;        // 岗位类型（1/2/3，对应 HireStaff 的 post_type）
     int64 expire_time = 5;       // 雇佣到期秒级时间戳（限时员工有，初始员工无）
-    uint32 hire_option_id = 6;   // 雇佣时长档位 ID（1=6h, 2=12h, 3=24h）
+    bool can_change_job = 6;
     uint32 candidate_id = 7;     // 候选人配置 ID（NPC = Candidate.npc_candidate_id）
-    uint64 staff_instance_uid = 9; // 限时雇佣员工实例 ID
+    uint64 staff_instance_uid = 9; // 雇佣记录 ID（调岗使用）
 }
 
 message StaffBuffInfo {

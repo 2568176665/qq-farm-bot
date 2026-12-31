@@ -615,6 +615,38 @@ async function hireStaff(input: { candidateId: number | string; postType?: numbe
 
 // ---------- 学艺 ----------
 
+async function optimizeStaff(auto: any) {
+    const detail = await getRestaurant();
+    if (!detail?.base) return;
+    const staff = await getEmployOverview();
+    const staffing = plan.staffPlan(detail.furnitures, staff);
+    if (!staffing?.role) return;
+    const { role, move } = staffing;
+    const title = ['', '厨师', '服务员', '安保'][role];
+    if (auto.restaurant_auto_reassign === true && move) {
+        await rpc(STAFF_SERVICE, 'ChangeStaffJob', 'ChangeStaffJobRequest', {
+            staff_id: require('long').fromString(move.staffInstanceUid, true), post_type: role,
+        }, 'ChangeStaffJobReply', '餐厅员工调岗');
+        const updated = await getEmployOverview();
+        if (!updated.members.some((m: any) => m.staffInstanceUid === move.staffInstanceUid && m.postType === role))
+            throw new Error('调岗结果未确认');
+        return '已调岗至' + title;
+    }
+    if (auto.restaurant_auto_hire !== true || staff.members.length >= staff.maxStaffCount) return;
+    const { candidates } = await getStaffCandidates();
+    const choices = plan.selectNpcHireCandidates(candidates).flatMap((c: any) =>
+        c.hireOptions.filter((o: any) => o.price > 0 && o.optionId > 0)
+            .map((o: any) => ({ candidateId: c.npcCandidateId, price: o.price, hireOptionId: o.optionId,
+                match: c.buffName.includes(title) })));
+    const choice = choices.sort((a: any, b: any) => a.price - b.price || Number(b.match) - Number(a.match))[0];
+    if (!choice) return;
+    const { currencies } = await getRestaurantBag();
+    if (!(currencies.restaurantGold >= choice.price + Number(auto.restaurant_auto_min_gold ?? 2000))) return;
+    const result = await hireStaff({ ...choice, postType: role });
+    if (!result.member) throw new Error('雇佣结果未确认');
+    return '已雇佣' + title + '，报价 ' + choice.price + ' 餐厅金币';
+}
+
 async function getStudyDispatches(): Promise<any> {
     const reply = await rpc(STUDY_SERVICE, 'GetStudyDispatches', 'RestaurantGetStudyDispatchesRequest', {}, 'RestaurantGetStudyDispatchesReply');
     return {
@@ -641,10 +673,16 @@ async function getHostLearners(): Promise<any> {
 async function getStudyCourses(friendGid: number | string): Promise<any> {
     const gid = Number(friendGid);
     if (!Number.isSafeInteger(gid) || gid <= 0) throw new Error('好友 gid 无效');
-    const reply = await rpc(STUDY_SERVICE, 'GetStudyCandidates', 'RestaurantGetStudyCandidatesRequest', {
-        friend_gid: gid,
-        field_2: 1,
-    }, 'RestaurantGetStudyCandidatesReply');
+    const query = (bot: boolean) => rpc(STUDY_SERVICE, 'GetStudyCandidates', 'RestaurantGetStudyCandidatesRequest',
+        { friend_gid: gid, field_2: bot ? 1 : 0 }, 'RestaurantGetStudyCandidatesReply');
+    let reply;
+    try {
+        reply = await query(botSceneGids.has(gid));
+    } catch (err: any) {
+        if (botSceneGids.has(gid) || !isHostParameterError(err)) throw err;
+        reply = await query(true);
+        botSceneGids.add(gid);
+    }
     return {
         friendGid: String(gid),
         courses: (reply?.courses || []).map((c: any) => ({
@@ -652,7 +690,8 @@ async function getStudyCourses(friendGid: number | string): Promise<any> {
             courseTier: toNum(c.course_tier),
             totalValue: toNum(c.config?.total_or_value),
             rewardPreview: wire.toItemDto(c.config?.reward_item),
-        })),
+            main: cfg.getRestaurantDishConfig(toNum(c.course_id))?.dish_type === '主餐',
+        })).sort((a: any, b: any) => Number(b.main) - Number(a.main) || b.courseTier - a.courseTier),
     };
 }
 
@@ -667,7 +706,7 @@ async function dispatchStudy(input: { friendGid: number | string; courseId: numb
         reply = await rpc(STUDY_SERVICE, 'DispatchStudy', 'RestaurantDispatchStudyRequest', {
             friend_gid: gid,
             course_id: courseId,
-            num_or_option: Number(input?.numOrOption) || 1,
+            num_or_option: isBot ? 1 : 0,
         }, 'RestaurantDispatchStudyReply', '餐厅外出学艺');
     } finally {
         try { await leaveScene(gid, { isBot }); } catch { /* 避免离场失败导致重复派遣 */ }
@@ -795,6 +834,10 @@ async function leaveScene(hostGid: number | string, options: { isBot?: boolean }
 
 const botSceneGids = new Set<number>();
 
+function isHostParameterError(err: any) {
+    return Number(err?.code ?? err?.errorCode) === 1000020 || /\bcode\s*[:=]\s*1000020\b/i.test(String(err?.message || ''));
+}
+
 async function enterFriendScene(hostGid: number, options: { isBot?: boolean } = {}): Promise<boolean> {
     if (options.isBot === true || (options.isBot === undefined && botSceneGids.has(hostGid))) {
         await enterScene(hostGid, { isBot: true });
@@ -804,8 +847,7 @@ async function enterFriendScene(hostGid: number, options: { isBot?: boolean } = 
         await enterScene(hostGid, { isBot: options.isBot });
         return false;
     } catch (err: any) {
-        const code = Number(err?.code ?? err?.errorCode);
-        if (options.isBot !== undefined || (code !== 1000020 && !/\bcode=1000020\b/.test(String(err?.message || '')))) throw err;
+        if (options.isBot !== undefined || !isHostParameterError(err)) throw err;
         try {
             await enterScene(hostGid, { isBot: true });
         } catch (retryErr: any) {
@@ -937,6 +979,7 @@ async function getRestaurantOverview(): Promise<any> {
         decorScore: restaurant.decorScore,
         currencies: currencies || { restaurantGold: 0, restaurantTicket: 0, clockSeconds: 0 },
         staff: staff?.members || restaurant.staff,
+        staffPlan: plan.staffPlan(restaurant.furnitures, staff),
         maxStaffCount: staff?.maxStaffCount || 3,
         buff: staff?.buff || null,
         lowStockSlotCount: plan.findSlotsNeedingRestock(restaurant.slots).length,
@@ -1143,6 +1186,7 @@ module.exports = {
     getEmployOverview,
     getStaffCandidates,
     hireStaff,
+    optimizeStaff,
     getStudyDispatches,
     getHostLearners,
     getStudyCourses,

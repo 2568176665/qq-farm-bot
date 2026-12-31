@@ -30,6 +30,8 @@ const RESTAURANT_AUTO_KEYS = [
     'restaurant_auto_speed_research',
     'restaurant_auto_replace_dish',
     'restaurant_auto_use_takeout',
+    'restaurant_auto_hire',
+    'restaurant_auto_reassign',
     'restaurant_auto_recall_study',
     'restaurant_auto_mooch',
     'restaurant_auto_claim_open_milestones',
@@ -166,6 +168,15 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         return summary;
     }
     lastSkipLogKey.value = '';
+
+    if (automation.restaurant_auto_hire === true || automation.restaurant_auto_reassign === true) {
+        try {
+            const action = await restaurant.optimizeStaff(automation);
+            if (action) log('餐厅', action, { module: 'restaurant', event: 'staff', result: 'ok' });
+        } catch (err: any) {
+            summary.errors.push(`员工安排失败: ${err.message}`);
+        }
+    }
 
     // 1. 摆放新家具（零成本，推进装修/任务）
     if (automation?.restaurant_auto_place_furniture === true) {

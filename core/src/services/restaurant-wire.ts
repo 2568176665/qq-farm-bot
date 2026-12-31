@@ -159,7 +159,7 @@ export function toStaffDto(staff: any): any {
         isNpc: Number(staff?.profile?.profile_type || (staff?.profile?.gid ? 2 : 1)) === 1,
         postType: toNum(staff?.post_type),
         expireTime: toNum(staff?.expire_time), // 秒级时间戳，0 表示常驻
-        hireOptionId: toNum(staff?.hire_option_id),
+        canChangeJob: !!staff?.can_change_job,
         candidateId: toNum(staff?.candidate_id),
         staffInstanceUid: staff?.staff_instance_uid !== undefined && staff?.staff_instance_uid !== null
             ? String(staff.staff_instance_uid) : '',

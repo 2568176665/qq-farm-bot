@@ -147,6 +147,22 @@ export function selectNpcHireCandidates(candidates: any[] = [], postType?: numbe
     });
 }
 
+export function staffPlan(furniture: any[], staff: any) {
+    const stoves = furniture.filter(f => f.pos && String(f.itemId).startsWith('18020001')).length;
+    const capacity = staff?.maxStaffCount;
+    if (!stoves || !Number.isSafeInteger(capacity) || capacity < 1) return null;
+    const limit = (role: number) => staff.postCounts.find((p: any) => p.postType === role)?.unlocked;
+    const guard = capacity >= 2 && limit(3) > 0 ? 1 : 0;
+    const cooks = Math.min(stoves, capacity - guard, limit(1) || 0);
+    if (!cooks) return null;
+    const targets = [0, cooks, Math.min(capacity - guard - cooks, limit(2) || 0), guard];
+    const counts = targets.map((_, role) => staff.members.filter((m: any) => m.postType === role).length);
+    const role = [1, 2, 3].find(r => counts[r] < targets[r]);
+    const move = staff.members.find((m: any) => m.canChangeJob && counts[m.postType] > targets[m.postType]
+        && /^[1-9]\d*$/.test(m.staffInstanceUid));
+    return { stoves, targets, counts, role, move };
+}
+
 /** 从好友可选课程中选最高品质（course_tier）的课程，平级选 course_id 较小者保证确定性。 */
 export function chooseStudyCourse(courses: any[] = []): any | null {
     let best: any | null = null;

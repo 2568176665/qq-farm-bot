@@ -53,7 +53,7 @@ test('未加载活动的页面手动操作只刷新概览，写请求超时覆�
   })
   await store.runAction('visit', '/api/restaurant/visit-friend', { hostGid: '10001' })
   assert.deepEqual(gets, ['/api/restaurant/overview'])
-  assert.equal(posts[0][1].timeout, 35000)
+  assert.equal(posts[0][1].timeout, 45000)
   await store.fetchActivity('1')
   gets.length = 0
   await store.runAction('clean', '/api/restaurant/trash/clean', {})
@@ -221,7 +221,8 @@ test('切换好友丢弃迟到的课程，派遣只提交当前好友选中的�
   let resolveFirst
   const calls = []
   const store = vue.reactive({
-    accountId: '1', runAction: async (...args) => { calls.push(args); return { dispatchId: 1 } },
+    accountId: '1', overview: { dishCatalog: [{ recipeId: 1902001, name: '糖醋里脊' }] },
+    runAction: async (...args) => { calls.push(args); return { dispatchId: 1 } },
   })
   const panel = load('components/restaurant/RestaurantFriendsPanel.vue', {
     '@/stores/restaurant': { useRestaurantStore: () => store },
@@ -229,10 +230,12 @@ test('切换好友丢弃迟到的课程，派遣只提交当前好友选中的�
     '@/stores/toast': { useToastStore: () => ({ success() {}, error: assert.fail }) },
     './restaurant-shared': shared,
     '@/api': { default: { get: async (path, options) => {
+      if (path === '/api/restaurant/tasks')
+        return ok([{ unlocked: true, desc: '在好友 99 的餐厅偷师糖醋里脊' }])
       assert.equal(path, '/api/restaurant/study/courses')
       if (options.params.gid === '88')
         return new Promise(resolve => { resolveFirst = resolve })
-      return ok({ courses: [{ courseId: 1902001 }] })
+      return ok({ courses: [{ courseId: 1 }, { courseId: 1902001 }] })
     } } },
   }, 'export { visitorGid, courses, selectedCourse, loadCourses, dispatch }')
   panel.visitorGid.value = '88'

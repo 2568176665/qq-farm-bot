@@ -1119,6 +1119,8 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation.restaurant_auto_visit_friends" label="自动去好友餐厅清垃圾" />
               </div>
               <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_hire" label="按灶台补雇 NPC（消耗餐厅金币，选最低价）" />
+                <BaseSwitch v-model="settings.automation.restaurant_auto_reassign" label="自动调岗（每轮最多一人）" />
                 <BaseSwitch v-model="settings.automation.restaurant_auto_recall_study" label="自动收回到期的外出学艺" />
               </div>
               <div class="automation-setting-item">
@@ -1147,7 +1149,7 @@ const ranchFeedStages = [
               />
               <BaseInput
                 v-model.number="settings.automation.restaurant_auto_min_gold"
-                label="补货保底餐厅金币"
+                label="补货和雇佣保底餐厅金币"
                 type="number"
                 min="0"
                 class="w-full"

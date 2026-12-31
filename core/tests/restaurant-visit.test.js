@@ -16,8 +16,8 @@ const codec = {
     encode: x => ({ finish: () => Buffer.from(JSON.stringify(x)) }),
     decode: buf => (buf && buf.length ? JSON.parse(Buffer.from(buf).toString()) : {}),
 };
-mock('../dist/utils/proto', { types: new Proxy({}, { get: () => codec }) });
-mock('../dist/utils/network', {
+mock('../src/utils/proto', { types: new Proxy({}, { get: () => codec }) });
+mock('../src/utils/network', {
     sendMsgAsync: async (service, method, body) => {
         const payload = JSON.parse(Buffer.from(body).toString());
         calls.push({ service, method, payload });
@@ -26,7 +26,7 @@ mock('../dist/utils/network', {
     },
 });
 
-const restaurant = require('../dist/services/restaurant');
+const restaurant = require('../src/services/restaurant');
 const { handleApiError } = require('../src/controllers/admin/middleware');
 
 function reset(handlerImpl) {
@@ -225,7 +225,7 @@ test('查看学艺课程按指定好友读取并保留等级与预览奖励', as
     reset(async () => ({ courses: [{ course_id: 1902001, course_tier: 2,
         config: { reward_item: { id: 1034, count: 8 } } }] }));
     const result = await restaurant.getStudyCourses('99');
-    assert.deepEqual(calls[0].payload, { friend_gid: 99, field_2: 1 });
+    assert.deepEqual(calls[0].payload, { friend_gid: 99, field_2: 0 });
     assert.equal(result.courses[0].courseTier, 2);
     assert.equal(result.courses[0].rewardPreview.count, 8);
     await assert.rejects(restaurant.getStudyCourses(-1), /gid 无效/);
@@ -233,7 +233,7 @@ test('查看学艺课程按指定好友读取并保留等级与预览奖励', as
 });
 
 test('餐厅任务自动领取只处理已完成且解锁的任务，去重、隔离失败并核对空回包', async () => {
-    const auto = require('../dist/services/restaurant-auto');
+    const auto = require('../src/services/restaurant-auto');
     const settings = { restaurant_auto_enabled: true, restaurant_auto_claim_tasks: true };
     assert.equal(auto.isRestaurantAutomationEnabled(settings), true);
     const ready = { id: 500011, is_unlocked: true, progress: 3, total_progress: 3 };
@@ -261,7 +261,7 @@ test('餐厅任务自动领取只处理已完成且解锁的任务，去重、�
 });
 
 test('好友餐厅每轮最多五位，轮换覆盖后续好友且去重', () => {
-    const { nextRestaurantFriends } = require('../dist/services/restaurant-auto');
+    const { nextRestaurantFriends } = require('../src/services/restaurant-auto');
     const ids = [1, 1, 2, 3, 4, 5, 6, 7];
     assert.deepEqual(nextRestaurantFriends(ids), [1, 2, 3, 4, 5]);
     assert.deepEqual(nextRestaurantFriends(ids), [6, 7, 1, 2, 3]);
@@ -273,17 +273,17 @@ test('业务循环重启不叠加任务监听，餐厅完成推送可独立于�
     const events = new (require('node:events').EventEmitter)();
     const settings = { restaurant_auto_enabled: true, restaurant_auto_claim_tasks: true, task: false };
     const timers = new Map();
-    const net = require('../dist/utils/network');
+    const net = require('../src/utils/network');
     net.networkEvents = events;
-    mock('../dist/models/store', { isAutomationOn: key => settings[key], getAutomation: () => settings });
-    mock('../dist/services/scheduler', { createScheduler: () => ({
+    mock('../src/models/store', { isAutomationOn: key => settings[key], getAutomation: () => settings });
+    mock('../src/services/scheduler', { createScheduler: () => ({
         setTimeoutTask: (key, delay, callback) => timers.set(key, callback),
         clearAll: () => timers.clear(),
     }) });
-    mock('../dist/services/stats', {});
-    mock('../dist/services/automation-lock', { runExclusiveAutomationTask: (_, run) => run() });
-    delete require.cache[require.resolve('../dist/services/task')];
-    const tasks = require('../dist/services/task');
+    mock('../src/services/stats', {});
+    mock('../src/services/automation-lock', { runExclusiveAutomationTask: (_, run) => run() });
+    delete require.cache[require.resolve('../src/services/task')];
+    const tasks = require('../src/services/task');
     tasks.initTaskSystem({ bootstrap: false });
     tasks.initTaskSystem({ bootstrap: false });
     assert.equal(events.listenerCount('taskInfoNotify'), 1);
@@ -300,4 +300,51 @@ test('业务循环重启不叠加任务监听，餐厅完成推送可独立于�
     assert.equal(calls.length, 2);
     tasks.cleanupTaskSystem();
     assert.equal(events.listenerCount('taskInfoNotify'), 0);
+});
+
+test('机器人课程参数错误后用机器人身份查询、派遣与离场', async () => {
+    reset(async (_, method, payload) => {
+        if (method === 'GetStudyCandidates' && !payload.field_2) throw new Error('code: 1000020');
+        return {};
+    });
+    await restaurant.getStudyCourses(29309);
+    await restaurant.dispatchStudy({ friendGid: 29309, courseId: 12 });
+    assert.deepEqual(calls.map(c => c.payload.field_2 ?? c.payload.host_type_or_bot ?? c.payload.num_or_option), [0, 1, 1, 1, 1]);
+});
+
+test('缺布局不动，按灶台调整超编岗位并保留长整数雇佣编号', async () => {
+    const staff = { members: [1, 2, 3].map(i => ({ post_type: 2, hire_option_id: 1,
+        can_change_job: true, staff_instance_uid: '900719925474099' + i })), max_staff_count: 3,
+        post_counts: [1, 2].map(post_type => ({ post_type, unlocked: 3 })) };
+    const furnitures = [];
+    reset(async (_, method) => {
+        if (method === 'GetRestaurant') return { data: { base: {}, layout: { furnitures } } };
+        if (method === 'GetEmployOverview') return { employ_info: staff };
+        if (method === 'ChangeStaffJob') staff.members[0].post_type = 1;
+    });
+    const auto = { restaurant_auto_reassign: true };
+    assert.equal(await restaurant.optimizeStaff(auto), undefined);
+    furnitures.push({ item_id: 18020001, pos: {} });
+    assert.match(await restaurant.optimizeStaff(auto), /厨师/);
+    assert.equal(calls.filter(c => c.method === 'ChangeStaffJob').length, 1);
+    assert.equal(await restaurant.optimizeStaff(auto), undefined);
+});
+
+test('补雇只用最低价 NPC 且不得突破金币保底', async () => {
+    let balance = 2335;
+    reset(async (_, method) => {
+        if (method === 'GetRestaurant') return { data: { base: {}, layout: { furnitures: [{ item_id: 18020001, pos: {} }] } } };
+        if (method === 'GetEmployOverview') return { employ_info: { max_staff_count: 2, post_counts: [{ post_type: 1, unlocked: 1 }] } };
+        if (method === 'GetStaffCandidates') return { candidates: [{ candidate_type: 1, npc_candidate_id: 18,
+            hire_options: [{ option_id: 2, price: 672 }, { option_id: 1, price: 336 }] }] };
+        if (method === 'GetBag') return { virtual_items: [{ id: 1034, count: balance }] };
+        if (method === 'HireStaff') return { result: { member: { post_type: 1 } } };
+    });
+    const auto = { restaurant_auto_hire: true };
+    await restaurant.optimizeStaff(auto);
+    assert.equal(calls.some(c => c.method === 'HireStaff'), false);
+    balance++;
+    await restaurant.optimizeStaff(auto);
+    assert.deepEqual(calls.filter(c => c.method === 'HireStaff').map(c => c.payload.param),
+        [{ field_1: 1, hire_option_id: 1, post_type: 1, candidate_id: 18 }]);
 });
