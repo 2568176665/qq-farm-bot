@@ -344,7 +344,23 @@ export class WxLoginService {
         }
         const refreshedAt = Date.now();
 
-        if (provider === 'pcmgr' || provider === 'qbbrowser' || provider === 'appstore2') {
+        if (channel.refreshTokensOnly) {
+            // 应用宝2：只滚 OAuth token，不取 loginBuffer；完整续期放在 refreshLoginBuffer。
+            const rotated = await channel.refreshTokensOnly(buildStoredCredential(channel.id, input), {
+                timeoutMs: 35_000,
+            });
+            return {
+                openid: rotated.openid,
+                refreshtoken: rotated.refreshToken,
+                accesstoken: rotated.accessToken,
+                expires_in: positiveSeconds(rotated.expiresIn),
+                expires_at: Number(rotated.expiresAt) || refreshedAt + positiveSeconds(rotated.expiresIn) * 1000,
+                refreshedAt,
+                providerData: rotated.providerData,
+            };
+        }
+
+        if (provider === 'pcmgr' || provider === 'qbbrowser') {
             // 电脑管家与 QQ 浏览器各有自己的 RPC 续期接口，直接交给渠道实现；
             // 保活路径只要令牌，不在这里取 loginBuffer。
             const rotated = await channel.refresh!(buildStoredCredential(provider, input), {
@@ -494,6 +510,13 @@ export class WxLoginService {
 
     async issueCode(session: WxLoginSession | Pick<WxLoginSession, 'loginBuffer'>, appId: string, accountId?: string): Promise<string> {
         if (!session.loginBuffer) throw new Error('WeChat login session has not been confirmed');
+        const provider = String((session as any).provider || (session as any).channel || '').trim();
+        if (provider) {
+            const channel = getChannel(provider);
+            if (channel.id === provider && channel.login?.issueCode) {
+                return channel.login.issueCode(session, appId, accountId ? { accountId: String(accountId) } : {});
+            }
+        }
         return getNativeWxLoginCode(session.loginBuffer, appId, accountId ? { accountId: String(accountId) } : {});
     }
 

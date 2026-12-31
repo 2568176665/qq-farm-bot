@@ -1,6 +1,7 @@
 export {};
 
 import type { CookieJar } from './http';
+import type { ScanStatus, WxLoginSession } from '../service';
 
 /**
  * 扫码渠道标识，与账号持久化的 wxLoginProvider 字段一一对应。
@@ -46,6 +47,25 @@ export interface RefreshContext extends ExchangeContext {
     onRotated?: (credential: ChannelCredential) => Promise<void> | void;
     /** 只滚动令牌、不取 loginBuffer（后台保活路径），qbbrowser/pcmgr 用来跳过取票据。 */
     tokenOnly?: boolean;
+    shouldContinue?: () => boolean;
+    now?: () => number;
+}
+
+export interface TokenRefreshContext {
+    now?: () => number;
+    timeoutMs?: number;
+}
+
+/** 独立扫码会话生命周期（应用宝2）：注册长连接贯穿授权，OAuth code 只消费一次。 */
+export interface ChannelLoginStrategy {
+    createQrSession: () => Promise<{ session: WxLoginSession; qr: Buffer }>;
+    poll: (session: WxLoginSession) => Promise<ScanStatus>;
+    confirm: (session: WxLoginSession) => Promise<ChannelCredential>;
+    issueCode?: (
+        session: WxLoginSession | Pick<WxLoginSession, 'loginBuffer'>,
+        appId: string,
+        options?: { accountId?: string },
+    ) => Promise<string>;
 }
 
 export interface OAuthSpec {
@@ -97,6 +117,8 @@ export interface ScanChannel {
     buildOAuth(): OAuthSpec | Promise<OAuthSpec>;
     exchange(code: string, ctx: ExchangeContext): Promise<ChannelCredential>;
     refresh?(credential: ChannelCredential, ctx: RefreshContext): Promise<ChannelCredential>;
+    /** 只滚动 OAuth token，不换 loginBuffer / 不申请游戏 Code（应用宝2）。 */
+    refreshTokensOnly?(credential: ChannelCredential, ctx?: TokenRefreshContext): Promise<ChannelCredential>;
 }
 
 /** 从 loginBuffer（base64 protobuf：1=ticket 2=device 3=hostAppId）里读宿主 AppID。 */

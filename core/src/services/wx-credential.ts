@@ -297,11 +297,11 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             ...(rotated
                 ? {
                     ...(rotated.loginBuffer ? { loginBuffer: rotated.loginBuffer } : {}),
-                    refreshtoken: rotated.refreshtoken,
-                    accesstoken: rotated.accesstoken,
+                    refreshtoken: rotated.refreshtoken || rotated.refreshToken,
+                    accesstoken: rotated.accesstoken || rotated.accessToken,
                     ...(rotated.providerData ? { wxLoginData: serializeLoginData(rotated.providerData) } : {}),
-                    expires_in: rotated.expires_in,
-                    expires_at: rotated.expires_at,
+                    expires_in: rotated.expires_in ?? rotated.expiresIn,
+                    expires_at: rotated.expires_at ?? rotated.expiresAt,
                     wxCredentialRefreshedAt: rotated.refreshedAt,
                 }
                 : {}),
@@ -314,7 +314,7 @@ async function doRefreshAccountCredential(accountId: unknown): Promise<Credentia
             accountId: String(account.id),
             accountName,
             error: message,
-            expiresAt: rotated ? rotated.expires_at : Number(account.expires_at) || undefined,
+            expiresAt: rotated ? (rotated.expires_at ?? rotated.expiresAt) : Number(account.expires_at) || undefined,
             needsRescan,
             kind: info.kind,
             codeIssued: false,

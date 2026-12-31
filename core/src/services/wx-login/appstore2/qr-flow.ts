@@ -2,15 +2,13 @@ import crypto from 'node:crypto';
 
 import { CookieJar, numericCode } from '../channels/http';
 import { loginBufferHostAppId } from '../channels/types';
-import type { ChannelCredential, RefreshContext } from '../channels/types';
+import type { ChannelCredential, ChannelLoginStrategy, RefreshContext } from '../channels/types';
 import type { ScanStatus, WxLoginSession } from '../service';
+import { getNativeWxLoginCode } from './native-protocol';
 import { assertRegistration, registerQrSession } from './qr-registration';
 import type { QrRegistration } from './qr-registration';
 
-function credentialResponseError(wxStage: string, data: any) {
-  const code = numericCode(data?.code);
-  return Object.assign(new Error(`应用宝2凭据请求失败（${wxStage}，code=${code}）`), { wxStage, code });
-}
+const { credentialResponseError } = require('../credential-errors');
 
 /**
  * 应用宝2扫码授权流程。
@@ -437,7 +435,7 @@ export async function fetchAppstore2Nickname(
 
 export function createAppstore2LoginStrategy(
   overrides: Partial<Appstore2LoginDependencies> = {},
-) {
+): ChannelLoginStrategy {
   const dependencies: Appstore2LoginDependencies = {
     registerQr: () => registerQrSession(),
     now: () => Date.now(),
@@ -445,7 +443,7 @@ export function createAppstore2LoginStrategy(
   };
   return {
     createQrSession: () => createAppstore2QrSession(dependencies.registerQr),
-    poll: (session: WxLoginSession) => pollAppstore2Session(session),
+    poll: session => pollAppstore2Session(session),
     async confirm(session: WxLoginSession): Promise<ChannelCredential> {
       const exchanged = await exchangeAppstore2LoginBuffer(session, { now: dependencies.now });
       const nickname = await fetchAppstore2Nickname(session, 4000, dependencies.now);
@@ -466,6 +464,12 @@ export function createAppstore2LoginStrategy(
         hostAppId: loginBufferHostAppId(exchanged.loginBuffer) || session.hostAppId || '',
         providerData: { guid: session.guid || '' },
       };
+    },
+    async issueCode(sessionOrCredential, appId, options = {}) {
+      const loginBuffer = String((sessionOrCredential as any)?.loginBuffer || '');
+      if (!loginBuffer) throw new Error('WeChat login session has not been confirmed');
+      const accountId = String(options.accountId || '');
+      return getNativeWxLoginCode(loginBuffer, appId, accountId ? { accountId } : {});
     },
   };
 }
@@ -696,10 +700,13 @@ export async function refreshAppstore2Credential(
   credential: ChannelCredential,
   ctx: RefreshContext,
 ): Promise<ChannelCredential> {
-  const now = Date.now;
+  const now = ctx.now || Date.now;
   const timeoutMs = ctx.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const rotated = await refreshAppstore2TokensOnly(credential, { now, timeoutMs });
   if (typeof ctx.onRotated === 'function') await ctx.onRotated(rotated);
+  if (typeof ctx.shouldContinue === 'function' && !ctx.shouldContinue()) {
+    throw Object.assign(new Error('微信凭证刷新已取消'), { wxStage: 'refresh_token' });
+  }
   let loginBuffer: string;
   try {
     loginBuffer = await requestAppstore2LoginBufferForRefresh(
@@ -714,8 +721,16 @@ export async function refreshAppstore2Credential(
     const wrapped = error instanceof Error ? error : new Error(String(error));
     if ((wrapped as any).wxStage === undefined) (wrapped as any).wxStage = 'login_buffer';
     (wrapped as any).rotated = {
-      openid: rotated.openid, accesstoken: rotated.accessToken, refreshtoken: rotated.refreshToken,
-      expires_in: rotated.expiresIn, expires_at: rotated.expiresAt, refreshedAt: rotated.observedAt,
+      openid: rotated.openid,
+      accessToken: rotated.accessToken,
+      refreshToken: rotated.refreshToken,
+      accesstoken: rotated.accessToken,
+      refreshtoken: rotated.refreshToken,
+      expiresIn: rotated.expiresIn,
+      expiresAt: rotated.expiresAt,
+      expires_in: rotated.expiresIn,
+      expires_at: rotated.expiresAt,
+      refreshedAt: rotated.observedAt,
       providerData: rotated.providerData,
     };
     throw wrapped;
