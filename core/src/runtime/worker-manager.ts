@@ -29,6 +29,20 @@ const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     scanWeatherFriends: 60000,
     getWeatherFriends: 30000,
     clearRanchIllustratedNew: 40000,
+    // 餐厅需要切换到 scene 3 并串行读取多个快照，默认 10 秒会在进入页面时直接超时。
+    getRestaurantOverview: 40000,
+    getRestaurantActivitySnapshot: 40000,
+    getRestaurantRecipes: 40000,
+    getRestaurantEmployOverview: 40000,
+    getRestaurantStaffCandidates: 40000,
+    getRestaurantStudy: 40000,
+    getRestaurantStudyCourses: 40000,
+    getRestaurantBuild: 40000,
+    getRestaurantTasks: 40000,
+    getRestaurantMall: 40000,
+    getRestaurantDishCatalog: 40000,
+    getRestaurantDishes: 40000,
+    runRestaurantCycle: 110000,
 };
 
 interface WorkerManagerOptions {
