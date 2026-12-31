@@ -83,6 +83,8 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_create_orders: boolean;
   /** 自动补货（消耗餐厅金币 1034，受下方保底余额保护） */
   restaurant_auto_restock: boolean;
+  /** 自动补货库存百分比阈值：0=不满就补，N=库存 <= N% 才补（默认 20）。 */
+  restaurant_restock_threshold_percent?: number;
   /** 自动补货时保留的餐厅金币保底余额 */
   restaurant_auto_min_gold: number;
   /** 自动清理自家垃圾（零成本得餐厅经验 1104） */

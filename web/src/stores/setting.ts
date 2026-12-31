@@ -107,6 +107,7 @@ export interface AutomationConfig {
   restaurant_auto_settle_orders?: boolean
   restaurant_auto_create_orders?: boolean
   restaurant_auto_restock?: boolean
+  restaurant_restock_threshold_percent?: number
   restaurant_auto_min_gold?: number
   restaurant_auto_clean_self_trash?: boolean
   restaurant_auto_claim_open_tasks?: boolean

@@ -19,6 +19,7 @@ const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { getItemById, getItemImageById, getShopGoodsById, getItemsByType } = require('../config/gameConfig');
 const { toLong, toNum } = require('../utils/utils');
+const { buildLedgerAttribution } = require('../utils/ledger-attribution');
 
 const SHOP_SERVICE = 'gamepb.shoppb.ShopService';
 const SKIN_SERVICE = 'gamepb.skinpb.SkinService';
@@ -373,9 +374,22 @@ async function buyShopGoods(shopId: number, goodsId: number, price: number, num_
     const limit = num(goods.limit_count);
     const bought = num(goods.bought_num);
     if (limit > 0 && bought + count > limit) throw new Error('超过限购数量');
+    const itemId = num(goods.item_id);
+    const itemName = getItemById(itemId)?.name || `商品 #${gid}`;
+    const currencyName = currencyDto(priceIdOf(gid)).name || '货币';
+    const attribution = buildLedgerAttribution({
+        domain: 'skin_shop',
+        defaultSource: '装扮商店',
+        action: 'buy',
+        goodsId: itemId || gid,
+        detail: `已购买「${itemName}」×${count}（${currencyName} ${currentPrice * count}）`,
+        summaryAction: `购买「${itemName}」`,
+        method: 'ShopService.BuyGoods',
+        direction: 'out',
+    });
     const buyReply = dec('BuyGoodsReply', (await sendMsgAsync(SHOP_SERVICE, 'BuyGoods', enc('BuyGoodsRequest', {
         goods_id: toLong(gid), num: toLong(count), price: toLong(currentPrice), auto_add: true,
-    }))).body);
+    }), { ledgerAttribution: attribution })).body);
     const getItems = (buyReply.get_items || []).map((it: any) => {
         const id = num(it.id);
         return { id, count: num(it.count), name: getItemById(id)?.name || `物品 ${id}`, image: getItemImageById(id) };

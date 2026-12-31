@@ -252,7 +252,11 @@ async function checkCloseFriendTick(automation: any = {}, overrides: any = {}): 
 
                     try {
                         const weekly = await deps.fetchWeeklyIntimacy(gid, itemId);
-                        if (Number(weekly?.remaining) <= 0) {
+                        const weeklyRemaining = Number(weekly?.remaining);
+                        const hasRemaining = weekly?.hasRemaining === undefined
+                            ? Number.isFinite(weeklyRemaining)
+                            : weekly.hasRemaining === true;
+                        if (hasRemaining && weeklyRemaining <= 0) {
                             summary.skippedPlacements++;
                             skipOnce(`weekly-${gid}-${itemId}`, `GID ${gid} 的「${itemName}」本周亲密度额度已用完，跳过`);
                             continue;

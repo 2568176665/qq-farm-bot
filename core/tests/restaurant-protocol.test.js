@@ -267,12 +267,18 @@ test('餐厅自动化纯函数：到期订单、空闲餐桌、补货槽位、�
     assert.deepEqual(idle, [140, 178]);
 
     // 补货只针对上架且库存低于阈值的槽位
-    const slots = plan.findSlotsNeedingRestock([
+    const restockCandidates = [
         { slotId: 1, kind: 1, recipeId: 1903001, stock: 5, maxStock: 500 },
         { slotId: 2, kind: 1, recipeId: 1903002, stock: 490, maxStock: 500 },
+        { slotId: 3, kind: 1, recipeId: 1903003, stock: 100, maxStock: 500 },
         { slotId: 4, kind: 2, recipeId: 0, stock: 0, maxStock: 300 },
-    ], 20);
-    assert.deepEqual(slots.map(s => s.slotId), [1]);
+    ];
+    const slots = plan.findSlotsNeedingRestock(restockCandidates, 20);
+    assert.deepEqual(slots.map(s => s.slotId), [1, 3]);
+    assert.deepEqual(plan.findSlotsNeedingRestock(restockCandidates, 0).map(s => s.slotId), [1, 2, 3], '阈值 0 = 不满就补');
+    assert.deepEqual(plan.findSlotsNeedingRestock(restockCandidates, 30).map(s => s.slotId), [1, 3], '库存 <= 30% 才补');
+    assert.equal(plan.normalizeRestockThresholdPercent('bad'), 20);
+    assert.equal(plan.normalizeRestockThresholdPercent(120), 99);
 
     // 未解锁进阶轨即使 state=2 也不计入；只统计免费轨 track_id=1
     const claimable = plan.countClaimableFreeBoomTiers({

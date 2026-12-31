@@ -1098,7 +1098,7 @@ const ranchFeedStages = [
               </div>
               <div class="automation-setting-item">
               <BaseSwitch v-model="settings.automation.restaurant_auto_restock" label="自动补货" />
-              <InfoTooltip text="消耗餐厅金币补满菜品库存，会遵守下方保底金币。" label="开关说明" />
+              <InfoTooltip text="消耗餐厅金币补满菜品库存，库存降到下方补货阈值才触发，并遵守保底金币。" label="开关说明" />
             </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_clean_self_trash" label="自动清理自家垃圾" />
@@ -1154,6 +1154,15 @@ const ranchFeedStages = [
                 min="0"
                 class="w-full"
               />
+              <BaseInput
+                v-model.number="settings.automation.restaurant_restock_threshold_percent"
+                label="补货库存阈值（%）"
+                type="number"
+                min="0"
+                max="99"
+                class="w-full"
+              />
+              <p class="text-xs text-ink-2 sm:col-span-2">0 = 槽位不满就补；N = 库存降到 N% 及以下才补（默认 20）。</p>
             </div>
 
             <RuleNote tone="warning" label="未实机验证的社区功能（3 项默认关闭，谨慎开启）">

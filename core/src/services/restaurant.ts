@@ -1030,6 +1030,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
     const maxSettle = Math.max(1, Math.min(30, Number(options.maxSettle) || 12));
     const maxCreate = Math.max(0, Math.min(12, Number(options.maxCreate ?? 4)));
     const minRestockGold = Math.max(0, Number(options.minRestockGold ?? 2000));
+    const restockThresholdPercent = plan.normalizeRestockThresholdPercent(options.restockThresholdPercent);
     const intervalMs = Math.max(0, Number(options.intervalMs ?? 80));
 
     const summary: any = {
@@ -1064,7 +1065,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
 
     // 1. 智能补货：仅在有槽位库存低于阈值时执行，并检查 1034 保底余额
     if (restock) {
-        const lowSlots = plan.findSlotsNeedingRestock(currentSlots);
+        const lowSlots = plan.findSlotsNeedingRestock(currentSlots, restockThresholdPercent);
         if (!lowSlots.length) {
             summary.restockSkippedReason = '库存充足，无需补货';
         } else {

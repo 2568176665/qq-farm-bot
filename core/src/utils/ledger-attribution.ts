@@ -19,7 +19,7 @@ export interface LedgerAttributionInput {
      * 用于避免「刚完成的显式归因」抢走其它在途请求的余额变化（例如偷取扣款只会是负数，
      * 不能用它解释随后出售带来的正数收入）。
      */
-    direction?: 'in' | 'out';
+    direction?: 'in' | 'out' | 'none';
 }
 
 /**
@@ -32,20 +32,20 @@ function buildLedgerAttribution(input: LedgerAttributionInput): {
     label: string;
     summary: string;
     method: string;
-    direction?: 'in' | 'out';
+    direction?: 'in' | 'out' | 'none';
 } {
     const source = getLedgerSource();
     const prefix = source || String(input.defaultSource || '').trim();
     const mode = source ? 'auto' : 'manual';
     const goods = input.goodsId == null ? '' : String(input.goodsId).trim();
     const key = `${input.domain}.${mode}.${input.action}${goods ? `:${goods}` : ''}`;
-    const hint: { key: string; label: string; summary: string; method: string; direction?: 'in' | 'out' } = {
+    const hint: { key: string; label: string; summary: string; method: string; direction?: 'in' | 'out' | 'none' } = {
         key,
         label: `${prefix} ${input.detail}`,
         summary: `${prefix} ${input.summaryAction}`,
         method: input.method || 'ActivityService.Operate',
     };
-    if (input.direction === 'in' || input.direction === 'out') hint.direction = input.direction;
+    if (input.direction === 'in' || input.direction === 'out' || input.direction === 'none') hint.direction = input.direction;
     return hint;
 }
 

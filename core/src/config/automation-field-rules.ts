@@ -128,6 +128,9 @@ export function applyNormalizedAutomationEntry(
         case 'restaurant_auto_min_gold':
             target.restaurant_auto_min_gold = clampInt(value, 0, 100000000, 2000);
             return;
+        case 'restaurant_restock_threshold_percent':
+            target.restaurant_restock_threshold_percent = clampInt(value, 0, 99, 20);
+            return;
         default:
             target[key] = !!value;
     }
@@ -155,6 +158,7 @@ export const SPECIAL_NON_BOOLEAN_AUTOMATION_KEYS = Object.freeze([
     'pet_auto_feed_target_days',
     'restaurant_auto_interval_minutes',
     'restaurant_auto_min_gold',
+    'restaurant_restock_threshold_percent',
 ]);
 
 export type { AutomationConfig };

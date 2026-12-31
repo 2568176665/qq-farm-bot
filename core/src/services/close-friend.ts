@@ -448,13 +448,15 @@ async function fetchWeeklyIntimacy(targetGid: unknown = 0, itemId: unknown = 0):
     const { body: replyBody } = await sendMsgAsync(SERVICE_NAME, 'CheckIntimacyWeeklyLimit', body);
     const reply = requireType('CheckIntimacyWeeklyLimitReply').decode(replyBody);
     const hex = Buffer.from(replyBody).toString('hex');
-    const remaining = num(reply.remaining);
+    const hasRemaining: boolean = Object.prototype.hasOwnProperty.call(reply, 'remaining');
+    const remaining: number | null = hasRemaining ? num(reply.remaining) : null;
     const limit = num(reply.limit) > 0 ? num(reply.limit) : WEEKLY_INTIMACY_LIMIT;
     return {
         uid: String(num(reply.uid) || ''),
         remaining,
+        hasRemaining,
         limit,
-        gained: Math.max(0, limit - remaining),
+        gained: remaining === null ? 0 : Math.max(0, limit - remaining),
         periodStart: num(reply.period_start),
         periodEnd: num(reply.period_end),
         flag: num(reply.flag),

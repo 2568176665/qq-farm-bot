@@ -181,6 +181,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         restaurant_auto_settle_orders: true,
         restaurant_auto_create_orders: true,
         restaurant_auto_restock: true,
+        restaurant_restock_threshold_percent: 20,
         restaurant_auto_min_gold: 2000,
         restaurant_auto_clean_self_trash: true,
         restaurant_auto_claim_open_tasks: true,

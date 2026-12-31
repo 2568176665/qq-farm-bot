@@ -607,6 +607,8 @@ function normalizeReasonGroup(entry: LedgerEntry): LedgerEntry {
     if (/^steal\.(auto|manual)\.harvest$/.test(key)) folded = 'steal.harvest';
     else if (/^help\.(auto|manual)\.harvest$/.test(key)) folded = 'help.harvest';
     else if (/^farm\.(auto|manual)\.buy_seed:/.test(key)) folded = key.replace(/^farm\.(auto|manual)\./, 'farm.');
+    else if (/^farm\.(auto|manual)\.buy_props:/.test(key)) folded = key.replace(/^farm\.(auto|manual)\./, 'farm.');
+    else if (/^farm\.props\.buy:/.test(key)) folded = key.replace(/^farm\.props\.buy:/, 'farm.buy_props:');
     return folded === key ? entry : { ...entry, reasonKey: folded };
 }
 

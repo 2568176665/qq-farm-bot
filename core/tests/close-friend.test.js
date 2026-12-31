@@ -41,6 +41,8 @@ const INTERACTIONS = '0a86010a7c08f9d6ffc5041206e6b290e69c881a4e68747470733a2f2f
 /** 每周额度：490（已获 10）、480（已获 20） */
 const WEEKLY_490 = '08d3a381d70410ea03188098b1d80620808dd6d8063001';
 const WEEKLY_480 = '08d3a381d70410e003188098b1d80620808dd6d8063001';
+const WEEKLY_NO_REMAINING = '08d3a381d704188098b1d80620808dd6d8063001';
+const WEEKLY_EXPLICIT_ZERO = '08d3a381d7041000' + '188098b1d80620808dd6d8063001';
 /** 亲密度推送 */
 const INTIMACY_NOTIFY = '08d3a381d7041014180a20f12e280130e003';
 
@@ -398,6 +400,29 @@ test('每周额度请求体：抓包 {1: 密友gid, 2: 道具id} = 08f5effbc7041
     assert.equal(sent.body.toString('hex'), '08f5effbc70410fb2e');
     assert.equal(result.remaining, 490);
     assert.equal(result.gained, 10);
+});
+
+test('每周额度：装饰花 6021 回包没有 remaining 字段时不能当成 0', async () => {
+    captured.length = 0;
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_NO_REMAINING);
+    const result = await closeFriend.fetchWeeklyIntimacy('1224669173', 6021);
+    assert.equal(result.hasRemaining, false);
+    assert.equal(result.remaining, null);
+    assert.equal(result.uid, '1256214995');
+    assert.equal(Number.isFinite(result.limit), true);
+    assert.equal(Number.isFinite(result.gained), true);
+});
+
+test('每周额度：wire 上真有 f2 时 hasRemaining 为真，显式 0 也算已满', async () => {
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_490);
+    const full = await closeFriend.fetchWeeklyIntimacy('1224669173', 6011);
+    assert.equal(full.hasRemaining, true);
+    assert.equal(full.remaining, 490);
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_EXPLICIT_ZERO);
+    const empty = await closeFriend.fetchWeeklyIntimacy('1224669173', 6011);
+    assert.equal(empty.hasRemaining, true);
+    assert.equal(empty.remaining, 0);
+    replies.set('CheckIntimacyWeeklyLimit', WEEKLY_490);
 });
 
 test('每周额度：没有密友时不发请求，也不再产出「非法的密友目标」', async () => {

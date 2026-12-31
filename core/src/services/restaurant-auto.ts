@@ -20,6 +20,7 @@ const RESTAURANT_AUTO_KEYS = [
     'restaurant_auto_settle_orders',
     'restaurant_auto_create_orders',
     'restaurant_auto_restock',
+    'restaurant_restock_threshold_percent',
     'restaurant_auto_clean_self_trash',
     'restaurant_auto_claim_open_tasks',
     'restaurant_auto_claim_tasks',
@@ -62,6 +63,7 @@ function restaurantAutoConfigChanged(prevAutomation: any = {}, nextAutomation: a
     }
     if (normalizeIntervalMinutes(prevAutomation) !== normalizeIntervalMinutes(nextAutomation)) return true;
     if (Number(prevAutomation?.restaurant_auto_min_gold ?? 2000) !== Number(nextAutomation?.restaurant_auto_min_gold ?? 2000)) return true;
+    if (Number(prevAutomation?.restaurant_restock_threshold_percent ?? 20) !== Number(nextAutomation?.restaurant_restock_threshold_percent ?? 20)) return true;
     // 布尔键逐一比较（上面的循环已覆盖）
     return false;
 }
@@ -222,6 +224,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
             create: automation?.restaurant_auto_create_orders === true,
             cleanSelf: automation?.restaurant_auto_clean_self_trash === true,
             minRestockGold: Number(automation?.restaurant_auto_min_gold ?? 2000),
+            restockThresholdPercent: Number(automation?.restaurant_restock_threshold_percent ?? 20),
         });
         if (!summary.business?.ok) {
             summary.errors.push(summary.business?.reason || '餐厅经营循环失败');

@@ -4,6 +4,7 @@
 
 const { CONFIG } = require('../../config/config');
 const { sendMsgAsync, getUserState, networkEvents, GatewayError } = require('../../utils/network');
+const { getAmbientRequestClass } = require('../../utils/request-context');
 const { types } = require('../../utils/proto');
 const { toLong, toNum, log, logWarn, sleep, randomDelay } = require('../../utils/utils');
 const { getFarmingSkillGiftCount } = require('../dog-skill-gifts');
@@ -24,6 +25,35 @@ let _scheduler: any = null;
 function schedulerRef(): any {
     if (!_scheduler) _scheduler = require('./scheduler');
     return _scheduler;
+}
+
+/**
+ * 好友线流水归因声明（账本见 services/currency-ledger.ts）。
+ *
+ * 好友线的写请求里只有偷菜会动四币：偷取本身不掉钱，唯一可能出现的是被好友护主犬看护成功后的金币扣款，
+ * 所以标 direction: 'out'；帮浇水/帮干活/放虫放草/用社交道具的收益是经验与道具，一律声明
+ * direction: 'none'，免得账本把这些请求当成旁边那笔余额变化的原因。
+ *
+ * 键是「域.来源.动作」：有环境班次（后台定时任务）记 auto，没有（面板/HTTP 入口）记 manual；
+ * 账本读取时会把两种来源折叠成 steal.harvest / help.harvest 分组。
+ */
+export function friendLedgerAttribution(
+    domain: string,
+    action: string,
+    detail: string,
+    summaryAction: string,
+    direction?: 'in' | 'out' | 'none',
+    method?: string,
+): any {
+    const mode: string = getAmbientRequestClass() ? 'auto' : 'manual';
+    const hint: any = {
+        key: `${domain}.${mode}.${action}`,
+        label: `好友农场 ${detail}`,
+        summary: `好友农场 ${summaryAction}`,
+    };
+    if (method) hint.method = method;
+    if (direction) hint.direction = direction;
+    return hint;
 }
 
 let allFriendsRequests: Partial<Record<'low' | 'normal' | 'sync', Promise<any>>> = {};
@@ -163,7 +193,9 @@ export async function helpWater(friendGid: number, landIds: number[], stopWhenEx
         land_ids: landIds,
         host_gid: toLong(friendGid),
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'WaterLand', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'WaterLand', body, {
+        ledgerAttribution: friendLedgerAttribution('help', 'water', '帮好友浇水', '帮好友浇水', 'none', 'PlantService.WaterLand'),
+    });
     const reply: any = types.WaterLandReply.decode(replyBody);
     schedulerRef().updateOperationLimits(reply.operation_limits);
     if (stopWhenExpLimit) {
@@ -202,6 +234,7 @@ export async function helpFarming(friendGid: number, landIds: number[], stopWhen
     try {
         const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Farming', body, {
             expectedErrorCodes: [1001057],
+            ledgerAttribution: friendLedgerAttribution('help', 'farming', '帮好友干活', '帮好友干活', 'none', 'PlantService.Farming'),
         });
         const reply: any = types.FarmingReply.decode(replyBody);
         const results: any[] = Array.isArray(reply.results) ? reply.results : [];
@@ -271,7 +304,7 @@ export async function stealHarvest(friendGid: number, landIds: number[]): Promis
         // 1001040 已在底层标记为预期错误：不再打 `[系统] ... code=1001040 果实被人摘走` 的原始协议告警。
         const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
             expectedErrorCodes: [STEAL_GONE_CODE],
-            ledgerLabel: '偷菜收获',
+            ledgerAttribution: friendLedgerAttribution('steal', 'harvest', '偷取好友作物（被护主犬看护扣款）', '偷取好友作物', 'out', 'PlantService.Harvest'),
         });
         const reply: any = types.HarvestReply.decode(replyBody);
         schedulerRef().updateOperationLimits(reply.operation_limits);
@@ -332,7 +365,7 @@ export async function helpHarvest(friendGid: number, landIds: number[]): Promise
     try {
         const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Harvest', body, {
             expectedErrorCodes: [STEAL_GONE_CODE],
-            ledgerLabel: '密友帮收',
+            ledgerAttribution: friendLedgerAttribution('help', 'close_harvest', '密友帮收', '密友帮收', 'none', 'PlantService.Harvest'),
         });
         const reply: any = types.HarvestReply.decode(replyBody);
         schedulerRef().updateOperationLimits(reply.operation_limits);
@@ -362,7 +395,9 @@ export async function helpPlant(friendGid: number, seedId: number, landIds: numb
         host_gid: toLong(friendGid),
         reason: 2,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Plant', body, { ledgerLabel: '密友帮种' });
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'Plant', body, {
+        ledgerAttribution: friendLedgerAttribution('help', 'close_plant', '密友帮种', '密友帮种', 'none', 'PlantService.Plant'),
+    });
     const reply: any = types.PlantReply.decode(replyBody);
     schedulerRef().updateOperationLimits(reply.operation_limits);
     const confirmed = resolveCloseHelpConfirmedLandIds(reply, ids);
@@ -413,6 +448,7 @@ export async function putPlantItemsDetailed(friendGid: number, landIds: number[]
             })).finish();
             const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', method, body, {
                 expectedErrorCodes: [1001046],
+                ledgerAttribution: friendLedgerAttribution('help', method === 'PutInsects' ? 'put_insects' : 'put_weeds', '给好友放虫/放草', '给好友放虫/放草', 'none', `PlantService.${method}`),
             });
             const reply: any = ReplyType.decode(replyBody);
             schedulerRef().updateOperationLimits(reply.operation_limits);
@@ -463,7 +499,9 @@ export async function putSocialItem(friendGid: number, landId: number, itemId: n
         land_id: toLong(landId),
         item_id: toLong(itemId),
     })).finish();
-    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'PutSocialItem', body);
+    const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'PutSocialItem', body, {
+        ledgerAttribution: friendLedgerAttribution('social', 'put_item', '对好友使用社交道具', '对好友使用社交道具', 'none', 'PlantService.PutSocialItem'),
+    });
     return types.PutSocialItemReply.decode(replyBody);
 }
 

@@ -3,6 +3,7 @@ export {};
 const { getItemById, getItemImageById, getShopGoodsById } = require('../config/gameConfig');
 const { classifyMysteryReward, evaluateMysteryOffer } = require('../config/mystery-shop-policy');
 const { getServerTimeSec, toNum } = require('../utils/utils');
+const { buildLedgerAttribution } = require('../utils/ledger-attribution');
 const mallService = require('./mall');
 const mysteryShopService = require('./mystery-shop');
 const rareShopService = require('./rare-shop');
@@ -197,7 +198,21 @@ async function purchaseMallProduct(goodsIdInput: unknown, countInput: unknown, s
             throw businessError('INSUFFICIENT_BALANCE', 'Insufficient currency balance');
         }
 
-        const reply = await mallService.purchaseMallGoods(goodsId, count);
+        const mallReward = Array.isArray(goods.rewards) && goods.rewards[0] ? goods.rewards[0] : { name: `商品 #${goodsId}` };
+        const mallPrice = goods.price || { name: '货币', count: 0 };
+        const mallAmount = toNum(mallPrice.count) * count;
+        const reply = await mallService.purchaseMallGoods(goodsId, count, buildLedgerAttribution({
+            domain: 'mall',
+            defaultSource: '商城',
+            action: 'purchase',
+            goodsId,
+            detail: mallAmount > 0
+                ? `已购买「${mallReward.name}」×${count}（${mallPrice.name} ${mallAmount}）`
+                : `已购买「${mallReward.name}」×${count}`,
+            summaryAction: `购买「${mallReward.name}」`,
+            method: 'MallService.Purchase',
+            direction: 'out',
+        }));
         let catalog = null;
         try { catalog = await getMallCatalog(slotType, 0); } catch {}
         return {
@@ -297,7 +312,17 @@ async function purchaseProps(goodsIdInput: unknown, countInput: unknown, expecte
             }
             if (goods.price.balance === null || available < amount) throw businessError('INSUFFICIENT_BALANCE', `${goods.price.name}可用余额不足`);
         }
-        const reply = await require('./farm/api').buyGoods(goodsId, count, goods.price.count);
+        const propName = goods.rewards[0]?.name || `道具 #${goodsId}`;
+        const reply = await require('./farm/api').buyGoods(goodsId, count, goods.price.count, buildLedgerAttribution({
+            domain: 'farm',
+            defaultSource: '道具商店',
+            action: 'buy_props',
+            goodsId,
+            detail: `已购买「${propName}」×${rewardAmount}（${goods.price.name || '货币'} ${amount}）`,
+            summaryAction: `购买「${propName}」`,
+            method: 'ShopService.BuyGoods',
+            direction: 'out',
+        }));
         const rewards = (reply.get_items || []).map((item: any) => itemDto(item));
         const costs = (reply.cost_items || []).map((item: any) => itemDto(item)).filter((item: any) => item.count > 0);
         if (rewards.length !== 1 || rewards[0].id !== goods.rewards[0].id || rewards[0].count !== rewardAmount
@@ -386,7 +411,16 @@ async function purchaseRareShop(indexInput: unknown, countInput: unknown, expect
             itemId: slot.reward.id,
             priceId: slot.price.id,
             price: slot.price.count,
-        });
+        }, buildLedgerAttribution({
+            domain: 'rare_shop',
+            defaultSource: '稀有商店',
+            action: 'buy',
+            goodsId: slot.reward.id,
+            detail: `已购买「${slot.reward.name}」×${count}（${slot.price.name} ${amount}）`,
+            summaryAction: `购买「${slot.reward.name}」`,
+            method: 'ShopService.RefreshShopBuy',
+            direction: 'out',
+        }));
         let catalog = null;
         try { catalog = await getRareShop(); } catch {}
         return {
@@ -532,7 +566,16 @@ async function purchaseMysteryOffer(npcIdInput: unknown, options: { autoPolicy?:
             throw businessError('INSUFFICIENT_BALANCE', 'Insufficient currency balance');
         }
 
-        const reply = await mysteryShopService.buy(npcId);
+        const reply = await mysteryShopService.buy(npcId, buildLedgerAttribution({
+            domain: 'mystery_shop',
+            defaultSource: '神秘商店',
+            action: 'buy',
+            goodsId: offer.reward.id,
+            detail: `已购买「${offer.reward.name}」×${offer.reward.count}（${offer.price.name} ${offer.price.count}）`,
+            summaryAction: `购买「${offer.reward.name}」`,
+            method: 'MysteryShopService.Buy',
+            direction: 'out',
+        }));
         let shop: any;
         if (hasMysteryBuyReplyBody(reply)) {
             if (!mysteryBuyReplyMatches(reply, npcId, offer)) {

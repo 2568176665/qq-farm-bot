@@ -13,11 +13,11 @@ async function getActiveNPC(): Promise<any> {
     return types.GetActiveNPCReply.decode(replyBody);
 }
 
-async function buy(npcId: number): Promise<any> {
+async function buy(npcId: number, ledgerAttribution?: any): Promise<any> {
     const body: Uint8Array = types.MysteryShopBuyRequest
         .encode(types.MysteryShopBuyRequest.create({ npc_id: npcId }))
         .finish();
-    const { body: replyBody } = await sendMsgAsync(MYSTERY_SHOP_SERVICE, 'Buy', body, { ledgerLabel: '神秘商人购买' });
+    const { body: replyBody } = await sendMsgAsync(MYSTERY_SHOP_SERVICE, 'Buy', body, ledgerAttribution ? { ledgerAttribution } : undefined);
     return types.MysteryShopBuyReply.decode(replyBody);
 }
 

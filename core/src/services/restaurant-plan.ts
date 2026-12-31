@@ -89,18 +89,30 @@ export function selectIdleTableInstanceIds(
     return idle.slice(0, Math.max(0, limit));
 }
 
-/** 找出上架了菜品且库存低于阈值的槽位（用于决定是否需要发起补货）。 */
+/** 补货阈值百分比归一化：0–99 整数，缺省/非法按 20（默认保留本地低库存口径；0 = 不满就补）。 */
+export function normalizeRestockThresholdPercent(value: unknown): number {
+    const raw = Number(value);
+    if (!Number.isFinite(raw)) return 20;
+    return Math.max(0, Math.min(99, Math.floor(raw)));
+}
+
+/**
+ * 找出上架了菜品且库存降到补货阈值的槽位（用于决定是否需要发起补货）。
+ * 阈值 0 = 只要求不满就补；阈值 N = 库存百分比 <= N 才补；满仓永远不补。
+ */
 export function findSlotsNeedingRestock(
     slots: DishSlotDto[] = [],
-    minStockThreshold = 20,
+    thresholdPercent = 20,
 ): DishSlotDto[] {
-    const thresholdBase = Math.max(1, Number(minStockThreshold) || 20);
+    const threshold = normalizeRestockThresholdPercent(thresholdPercent);
     return (slots || []).filter(slot => {
         if (!slot || Number(slot.recipeId) <= 0) return false;
         const maxStock = Math.max(0, Number(slot.maxStock) || 0);
         if (maxStock <= 0) return false;
-        const threshold = Math.min(maxStock, Math.max(10, thresholdBase));
-        return Number(slot.stock) < threshold;
+        const stock = Math.max(0, Number(slot.stock) || 0);
+        if (stock >= maxStock) return false;
+        if (threshold === 0) return true;
+        return (stock / maxStock) * 100 <= threshold;
     });
 }
 
