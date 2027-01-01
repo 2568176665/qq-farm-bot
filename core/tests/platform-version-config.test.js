@@ -132,10 +132,18 @@ test('parallel QQ and WeChat workers select their own protocol, App ID and WASM'
     assert.equal(result[1].host.userDataPath, undefined);
     // 2026-12-01 起 QQ 与微信各自下发独立构建：文件、哈希与版本号都不同。
     assert.notEqual(result[0].build.file, result[1].build.file);
-    assert.equal(result[0].build.version, 'v3.9.0.1798455819');
-    assert.equal(result[1].build.version, 'v3.9.0.1798454949');
-    assert.equal(result[0].build.sha256, '35fc50a0e0b26b09d80dd2c3f81ee52b9396fd112a34e1981d170cf278659709');
-    assert.equal(result[1].build.sha256, '451e303b1a80d2a41304d43a5f10730d729e852740aa66bb962ad9582d867cf6');
+    assert.equal(result[0].build.version, 'v3.9.0.1798710294');
+    assert.equal(result[1].build.version, 'v3.9.0.1798709487');
+    assert.equal(result[0].build.sha256, '13134e7db06d5c55137765f658324797c0df22a304189cbfdb8b5e785863ad51');
+    assert.equal(result[1].build.sha256, 'deaaf25e9b4907d1e18ab5e618c1d0e79d776d6acb4a42edb42a5bfaf3778683');
+});
+
+test('QQ 和微信升级时迁移上一版默认值，即使旧配置保存时间较晚', () => {
+    for (const platform of ['qq', 'wx']) {
+        const result = config.resolveClientVersion('1.19.0.8_20261228', 1798735479001, platform);
+        assert.equal(result.clientVersion, '1.19.0.12_20261228');
+        assert.equal(result.clientVersionUpdatedAt, 1798735479000);
+    }
 });
 
 test('previous built-in default version migrates even when it was saved later than the new evidence time', () => {
