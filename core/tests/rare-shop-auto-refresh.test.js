@@ -184,3 +184,13 @@ test('保留基础防呆：钻石仍不参与自动购买、损坏状态文件�
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('稀有商店未开放时静默跳过巡查', async (t) => {
+    const h = makeHarness({
+        getShop: async () => { throw Object.assign(new Error('未开放'), { code: 1004015 }); },
+    });
+    t.after(() => h.cleanup());
+    const result = await h.run();
+    assert.equal(result.skipped, 'not_open');
+    assert.deepEqual(result.bought, []);
+});
