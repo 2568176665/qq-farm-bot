@@ -55,7 +55,7 @@ test('purchaseMallGoods 把归因声明随请求下发，未传时不伪造 opti
 });
 
 test('mallGoodsAttribution：动作/商品键、物品名与金币金额', async () => {
-    const hint = mall.mallGoodsAttribution({ reward_items: [{ id: 80011, count: 1 }] }, 1003, 5, 200);
+    const hint = mall.mallGoodsAttribution({ price: { id: 1001 }, reward_items: [{ id: 80011, count: 1 }] }, 1003, 5, 200);
     assert.equal(hint.key, 'mall.manual.auto_buy_fertilizer:80011');
     assert.equal(hint.method, 'MallService.Purchase');
     assert.equal(hint.direction, 'out');
@@ -78,9 +78,9 @@ test('mallGoodsAttribution：无商品明细时按化肥品类兜底，零元不
 });
 
 test('自动化入口下归因来源改为后台任务名，键位切到 auto', async () => {
-    const hint = runWithLedgerSource('商城自动', () => mall.mallGoodsAttribution({}, 1002, 3, 100));
+    const hint = runWithLedgerSource('商城自动', () => mall.mallGoodsAttribution({ price: { id: 1002 } }, 1002, 3, 100));
     assert.equal(hint.key, 'mall.auto.auto_buy_fertilizer:1002');
-    assert.equal(hint.label, '商城自动 已购买「有机化肥」×3（金币 300）');
+    assert.equal(hint.label, '商城自动 已购买「有机化肥」×3（点券 300）');
 });
 
 test('免费礼包归因：direction 为 none，不参与币种变化', async () => {
