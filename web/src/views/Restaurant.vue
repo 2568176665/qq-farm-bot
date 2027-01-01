@@ -6,6 +6,7 @@ import {
   formatNum,
   formatTime,
   isOrderDue,
+  researchProgress,
   useRestaurantCycleOptions,
   useRestaurantLoader,
   useRestaurantNow,
@@ -39,6 +40,14 @@ const expHint = computed(() => computeExpNextHint(restaurant.value))
 const dueOrderCount = computed(() => activeOrders.value.filter(o => isOrderDue(o, now.value)).length)
 const lowStockSlotCount = computed(() => overview.value?.lowStockSlotCount ?? '—')
 const researchableCount = computed(() => recipes.value.filter(r => r.status === 1).length)
+
+const activeResearch = computed(() => recipes.value.flatMap((recipe) => {
+  const progress = researchProgress(recipe, now.value)
+  if (!progress)
+    return []
+  const dish = overview.value?.dishCatalog?.find((d: any) => d.recipeId === recipe.recipeId)
+  return [{ ...progress, recipeId: recipe.recipeId, name: dish?.name || `菜品 ${recipe.recipeId}` }]
+}))
 
 const openTask = computed(() => store.activity?.openTask || null)
 const boomOrder = computed(() => store.activity?.boomOrder || null)
@@ -198,6 +207,15 @@ async function placeNewFurniture() {
             <div v-for="item in statusTiles" :key="item.key" class="ov-tile">
               <span class="ov-tile__label"><span :class="item.icon" />{{ item.label }}</span>
               <strong class="ov-tile__value">{{ item.value }}</strong>
+            </div>
+          </div>
+          <div v-for="dish in activeResearch" :key="dish.recipeId" class="mt-3 text-xs text-ink-2">
+            <div class="flex flex-wrap justify-between gap-1">
+              <span>研发中 · {{ dish.name }}（{{ dish.percent }}%）</span>
+              <span>{{ dish.remaining }}</span>
+            </div>
+            <div class="ov-exp__track">
+              <div class="ov-exp__bar" :style="{ width: `${dish.percent}%` }" />
             </div>
           </div>
           <div v-if="recent && (recent.attempts || recent.settled || recent.restock)" class="mt-3 text-xs text-ink-2 space-y-1">

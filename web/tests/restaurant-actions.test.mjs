@@ -249,3 +249,33 @@ test('切换好友丢弃迟到的课程，派遣只提交当前好友选中的�
   await panel.dispatch()
   assert.deepEqual(calls, [['study-dispatch', '/api/restaurant/study/dispatch', { friendGid: '99', courseId: 1902001 }]])
 })
+
+test('在研菜谱按服务端时间计算进度，到期仍等待确认', () => {
+  const recipe = { status: 4, researchStartMs: 1000, researchEndMs: 121000 }
+  assert.deepEqual(shared.researchProgress(recipe, 61000), { percent: 50, remaining: '剩余 1 分 0 秒' })
+  assert.equal(shared.researchProgress(recipe, 0).percent, 0)
+  assert.equal(shared.researchProgress(recipe, 122000).remaining, '已到期，等待确认')
+  assert.equal(shared.researchProgress({ ...recipe, status: 2 }, 61000), null)
+  assert.equal(shared.researchProgress({ ...recipe, researchEndMs: 0 }, 61000), null)
+})
+
+test('手动试菜按菜谱校验食材数量和重复项，失败后保留输入', async () => {
+  const calls = []
+  const store = {
+    dishCatalog: { dishes: [{ recipeId: 7, ingredientCount: 3 }] },
+    runAction: async (...args) => { calls.push(args); return null },
+  }
+  const panel = load('components/restaurant/RestaurantRecipeProgressPanel.vue', {
+    '@/stores/restaurant': { useRestaurantStore: () => store },
+    '@/stores/toast': { useToastStore: () => ({ warning() {} }) },
+    './restaurant-shared': { ...shared, useRestaurantCycleOptions: () => ({}) },
+  }, 'export { startTrial, trialRecipeId, trialMaterialIds, submitTrial }')
+  panel.startTrial({ recipeId: 7 })
+  for (const text of ['1,2', '1,1,3', '1，2，3']) {
+    panel.trialMaterialIds.value = text
+    await panel.submitTrial()
+  }
+  assert.deepEqual(calls, [['trial', '/api/restaurant/recipe/trial', { recipeId: 7, materialIds: [1, 2, 3] }]])
+  assert.equal(panel.trialRecipeId.value, 7)
+  assert.equal(panel.trialMaterialIds.value, '1，2，3')
+})

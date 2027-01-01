@@ -60,6 +60,16 @@ export function formatTime(ms: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+export function researchProgress(recipe: any, now: number) {
+  const start = Number(recipe.researchStartMs)
+  const end = Number(recipe.researchEndMs)
+  if (recipe.status !== 4 || !(end > start && start > 0))
+    return null
+  const seconds = Math.max(0, Math.ceil((end - now) / 1000))
+  const percent = Math.max(0, Math.min(100, Math.floor((now - start) * 100 / (end - start))))
+  return { percent, remaining: seconds ? `剩余 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : '已到期，等待确认' }
+}
+
 export function orderRemaining(order: any, now: number): string {
   const end = Number(order.endMs || 0)
   if (!end)

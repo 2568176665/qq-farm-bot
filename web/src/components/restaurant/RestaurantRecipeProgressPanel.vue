@@ -19,7 +19,9 @@ const options = useRestaurantCycleOptions()
 const trialRecipeId = ref<number | null>(null)
 const trialMaterialIds = ref('')
 
-const trialIngredients = computed(() => store.dishCatalog?.dishes?.find((dish: any) => dish.recipeId === trialRecipeId.value)?.candidateIngredients || [])
+const trialDish = computed(() => store.dishCatalog?.dishes?.find((dish: any) => dish.recipeId === trialRecipeId.value))
+const trialIngredients = computed(() => trialDish.value?.candidateIngredients || [])
+const requiredCount = computed(() => trialDish.value?.ingredientCount || 2)
 const recipes = computed<any[]>(() => store.overview?.recipes || [])
 const dishNameMap = computed(() => buildDishNameMap(store.dishCatalog))
 
@@ -44,17 +46,17 @@ function startTrial(r: any) {
 async function submitTrial() {
   if (!trialRecipeId.value)
     return
-  const ids = trialMaterialIds.value.split(/[,，\s]+/).map(v => Number(v.trim())).filter(v => v > 0)
-  if (ids.length !== 2) {
-    toast.warning('请填写恰好 2 个材料 item_id')
+  const ids = trialMaterialIds.value.trim().split(/[,，\s]+/).map(Number)
+  if (ids.length !== requiredCount.value || new Set(ids).size !== ids.length || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    toast.warning(`请填写 ${requiredCount.value} 个不同的食材 ID`)
     return
   }
   const res = await store.runAction('trial', '/api/restaurant/recipe/trial', { recipeId: trialRecipeId.value, materialIds: ids })
-  trialRecipeId.value = null
   if (res) {
+    trialRecipeId.value = null
     toast[res.success ? 'success' : 'info'](res.success
       ? `配方匹配成功！研究费 ${res.researchCost?.count || 0} 餐厅金币`
-      : `未匹配，已累计次数 ${res.trialProgress?.field1 || 0}`)
+      : '配方未匹配，请更换食材组合')
   }
   else if (store.actionError) {
     toast.error(store.actionError)
@@ -155,14 +157,14 @@ async function researchStep() {
         未读取到菜谱进度。
       </p>
       <p class="mt-2 text-xs text-ink-3">
-        试菜用于匹配菜谱配方（每次填 2 个食材 ID）。试菜成功后即可发起研发（会消耗餐厅金币）；每道菜的候选食材可在「菜谱目录」页签查看。
+        试菜用于匹配菜谱配方。试菜成功后即可发起研发（会消耗餐厅金币）；每道菜的候选食材可在「菜谱目录」页签查看。
       </p>
       <div v-if="trialRecipeId" class="mt-2 flex flex-wrap items-center gap-2 border border-info-border rounded-xl p-2">
-        <span class="text-xs text-ink-2">「{{ formatDishName(trialRecipeId, dishNameMap) }}」试菜食材（2 个 ID，逗号分隔）</span>
+        <span class="text-xs text-ink-2">「{{ formatDishName(trialRecipeId, dishNameMap) }}」试菜食材（{{ requiredCount }} 个不同 ID，逗号分隔）</span>
         <p v-if="trialIngredients.length" class="w-full text-xs text-ink-2">
           候选食材：{{ trialIngredients.map((item: any) => `${item.name}（${item.id}）`).join('、') }}
         </p>
-        <BaseInput v-model="trialMaterialIds" placeholder="如 40099,40065" class="w-48" />
+        <BaseInput v-model="trialMaterialIds" placeholder="用逗号分隔食材 ID" class="w-48" />
         <BaseButton size="sm" variant="primary" :loading="store.actionLoading === 'trial'" @click="submitTrial">
           提交试菜
         </BaseButton>
