@@ -194,6 +194,8 @@ function drop(key: PriorityKey, target: number) {
 .cub-priority {
   display: grid;
   gap: 8px;
+  /* 让绝对定位的读屏状态条留在弹窗内容区内，避免撑高遮罩。 */
+  position: relative;
 }
 
 .cub-priority__group,
