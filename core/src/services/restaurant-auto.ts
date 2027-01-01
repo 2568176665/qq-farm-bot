@@ -392,7 +392,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         at: Date.now(),
         created: b.createdOrders || 0,
         settled: b.settledCount || 0,
-        restock: b.restocked ? '已补货' : b.restockSkippedReason,
+        restock: b.restocked ? `已补货 ${b.restockAdded} 份，支出 ${b.restockCost} 金币` : b.restockSkippedReason,
         furniture: summary.placedFurniture?.reason,
         pendingStudy: summary.study?.pendingCount || 0,
         claimedTasks: summary.tasks.claimed.length,
@@ -400,7 +400,7 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     };
     log(
         '餐厅',
-        `餐厅自动化本轮结束：结算 ${b.settledCount || 0} 单(+${b.settledGold || 0}金/+${b.settledExp || 0}经验)、建单 ${b.createdOrders || 0}、补货${b.restocked ? '成功' : '未执行'}、清自己垃圾 ${b.cleanedTrash || 0}${summary.errors.length ? `、异常 ${summary.errors.length}` : ''}`,
+        `餐厅自动化本轮结束：结算 ${b.settledCount || 0} 单(+${b.settledGold || 0}金/+${b.settledExp || 0}经验)、建单 ${b.createdOrders || 0}、补货${b.restocked ? `${b.restockAdded} 份` : b.restockSkippedReason || '未执行'}、清自己垃圾 ${b.cleanedTrash || 0}${summary.errors.length ? `、异常 ${summary.errors.length}` : ''}`,
         { module: 'restaurant', result: summary.errors.length ? 'warn' : 'ok', summary },
     );
     return { ...summary, run: lastRun };

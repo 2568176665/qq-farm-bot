@@ -310,7 +310,7 @@ message ResearchTimer {
     uint32 viewed_or_state_flag = 4; // 研究完成未读阶段的 {4:1}
 }
 message TrialProgress {
-    uint32 field_1 = 1;          // 试菜进度计数 1..3
+    uint32 field_1 = 1;          // 试菜进度原始值，含义未确认，不能直接当作尝试次数
     uint32 field_2 = 2;          // 试菜通过标志 1
 }
 

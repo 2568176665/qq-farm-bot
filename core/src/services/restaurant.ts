@@ -387,7 +387,9 @@ async function trialRecipe(recipeId: number | string, materialItemIds: Array<num
     const rid = Number(recipeId);
     const mats = (materialItemIds || []).map(m => Number(m)).filter(m => Number.isSafeInteger(m) && m > 0);
     if (!Number.isSafeInteger(rid) || rid <= 0) throw new Error('菜品 recipe_id 无效');
-    if (mats.length !== 2) throw new Error('试菜（配方匹配）每次需恰好 2 个材料 ID（抓包实测均为 2 个）');
+    const required = toNum(cfg.getRestaurantDishConfig(rid)?.ingredient_count) || 2;
+    if (mats.length !== required || new Set(mats).size !== required)
+        throw new Error(`试菜需 ${required} 个不同的食材 ID`);
     const reply = await rpc(RECIPE_SERVICE, 'TrialRecipe', 'RestaurantTrialRecipeRequest', {
         recipe_id: rid,
         material_item_ids: mats,
@@ -1037,6 +1039,7 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
         ok: true,
         available: true,
         restocked: false,
+        restockAdded: 0,
         restockCost: 0,
         restockSkippedReason: '',
         settledCount: 0,
@@ -1073,18 +1076,37 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
             try {
                 const bag = await getRestaurantBag();
                 goldBalance = bag.currencies.restaurantGold;
-            } catch { /* 读不到余额时谨慎起见仍允许一次尝试或按网络缓存 */ }
-            if (goldBalance !== null && goldBalance < minRestockGold) {
-                summary.restockSkippedReason = `餐厅金币 ${goldBalance} 低于保底阈值 ${minRestockGold}，暂停自动补货`;
+            } catch { /* 余额未知时跳过本轮补货，仍继续结算。 */ }
+            // restock_all 会补齐全部已上架槽位，不能只按触发阈值的槽位估价。
+            let estimate = 0;
+            for (const slot of currentSlots) {
+                if (!slot.recipeId || slot.stock >= slot.maxStock) continue;
+                const price = String(cfg.getRestaurantDishConfig(slot.recipeId)?.buy_price || '').match(/^1034:(\d+)$/);
+                if (!price) {
+                    estimate = NaN;
+                    break;
+                }
+                estimate += Number(price[1]) * (slot.maxStock - slot.stock);
+            }
+            if (goldBalance === null || !Number.isSafeInteger(estimate) || goldBalance < minRestockGold + estimate) {
+                summary.restockSkippedReason = goldBalance === null ? '餐厅金币余额未知，跳过补货'
+                    : !Number.isSafeInteger(estimate) ? '补货单价未知，跳过补货'
+                    : `餐厅金币 ${goldBalance} 不足以支付全补预估 ${estimate} 并保留 ${minRestockGold}`;
                 summary.skippedReasons.push(summary.restockSkippedReason);
             } else {
                 try {
                     const r = await restockDishAll();
-                    summary.restocked = true;
-                    summary.restockCost = r.cost ? r.cost.count : 0;
-                    if (r.slots.length) {
-                        const bySlot = new Map(r.slots.map((s: any) => [s.slotId, s.stock]));
-                        currentSlots = currentSlots.map((s: any) => bySlot.has(s.slotId) ? { ...s, stock: bySlot.get(s.slotId)! } : s);
+                    summary.restockCost = r.cost?.id === RESTAURANT_GOLD_ITEM_ID ? r.cost.count : 0;
+                    currentSlots = currentSlots.map((slot: any) => {
+                        const updated = r.slots.find((s: any) => s.slotId === slot.slotId && s.recipeId === slot.recipeId);
+                        if (!updated || updated.stock <= slot.stock) return slot;
+                        summary.restockAdded += updated.stock - slot.stock;
+                        return { ...slot, stock: updated.stock };
+                    });
+                    summary.restocked = summary.restockAdded > 0;
+                    if (!summary.restocked) {
+                        summary.restockSkippedReason = '补货回包未确认库存增量';
+                        summary.skippedReasons.push(summary.restockSkippedReason);
                     }
                 } catch (err: any) {
                     summary.restockSkippedReason = `补货失败: ${err?.message || err}`;
@@ -1116,8 +1138,8 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
     // 3. 空闲餐桌建单（只在布局存在已验证餐桌实例时进行）
     if (create && maxCreate > 0) {
         const idleTables = plan.selectIdleTableInstanceIds(detail.furnitures, currentOrders, plan.TABLE_FURNITURE_ITEM_ID, maxCreate);
-        // 库存为 0 的槽位较多时少建单，避免扣库存失败
-        let cursor = plan.nextOrderCountParam(currentOrders);
+        // 即使本轮已结清全部订单，也保留进入本轮时见过的最高计数。
+        let cursor = plan.nextOrderCountParam(detail.activeOrders);
         for (const tableId of idleTables) {
             try {
                 summary.createAttempts++;
@@ -1129,12 +1151,15 @@ async function runRestaurantBusinessCycle(options: Record<string, any> = {}): Pr
                     const done = new Set(r.settled.map((s: any) => s.orderId));
                     currentOrders = currentOrders.filter((o: any) => !done.has(o.orderId));
                 }
-                if (r.createdOrder) {
-                    summary.createdOrders += 1;
-                    currentOrders.push(r.createdOrder);
-                    cursor += 2;
-                }
                 if (r.slots.length) currentSlots = r.slots;
+                const order = r.createdOrder;
+                if (!order?.orderId || order.tableInstanceId !== tableId || currentOrders.some((o: any) => o.orderId === order.orderId)) {
+                    summary.skippedReasons.push(`餐桌 ${tableId} 建单未确认，暂停本轮接单`);
+                    break;
+                }
+                summary.createdOrders++;
+                currentOrders.push(order);
+                cursor = plan.nextOrderCountParam([order], cursor);
             } catch (err: any) {
                 summary.skippedReasons.push(`餐桌 ${tableId} 建单失败: ${err?.message || err}`);
                 break; // 建单被拒（如库存不足）时停止本轮继续建单
@@ -1277,6 +1302,19 @@ function getNextLevelExp(level: number): number {
     return next ? toNum(next.exp) : 0;
 }
 
+// 各账号独立 worker 内只记录服务端明确判定失败的组合，网络异常不消耗候选。
+const failedTrials = new Map<number, Set<string>>();
+const researchQuotes = new Map<number, number>();
+
+function* ingredientSets(pool: number[], count: number, start = 0, picked: number[] = []): Generator<number[]> {
+    if (picked.length === count) {
+        yield picked;
+        return;
+    }
+    for (let i = start; i <= pool.length - (count - picked.length); i++)
+        yield* ingredientSets(pool, count, i + 1, [...picked, pool[i]]);
+}
+
 /**
  * 菜谱研发状态机（综合本地抓包与 yinyouzhu/7hgyk 社区实现）：
  * 本地抓包实证：试菜匹配成功(TrialRecipeReply.success=1)后调 ResearchRecipe 即进入 status=4，
@@ -1284,13 +1322,12 @@ function getNextLevelExp(level: number): number {
  * 社区实现另有 RevealRecipe 步骤；本函数提供可选手动入口，自动循环只用本地实证路径：
  *   1) status=4 且 end_ms <= now + skew：调 markRecipeViewed([id]) 确认完成（免费、幂等）；
  *   2) 无进行中研发（status=4 且 end_ms 未到）时：优先对 trialPassed=true 的 status=1 菜品发 ResearchRecipe；
- *      若未通过试菜且开启 trial 开关，用候选食材 + trialProgress 已命中提示做有限次数（<=2 次/轮）试菜，
+ *      若未通过试菜且开启 trial 开关，按候选食材组合试菜（默认 2 次/轮），
  *      匹配成功立即发起 ResearchRecipe。
- * 花费保护：发起研究前检查 1034 余额 >= max(cost, minGold)，余额不足直接跳过。
+ * 花费保护：发起研究前检查 1034 余额 >= cost + minGold，余额不足直接跳过。
  */
 async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun?: number; autoTrial?: boolean } = {}): Promise<any> {
     const summary: any = { ok: true, markedViewed: [] as number[], trialed: 0, matchedTrial: 0, startedRecipeId: 0, reason: '' };
-    const detail = await getRestaurant();
     const currentGold = async (): Promise<number> => {
         try { return (await getRestaurantBag()).currencies.restaurantGold; }
         catch {
@@ -1328,44 +1365,48 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
     // 3) 并发位：抓包 cfg field_1=5000/500 与 param_1=3，保守最多同时推进 1 个新研究，保证串行稳定
     const candidates = list
         .filter((r: any) => r.status === 1)
-        .sort((a: any, b: any) => b.recipeId - a.recipeId);
+        .sort((a: any, b: any) => Number(b.trialPassed) - Number(a.trialPassed) || b.recipeId - a.recipeId);
     for (const cand of candidates) {
         const dishId = cand.recipeId;
         const researchKey = 'research:' + dishId;
         if (coolingDown(researchKey)) continue;
         let matched = false;
-        const cost = cfg.getDishResearchCost1034(dishId);
+        let cost = researchQuotes.get(dishId) ?? cfg.getDishResearchCost1034(dishId);
         if (!cand.trialPassed && options.autoTrial !== false) {
             const dish = cfg.getRestaurantDishConfig(dishId);
             const need = toNum(dish?.ingredient_count);
-            const pool: number[] = String(dish?.candidate_ingredients || '').split(';').map(Number).filter(Boolean);
-            if (need > 0 && need <= 3 && pool.length >= need) {
-                const maxTrial = Math.max(0, Math.min(3, Number(options.maxTrialPerRun ?? 2) || 0));
-                const tried = new Set<string>();
-                for (let attempt = 0; summary.trialed < maxTrial && attempt < maxTrial; attempt++) {
-                    // 确定性轮转 + 已试偏移去重
-                    const offset = (cand.trialField1 * 2 + attempt) % pool.length;
-                    const picked: number[] = [];
-                    for (let i = 0; picked.length < need && i < pool.length * 2; i++) {
-                        const id = pool[(offset + i * 3 + attempt) % pool.length];
-                        if (!picked.includes(id)) picked.push(id);
-                    }
-                    const key = [...picked].sort((a, b) => a - b).join(',');
-                    if (picked.length < need || tried.has(key)) continue;
-                    tried.add(key);
-                    try {
-                        const t = await trialRecipe(dishId, picked);
-                        summary.trialed += 1;
-                        if (t?.success) {
-                            matched = true;
-                            summary.matchedTrial += 1;
-                            break;
+            const pool = [...new Set(String(dish?.candidate_ingredients || '').split(';').map(Number).filter(id => id > 0))];
+            if (need < 2 || need > 4 || pool.length < need) continue;
+            const maxTrial = Math.max(0, Math.min(3, Number(options.maxTrialPerRun ?? 2) || 0));
+            const failed = failedTrials.get(dishId) || new Set<string>();
+            for (const picked of ingredientSets(pool, need)) {
+                if (summary.trialed >= maxTrial) break;
+                const key = picked.join(',');
+                if (failed.has(key)) continue;
+                summary.trialed++;
+                try {
+                    const t = await trialRecipe(dishId, picked);
+                    if (t.success) {
+                        failedTrials.delete(dishId);
+                        matched = true;
+                        summary.matchedTrial++;
+                        if (t.researchCost) {
+                            cost = t.researchCost.id === RESTAURANT_GOLD_ITEM_ID ? t.researchCost.count : 0;
+                            researchQuotes.set(dishId, cost);
+                            if (cost <= 0) {
+                                summary.reason = '研发报价无法确认，暂停研发';
+                                return summary;
+                            }
                         }
-                    } catch {
-                        summary.trialed += 1;
+                        break;
                     }
-                    await sleepMs(150);
+                    failed.add(key);
+                    failedTrials.set(dishId, failed);
+                } catch (err: any) {
+                    summary.reason = `试菜失败：${err?.message || err}`;
+                    return summary;
                 }
+                if (summary.trialed < maxTrial) await sleepMs(150);
             }
         }
 
@@ -1374,6 +1415,7 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
         const freshOverview = await getRecipeProgress().catch(() => overview);
         const fresh = (freshOverview.recipes || []).find((r: any) => r.recipeId === dishId) || cand;
         if (fresh.status !== 1 || (!fresh.trialPassed && !matched)) continue;
+        if (cost <= 0) continue;
         const balance = await currentGold();
         if (balance < minGold || (cost > 0 && balance < cost + minGold)) {
             summary.reason = `餐厅金币 ${balance} 不足（需研发 ${cost} + 保底 ${minGold}）`;
@@ -1381,6 +1423,7 @@ async function runRecipeResearchStep(options: { minGold?: number; maxTrialPerRun
         }
         try {
             const r = await researchRecipe(dishId);
+            researchQuotes.delete(dishId);
             summary.startedRecipeId = dishId;
             summary.cost = r.cost;
             summary.reason = `已发起研发菜品 ${dishId}`;

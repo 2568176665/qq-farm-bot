@@ -55,12 +55,12 @@
 | `RestaurantService.MarkRedDot` 等只读/红点 | 见 proto | 红点类写操作不参与自动化 |
 | `RestaurantOrderService.ProcessOrders` 模式 A（接单） | `{create:{table_instance_id, count_param}, client_ts_ms}`（抓包 `0a05088c0110031200...`） | `created_order`；`count_param` 实测 3~81 单调递增 |
 | `RestaurantOrderService.ProcessOrders` 模式 B（结算） | `{order_ids:[...], client_ts_ms}`，逐笔发与官方一致 | `repeated settled {order_id, table_instance_id, main_recipe_id, gold_gain, exp_gain}`；订单 5s/25s 级到期 |
-| `RestaurantOrderService.RestockDish` 单槽 | `{one:{slot_id, recipe_id, count}}` | 更新后的 `slots` + `cost`（实扣 `1034`） |
-| `RestaurantOrderService.RestockDish` 全补 | `{restock_all:{}}`（线格式 `12 00`） | 返回多个槽位快照 + 扣款 |
-| `RestaurantOrderService.ReplaceDish` | `{slot_id, recipe_id}` | `slot`；换菜受已掌握菜谱约束 |
-| `RestaurantOrderService.GetAllRecipeProgress` | 空 | 全量菜谱进度：状态 `1` 可试菜/待研究、`2` 已掌握、`4` 研究中；`trial_passed=8` |
-| `RestaurantOrderService.TrialRecipe` | `{recipe_id, material_item_ids:[2 个]}`（packed） | 成功时回 `{success:1, research_cost:{1034,cost}}`，本步不扣款；失败回显 |
-| `RestaurantOrderService.ResearchRecipe` | `{recipe_id}` | 扣 `cost` 并进入研究计时（10s/60s/300s 级） |
+| `RestaurantRecipeService.RestockDish` 单槽 | `{one:{slot_id, recipe_id, count}}` | 更新后的 `slots` + `cost`（实扣 `1034`） |
+| `RestaurantRecipeService.RestockDish` 全补 | `{restock_all:{}}`（线格式 `12 00`） | 返回多个槽位快照 + 扣款 |
+| `RestaurantRecipeService.ReplaceDish` | `{slot_id, recipe_id}` | `slot`；换菜受已掌握菜谱约束 |
+| `RestaurantRecipeService.GetAllRecipeProgress` | 空 | 全量菜谱进度：状态 `1` 可试菜/待研究、`2` 已掌握、`4` 研究中；`trial_passed=8` |
+| `RestaurantRecipeService.TrialRecipe` | `{recipe_id, material_item_ids:[按菜谱配置]}`（packed） | 成功时回 `{success:1, research_cost:{1034,cost}}`，本步不扣款；失败回显 |
+| `RestaurantRecipeService.ResearchRecipe` | `{recipe_id}` | 扣 `cost` 并进入研究计时（10s/60s/300s 级） |
 | `RestaurantBuildService.GetBuildInventory` / `PreviewSaveLayout` / `SaveLayout` | 布局编辑载荷；**SaveLayout 请求无 `item_id`**，用 `instance_id` | 每次只提交单件家具增量；自动化先 `PreviewSaveLayout` 再 `SaveLayout`，并先读布局确认未摆放 |
 | `RestaurantStaffService` 系列 | `HireStaff{param:{field_1:1, hire_option_id, post_type, candidate_id}}`（抓包 `0a080801180120023012`） | 扣 `1034`（6h 档 336，`duration_sec=21600`）；`candidate_id` = `StaffCandidate.npc_candidate_id`，好友候选人无此字段不自动雇 |
 | `RestaurantStudyService` 系列 | 好友可选课程 | 外派学艺：受托方 300 秒；奖励预览与结束时间见回包 |
@@ -116,7 +116,7 @@
 | 仓库 | 餐厅提交 | 参考内容 | 本地采纳情况 |
 | --- | --- | --- | --- |
 | `7hgyk/qq-farm-bot-render` | `d8f6c13` 餐厅全功能适配：1.19.0.2 场景、玩法界面与自动化 | 完整 `restaurantpb.proto`（208 消息）、`RestaurantLevel/Dish/Cuisine/Ingredient/Furniture` 等官方静态配置表、活动领奖 `ot=83`（field 183 里程碑）与 `ot=110`（field 210 餐厅相聚邀请礼）、研究/偷师/工资领取逻辑 | **部分移植**：静态配置表落盘到 `core/src/gameConfig/RSTRestaurant*.json`；`ItemInfo.json` 补齐 257 个新物品（含 1034 美食金币/1035 时钟/1036 厨神券/80041 小份外卖等官方名称）；补充 `ot=83`/`ot=110` 领奖、菜谱目录、菜系切换/家具升级等手动协议入口；升级经验阈值修正为官方表的 7000/15000/27000（替代先前按抓包时点反推的 18304/30024 近似值） |
-| `yinyouzhu/qq-farm-bot-custom` | `f8b5bbb` fix(restaurant): 全量扫描好友可偷师菜品并按等级从高到低择优派遣 | 单文件 `restaurant.ts`（2892 行）与 `restaurant-automation.ts`、`RestaurantScene.vue` 等前端组件 | **部分移植**：参考其学艺到期 `RecallStudy`/`PayStudyTuition`、菜品自动上架优化（按槽位 kind 区分主菜与配餐，避免同前缀误判）、候选食材试菜（结合 `trialProgress.field_1` 已命中位置 + 候选池轮转 + 去重，限 2 次/轮）并受 1034 保底保护 |
+| `yinyouzhu/qq-farm-bot-custom` | `f8b5bbb` fix(restaurant): 全量扫描好友可偷师菜品并按等级从高到低择优派遣 | 单文件 `restaurant.ts`（2892 行）与 `restaurant-automation.ts`、`RestaurantScene.vue` 等前端组件 | **部分移植**：参考其学艺到期 `RecallStudy`/`PayStudyTuition`、菜品自动上架优化（按槽位 kind 区分主菜与配餐，避免同前缀误判）、候选食材试菜（按菜谱所需数量枚举不同食材，默认每轮最多 2 次）并受 1034 保底保护 |
 
 **明确不采纳的社区做法（避免与本地抓包实证冲突或伤及农场挂机）**：
 
@@ -135,7 +135,7 @@
 1. 读 `RestaurantService.GetRestaurant`（未开店则直接跳过并记录原因）。
 2. `placeNewFurnitureAuto`：发现 `NewBuildFurniture` 时先 `PreviewSaveLayout` 校验，再 `SaveLayout` 单件增量，先读布局确认未摆放。
 3. `runRestaurantBusinessCycle`：补货 → 结算到期订单 → 空闲餐桌接单 → 清自家垃圾。
-   - 补货受 `restaurant_auto_min_gold`（默认 2000）保底，余额不足不补；`findSlotsNeedingRestock` 只补上架且库存不足的槽位。
+   - 低库存触发一键全补，按所有上架槽位的缺口和 `buy_price` 预估费用，预留 `restaurant_auto_min_gold`（默认 2000）。余额或单价未知时跳过。仅同槽同菜品库存增加才计入补货份数，支出按回包统计。
    - 结算用 `selectDueOrderIds` 加 10s 服务端时钟容差，逐笔发。
    - 接单用 `selectIdleTableInstanceIds`（必须 `item_id=18010001` 且未被占用），`nextOrderCountParam` 取当前最大值 +2。
 4. 读三活动快照：仅当存在可领时才调用（开业大吉 `ot=82`；爆单免费轨 `ot=76`，`countClaimableFreeBoomTiers` 只看 `track_id=1`）。开业任务、里程碑和爆单免费轨分别处理失败，里程碑优先复用开业领奖回包中的进度。餐厅相聚邀请礼由独立开关控制。
@@ -162,8 +162,8 @@
 
 - 未捕获「未开店」时 `GetRestaurant` 的回包，所以不提供自动创建餐厅；`/api/restaurant/create` 仅在已有实证字段时可用，默认不自动触发。
 - 餐厅相聚领奖、开业大吉里程碑领奖、时钟消耗 RPC 均未见抓包，不实现自动调用。
-- 试菜材料组合空间大，仅支持面板手动填 2 个 material item_id 提交，不做自动盲试。
-- 雇工/研究消耗餐厅金币，自动化默认只覆盖补货（有保底）；雇工、研究、学艺由面板/API 手动触发。
+- 手动和自动试菜按静态菜谱选择 2～4 种不同食材。实机试菜样本只确认过 2 种，3～4 种仍需实测。自动试菜在当前账号进程内跳过已失败组合，重启后重置。
+- 自动研发优先处理已通过试菜的菜品，按试菜回包报价或静态研究费预留金币保底。概览按服务端起止时间展示进度，到期后等待服务端确认。
 
 ## 7. 未确认字段与保留策略
 
