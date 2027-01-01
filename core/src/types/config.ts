@@ -103,9 +103,12 @@ export interface AutomationConfig extends RanchAutomationConfig {
   restaurant_auto_speed_research?: boolean;
   restaurant_auto_replace_dish?: boolean;
   restaurant_auto_use_takeout?: boolean;
+  restaurant_auto_use_medium_takeout?: boolean;
+  restaurant_auto_use_large_takeout?: boolean;
   restaurant_auto_hire?: boolean;
   restaurant_auto_reassign?: boolean;
   restaurant_auto_recall_study?: boolean;
+  restaurant_auto_claim_wages?: boolean;
   restaurant_auto_mooch?: boolean;
   restaurant_auto_claim_wage?: boolean;
   restaurant_auto_clean_social_items?: boolean;

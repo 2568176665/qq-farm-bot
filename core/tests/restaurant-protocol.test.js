@@ -5,6 +5,17 @@ const protobuf = require('protobufjs');
 
 const hex = (value) => Buffer.from(String(value || ''), 'hex');
 
+test('ProcessOrders 现场回包：区分餐桌实例与客流计数，按服务端时间结算', async () => {
+    const { processOrdersReply } = await loadRestaurantTypes();
+    const { toActiveOrderDto } = require('../dist/services/restaurant-wire');
+    // 001233 和 001237 的订单字段，省略库存与同步信息。
+    const created = processOrdersReply.decode(hex('0a1f08d73b10b10118a3937420fcfe73288efb8f94ad3430b6be9194ad3438be01'));
+    const order = toActiveOrderDto(created.created_order);
+    assert.deepEqual([order.tableInstanceId, order.countParam, order.endMs - order.startMs], [177, 190, 25000]);
+    const [paid] = processOrdersReply.decode(hex('1a1408d33b10be0118a3937420be0228e40130fcfe73')).settled;
+    assert.deepEqual([paid.order_id, paid.gold_gain, paid.exp_gain], [7635, 318, 228]);
+});
+
 /**
  * 餐厅玩法（1.19.0.2_20261228）协议与自动化决策回归。
  *
@@ -190,6 +201,16 @@ test('餐厅活动 Operate 请求字段号：开业大吉 182 / 爆单 200 / 餐
     assert.ok(reunion.toString('hex').includes('9a0d'));
     const decodedReunion = types.operateRequest.decode(reunion);
     assert.ok(decodedReunion.reunion_query);
+});
+
+test('开业里程碑实包一次领取两档', async () => {
+    const { operateRequest } = await loadOtherTypes();
+    const body = operateRequest.encode({ activity_id: 2026122801, operate_type: 83, task_tier_claim: { tier_id: 0 } }).finish();
+    assert.equal(Buffer.from(body).toString('hex'), '08b1dc90c6071053ba0b020800');
+    const response = operateRequest.root.lookupType('gamepb.activitypb.TaskTierClaimRsp')
+        .decode(hex('0a020607120708added008100112090895a88eb5a0051001'));
+    assert.deepEqual(response.claimed_tier_ids.map(Number), [6, 7]);
+    assert.equal(response.awards.length, 2);
 });
 
 test('社区参考实现补充消息编解码：ot=83 里程碑(183) 与 ot=110 邀请礼(210)', async () => {

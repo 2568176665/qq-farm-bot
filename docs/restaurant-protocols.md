@@ -28,7 +28,7 @@
 | 餐厅点券 | 物品 `1036` | 商城定价货币，区别于农场点券 `1002` 与钻石 `1004` |
 | 餐厅经验 | 物品 `1104` | 只增不减，与 `RestaurantBase.total_exp` 逐点相等 |
 | 餐厅等级 | `RestaurantBase.level` | 升级阈值 `1200/7000/18304/30024/58907/97825`（Lv2~Lv7）；好友店 Lv11 对应 `761501` |
-| 外卖道具 | `80041 / 80042 / 80043` | 小/中/大份外卖；自家使用 `80041` 回 `use_config_id=27` |
+| 外卖道具 | `80041 / 80042 / 80043` | 小、中、大份自家使用的 `use_config_id` 分别为 27、28、29。UseReply 字段 102 返回实际使用量、售出份数、金币和经验。 |
 | 好友互动道具 | `390001 / 6021 / 6022` | 使用后 `use_config_id` 分别 `39000106 / 602106 / 602206` |
 | 餐厅道具页签 | `tab_id = 12`（`GetBagTab` 页签 `10 餐厅道具`） | `GetBagTab(req #1=3)` 只返回页签摘要；实体列表走 `ItemService.GetBag(global_scene_id=3)` |
 
@@ -105,7 +105,7 @@
 
 | 活动 | group / child | `operate_type` | 请求载荷字段 | 数据字段 | 结论 |
 | --- | --- | --- | --- | --- | --- |
-| 开业大吉 | `2026122800` / `2026122801` | `82` | field 182 `OpenTaskClaimReq{task_id:0}` = 一键领全部可领任务（每次 +10 点） | `Data.124 = OpenTaskBody{tasks=1(24 项), points=2, milestones=3(11 项)}` | 任务项 `state`：1 进行中 / 2 可领 / 3 已领 / 4 未开放；`field 7`=天数分组 1..8；回包顶层 182 = `{claimed_task_ids=1, awards=2}`。里程碑（`ot=83` field 183）本抓包未命中，已参考社区实现补充手动 API 与默认关闭开关 |
+| 开业大吉 | `2026122800` / `2026122801` | `82` | field 182 `OpenTaskClaimReq{task_id:0}` = 一键领全部可领任务（每次 +10 点） | `Data.124 = OpenTaskBody{tasks=1(24 项), points=2, milestones=3(11 项)}` | 任务项 `state`：1 进行中 / 2 可领 / 3 已领 / 4 未开放；`field 7`=天数分组 1..8；回包顶层 182 = `{claimed_task_ids=1, awards=2}`。里程碑（`ot=83` field 183）已实测 tier_id=0 批量领取，默认关闭 |
 | 爆单计划 | `2026123000` / `2026123001` | `76`（领免费轨） / `101`（无收益同步，不用） | field 200 `BoomOrderTrackClaimReq{param_1:0}`；field 202 `BoomOrderSyncReq` | `data.122 = BoomOrderData{4:积分, 9:{1,2}, 10:repeated Track{1:track_id,2:unlocked,3:repeated Tier(45),4:level}}` | `Tier{1:tier_id,2:{1:"积分",2:cur,3:(tier_id-1)*250,4:reached},3:rewards,4:state(1/2/3),7:claimed_flag,8:track_id,9:reached_level_flag}`。**只有免费轨 `track_id=1` 领奖；未解锁进阶轨也会显示 `state=2` 需过滤** |
 | 餐厅相聚 | `2026122900` / `2026122901` | `111`（查询） | field 211 `ReunionQueryReq{}` | `data.131 = RestaurantReunionData{1:invited,2:30 tiers(无 state),3:2 group_gifts(duration 604800)}` | 本抓包仅抓到查询 `ot=111`；`ot=110`（field 210 邀请礼领奖）参考 `7hgyk` 实现作为可选入口，默认关闭 |
 
@@ -122,7 +122,8 @@
 
 1. **整体切换 `PlayerSceneLogin(3)`**：两个社区实现都会临时登录场景 3、结束后再切回原场景（`loginGameScene(1)`）。本地农场挂机依赖主场景在线状态，且抓包已证实餐厅管理 RPC 是账号级接口（不切场景即可调用），故**坚持不切换农场主场景**。
 2. **订单请求改用 `place_id` 座位号 1..N**：`7hgyk` 把 `ProcessOrders` 请求 field 1 子消息解释为 `{place_id, client_order_id}` 并传 1..N。本地 24 次建单抓包 field 1 子消息 field 1 全部是已摆放餐桌 `item_id=18010001` 的 `PlacedFurniture.instance_id`（140/99/177/178/179），而订单回包字段 2 同样为餐桌实例 ID。故**坚持本地抓包实证的 `table_instance_id`**，社区座位号解释未作为默认逻辑。
-3. **未抓包的 `MoochDish` / `ot=83` / `ot=110` / 自动研发 / 自动使用外卖**：只做可选开关或手动 API 入口，全部**默认关闭**并在设置页明确标注“本场抓包未直接命中对应 cmd”。餐厅相聚 `ot=111` 仍是本抓包实证查询；`ot=110` 仅来自 `7hgyk` 源码，回包按 field 210 容错解析（若服务端未下发则返回空奖励）。
+3. **待验证的 `MoochDish` / `ot=110` / 自动研发**：默认关闭。餐厅相聚本次观察到 `ot=111` 和 `ot=113`，没有确认邀请礼领取。
+4. **装修预览**：`PreviewSaveLayoutReply.result` 的字段 1 可包含多件家具。预览和保存回包的顶层字段 2 均出现物品 1034、数量 20800。单件摆放遇到正金额或预览缺少目标实例时不发送保存请求。
 4. **不整文件覆盖 `restaurant.ts` / `restaurantpb.proto`**：社区 proto 把订单回包 field 1 当 `accepted_orders`、field 3 当 `receipts`，字段号虽巧合同构，但 `RestaurantDetail` 字段名差异大（`main_slot` vs `main_slots`）；整文件替换会破坏本地已验证的 DTO、测试与面板。因此保持本地模块边界，仅增量添加协议消息与服务函数。
 5. **完整好友偷师遍历未做成默认自动项**：`yinyouzhu` 每轮遍历全部好友调 `GetStudyCandidates` + `EnterScene` 开销大，本地仅补充`runStudyMaintenance`（召回到期学艺）与手动 `dispatchStudy`。
 
@@ -146,6 +147,7 @@
 
 - `restaurant_auto_enabled = false`
 - `restaurant_auto_claim_tasks = true`（受餐厅总开关控制，独立于农场任务开关）
+- 小、中、大份外卖分别由 `restaurant_auto_use_takeout`、`restaurant_auto_use_medium_takeout`、`restaurant_auto_use_large_takeout` 控制，均默认关闭。每轮从小到大选首个已开启且有库存的规格，最多使用 5 个。回包未确认消耗时停止本轮外卖操作。
 - `restaurant_auto_interval_minutes = 3`（1~1440）
 - `restaurant_auto_settle_orders / create_orders / restock = true`
 - `restaurant_auto_min_gold = 2000`（0~1e8），补货与雇佣共用保底。
@@ -161,7 +163,8 @@
 未确认/风险：
 
 - 未捕获「未开店」时 `GetRestaurant` 的回包，所以不提供自动创建餐厅；`/api/restaurant/create` 仅在已有实证字段时可用，默认不自动触发。
-- 餐厅相聚领奖、开业大吉里程碑领奖、时钟消耗 RPC 均未见抓包，不实现自动调用。
+- 2027-01-02 实测开业里程碑使用 `ot=83`，field 183 的 `tier_id=0` 一次领取第 6、7 档。餐厅相聚领奖、时钟消耗本次未验证。
+- `restaurant_auto_claim_wages` 默认关闭。兼职记录位于 `GetEmployOverviewReply.2.3`，仅选结束时间（6，秒）已到且状态（9）为 2 的记录。将编号（1，uint64）去重后批量发给 `ClaimWage`，回包字段 1 确认编号，字段 2 为美食金币。实测 4 笔合计 42543，领取后状态为 3。
 - 手动和自动试菜按静态菜谱选择 2～4 种不同食材。实机试菜样本只确认过 2 种，3～4 种仍需实测。自动试菜在当前账号进程内跳过已失败组合，重启后重置。
 - 自动研发优先处理已通过试菜的菜品，按试菜回包报价或静态研究费预留金币保底。概览按服务端起止时间展示进度，到期后等待服务端确认。
 

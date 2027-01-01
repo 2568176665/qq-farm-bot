@@ -35,10 +35,12 @@ const RESTAURANT_EXP_ITEM_ID = 1104;      // 餐厅累计经验
 const SMALL_TAKEOUT_ITEM_ID = 80041;      // 小份外卖
 
 // 抓包实证的 ItemService.Use target.use_config_id：
-//   80041 在自家餐厅使用 = 27（中份/大份 use_config_id 未抓到，不臆造）；
+//   自家小、中、大份外卖分别使用 27、28、29。
 //   390001 / 6021 / 6022 在好友餐厅使用分别为 39000106 / 602106 / 602206。
 const KNOWN_USE_CONFIG_IDS: Record<number, number> = {
     80041: 27,
+    80042: 28,
+    80043: 29,
     390001: 39000106,
     6021: 602106,
     6022: 602206,
@@ -130,6 +132,18 @@ function restaurantTaskList(info: any) {
 async function getRestaurantTasks() {
     const { task_info } = await rpc(TASK_SERVICE, 'TaskInfo', 'TaskInfoRequest', { global_scene_id: RESTAURANT_SCENE_ID }, 'TaskInfoReply');
     return restaurantTaskList(task_info);
+}
+
+async function claimRestaurantDailyTasks(tasks: ReturnType<typeof restaurantTaskList>) {
+    const ids = tasks.filter(t => t.canClaim && t.daily && plan.isRestaurantTaskId(t.id)).map(t => t.id);
+    if (!ids.length) throw new Error('当前无可领取的餐厅每日任务');
+    const reply = await rpc(TASK_SERVICE, 'BatchClaimTaskReward', 'BatchClaimTaskRewardRequest',
+        { ids }, 'BatchClaimTaskRewardReply', '餐厅每日任务领奖');
+    const updated = restaurantTaskList(reply.task_info);
+    return {
+        confirmed: ids.filter(id => updated.some(t => t.id === id && t.claimed)),
+        awards: rewardItems([...(reply.items || []), ...(reply.compensated_items || [])]),
+    };
 }
 
 async function claimRestaurantTask(id: number, snapshot?: ReturnType<typeof restaurantTaskList>) {
@@ -519,23 +533,37 @@ function resolveUseConfigId(itemId: number, explicitUseConfigId?: number): numbe
     throw new Error(`物品 ${itemId} 的 use_config_id 未经抓包验证，请显式提供 useConfigId`);
 }
 
-/** 使用餐厅道具（自家小份外卖变现或好友餐厅互动道具），回包已补全 field 101/102。 */
+const takeoutSizes = [
+    { id: SMALL_TAKEOUT_ITEM_ID, key: 'restaurant_auto_use_takeout' },
+    { id: 80042, key: 'restaurant_auto_use_medium_takeout' },
+    { id: 80043, key: 'restaurant_auto_use_large_takeout' },
+];
+
 async function useRestaurantItem(input: { itemId: number | string; count?: number; hostGid?: number | string; useConfigId?: number }): Promise<any> {
     const itemId = Number(input?.itemId);
     const count = Math.max(1, Math.floor(Number(input?.count) || 1));
     const hostGid = Math.max(0, Number(input?.hostGid) || 0);
     if (!Number.isSafeInteger(itemId) || itemId <= 0) throw new Error('物品 ID 无效');
     const useConfigId = resolveUseConfigId(itemId, input?.useConfigId);
-    const isTakeout = itemId === SMALL_TAKEOUT_ITEM_ID && !hostGid;
+    const isTakeout = takeoutSizes.some(size => size.id === itemId);
+    if (isTakeout && (hostGid || useConfigId !== KNOWN_USE_CONFIG_IDS[itemId]))
+        throw new Error('外卖只能在自家餐厅按对应规格使用');
     const reply = await rpc('gamepb.itempb.ItemService', 'Use', 'UseRequest', {
         item: { id: itemId, count },
         target: { ...(hostGid > 0 ? { host_gid: hostGid } : {}), use_config_id: useConfigId },
-    }, 'UseReply', isTakeout ? '小份外卖变现' : '使用餐厅互动道具');
+    }, 'UseReply', isTakeout ? RESTAURANT_ITEM_NAMES[itemId] + '变现' : '使用餐厅互动道具');
     const takeout = reply?.takeout_result;
+    const usedItems = wire.toItemList(reply?.used_items);
+    if (isTakeout) {
+        const used = toNum(takeout?.used_pack_count);
+        const consumed = usedItems.find(item => item.id === itemId);
+        if (!Number.isSafeInteger(used) || used <= 0 || used > count || (usedItems.length && consumed?.count !== used))
+            throw new Error('外卖实际消耗未确认，请刷新背包核对');
+    }
     return {
         itemId,
         requestedCount: count,
-        usedItems: wire.toItemList(reply?.used_items),
+        usedItems,
         rewards: wire.toItemList(reply?.items).map(enrichItem),
         // 外卖实际消耗由服务端按产能裁剪，以 usedItems / takeoutResult.usedPackCount 为准
         takeoutResult: takeout ? {
@@ -569,6 +597,7 @@ async function getEmployOverview(): Promise<any> {
     const info = reply?.employ_info;
     return {
         members: (info?.members || []).map(wire.toStaffDto),
+        wageRecords: reply?.buff_state?.wage_records || [],
         maxStaffCount: toNum(info?.max_staff_count),
         postCounts: (info?.post_counts || []).map((c: any) => ({ postType: toNum(c.post_type), staffCount: toNum(c.staff_count), unlocked: toNum(c.unlocked) })),
         buff: reply?.buff_state?.buff ? {
@@ -769,10 +798,16 @@ async function placeFurnitureAt(input: { instanceId: number | string; itemId?: n
             extra: {},
         },
     };
-    await rpc(BUILD_SERVICE, 'PreviewSaveLayout', 'RestaurantPreviewSaveLayoutRequest', payload, 'RestaurantPreviewSaveLayoutReply', '餐厅摆放预览');
+    const preview = await rpc(BUILD_SERVICE, 'PreviewSaveLayout', 'RestaurantPreviewSaveLayoutRequest', payload, 'RestaurantPreviewSaveLayoutReply', '餐厅摆放预览');
+    const cost = preview?.costs?.find((item: any) => toNum(item.count) > 0);
+    if (cost) throw new Error(`装修预览需消耗 ${toNum(cost.count)} ${itemName(toNum(cost.id))}，已取消保存`);
+    if (!preview?.result?.furnitures?.some((f: any) => toNum(f.instance_id) === instanceId))
+        throw new Error('装修预览未确认目标家具，已取消保存');
     const saved = await rpc(BUILD_SERVICE, 'SaveLayout', 'RestaurantSaveLayoutRequest', payload, 'RestaurantSaveLayoutReply', '餐厅保存布局');
     const furnitures = (saved?.layout?.furnitures || []).map(wire.toFurnitureDto);
-    return { version: toNum(saved?.layout?.version), placed: furnitures.find((f: any) => f.instanceId === instanceId) || null };
+    const placed = furnitures.find((f: any) => f.instanceId === instanceId);
+    if (!placed) throw new Error('布局回包未确认目标家具，请刷新核对');
+    return { version: toNum(saved.layout.version), placed };
 }
 
 const rejectedUntil = new Map<string, number>();
@@ -1224,6 +1259,7 @@ module.exports = {
     getRestaurantTasks,
     restaurantTaskList,
     claimRestaurantTask,
+    claimRestaurantDailyTasks,
     getRestaurantMall,
     buyRestaurantGoods,
     getDecorLevelRewards,
@@ -1477,14 +1513,19 @@ async function autoReplaceBetterDishes(): Promise<any> {
     return { ok: true, replacedCount: replaced.length, replaced };
 }
 
-/** 自动使用背包中的小份外卖 80041（消耗道具，默认关闭）。 */
-async function autoUseTakeout(maxCount = 5): Promise<any> {
+async function autoUseTakeout(maxCount = 5, settings?: Record<string, unknown>): Promise<any> {
+    const enabled = takeoutSizes.filter(size => settings ? settings[size.key] === true : size.id === SMALL_TAKEOUT_ITEM_ID);
+    if (!enabled.length) return { ok: true, usedCount: 0 };
     const bag = await getRestaurantBag();
-    const pack = (bag.items || []).find((i: any) => i.id === SMALL_TAKEOUT_ITEM_ID && i.count > 0);
-    if (!pack) return { ok: true, usedCount: 0 };
-    const count = Math.max(1, Math.min(Math.floor(maxCount) || 5, Number(pack.count)));
-    const reply = await useRestaurantItem({ itemId: SMALL_TAKEOUT_ITEM_ID, count });
-    return { ok: true, usedCount: count, result: reply };
+    for (const size of enabled) {
+        const pack = bag.items.find((i: any) => i.id === size.id && i.count > 0);
+        if (!pack) continue;
+        const count = Math.min(pack.count, Math.floor(Number(maxCount)));
+        if (!Number.isSafeInteger(count) || count < 1) throw new Error('外卖数量无效');
+        const result = await useRestaurantItem({ itemId: size.id, count });
+        return { ok: true, usedCount: result.takeoutResult.usedPackCount, result };
+    }
+    return { ok: true, usedCount: 0 };
 }
 
 function studyKey(d: any): string {
@@ -1556,7 +1597,9 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
                 const c = await cleanTrash(gid);
                 out.cleanedCount = c.cleanedCount || 0;
                 out.expGain = c.expGain || 0;
-            } catch { /* ignore */ }
+            } catch (err: any) {
+                out.cleanError = String(err?.message || err);
+            }
         }
         if (canMooch) {
             try {
@@ -1582,11 +1625,25 @@ async function visitFriendRestaurantActions(hostGid: number | string, options: {
     }
 }
 
-/**
- * 清理社交道具（CleanSocialItems）与员工工资/奖励领取（社区实现）。
- * 员工工资候选：StaffMember.expire_time 到期或 post_counts 变化时，尝试从雇佣员工 ID 列表提取；
- * 由于本地 GetEmployOverview 未下发兼职历史字段，这里仅对显式传入的 employmentIds 执行领取，避免盲发。
- */
+async function claimDueWages() {
+    const { wageRecords } = await getEmployOverview();
+    const ids = new Set<string>();
+    for (const record of wageRecords) {
+        const id = String(record.employment_id);
+        const end = toNum(record.end_sec);
+        if (record.wage_state === 2 && end > 0 && end * 1000 <= Date.now() && /^[1-9]\d*$/.test(id))
+            ids.add(id);
+    }
+    if (!ids.size) return null;
+    const employment_ids = Array.from(ids, id => require('long').fromString(id, true));
+    const reply = await rpc(STAFF_SERVICE, 'ClaimWage', 'ClaimWageRequest', { employment_ids }, 'ClaimWageReply', '餐厅兼职领薪');
+    const confirmed = new Set((reply.employment_ids || []).map(String));
+    const wage = wire.toItemDto(reply.wage);
+    if (confirmed.size !== ids.size || [...ids].some(id => !confirmed.has(id)) || wage?.id !== 1034 || !(wage.count > 0))
+        throw new Error('兼职领薪回包未完整确认，请刷新兼职记录核对');
+    return { count: ids.size, gold: wage.count };
+}
+
 async function claimStaffWageAndRewards(employmentIds: Array<number | string> = []): Promise<any> {
     const ids = [...new Set((employmentIds || []).map(Number).filter(n => Number.isSafeInteger(n) && n > 0))];
     if (!ids.length) return { ok: true, claimedWage: null, claimedRewards: 0, reason: '未提供 employmentIds（本场抓包未下发兼职记录结构）' };
@@ -1611,3 +1668,4 @@ module.exports.autoUseTakeout = autoUseTakeout;
 module.exports.runStudyMaintenance = runStudyMaintenance;
 module.exports.visitFriendRestaurantActions = visitFriendRestaurantActions;
 module.exports.claimStaffWageAndRewards = claimStaffWageAndRewards;
+module.exports.claimDueWages = claimDueWages;

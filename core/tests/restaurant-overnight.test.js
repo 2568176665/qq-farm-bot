@@ -18,7 +18,7 @@ const restaurant = require('../src/services/restaurant');
 
 test('建单同时返回的结算收益和待到期订单均保留', async () => {
     replies.GetRestaurant = { data: { base: {}, layout: { furnitures: [{ instance_id: 3, item_id: 18010001 }] } } };
-    replies.ProcessOrders = { created_order: { order_id: 8, end_ms: 12345 }, settled: [{ order_id: 7, gold_gain: 12, exp_gain: 5 }] };
+    replies.ProcessOrders = { created_order: { order_id: 8, table_instance_id: 3, end_ms: 12345 }, settled: [{ order_id: 7, gold_gain: 12, exp_gain: 5 }] };
     const summary = await restaurant.runRestaurantBusinessCycle({ restock: false, cleanSelf: false, intervalMs: 0 });
     assert.deepEqual([summary.settledCount, summary.settledGold, summary.settledExp], [1, 12, 5]);
     assert.deepEqual(summary.pendingOrders.map(o => o.orderId), [8]);

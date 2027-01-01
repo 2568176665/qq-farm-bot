@@ -31,9 +31,12 @@ const RESTAURANT_AUTO_KEYS = [
     'restaurant_auto_speed_research',
     'restaurant_auto_replace_dish',
     'restaurant_auto_use_takeout',
+    'restaurant_auto_use_medium_takeout',
+    'restaurant_auto_use_large_takeout',
     'restaurant_auto_hire',
     'restaurant_auto_reassign',
     'restaurant_auto_recall_study',
+    'restaurant_auto_claim_wages',
     'restaurant_auto_mooch',
     'restaurant_auto_claim_open_milestones',
     'restaurant_auto_reunion_invite_claim',
@@ -100,7 +103,25 @@ async function claimCompletedTasks(automation: any) {
     }
     try {
         const tasks = await restaurant.getRestaurantTasks();
-        for (const task of tasks.filter((t: any) => t.canClaim && !taskRetryAt.has(t.id)).slice(0, 10)) {
+        const ready = tasks.filter((t: any) => t.canClaim && !taskRetryAt.has(t.id)).slice(0, 10);
+        const daily = ready.filter((t: any) => t.daily);
+        if (daily.length > 1) {
+            for (const task of daily) taskRetryAt.set(task.id, Date.now() + 60_000);
+            try {
+                const { confirmed, awards } = await restaurant.claimRestaurantDailyTasks(daily);
+                claimed.push(...confirmed);
+                for (const task of daily) {
+                    if (!confirmed.includes(task.id)) errors.push(`任务 ${task.id}：批量领奖结果未确认`);
+                }
+                if (confirmed.length) log('餐厅', `已领取每日任务奖励：${confirmed.join('、')}`, {
+                    module: 'restaurant', event: 'restaurant_task_claim', result: 'ok', awards,
+                });
+            } catch (err: any) {
+                errors.push(`每日任务批量领奖失败：${err.message}`);
+            }
+        }
+        for (const task of ready) {
+            if (task.daily && daily.length > 1) continue;
             // 领奖本身会触发任务通知，旧快照和结果不明的请求都留到后续巡查再核对。
             taskRetryAt.set(task.id, Date.now() + 60_000);
             try {
@@ -194,6 +215,17 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     }
     lastSkipLogKey.value = '';
 
+    if (automation.restaurant_auto_enabled === true && automation.restaurant_auto_claim_wages === true) {
+        try {
+            summary.wages = await restaurant.claimDueWages();
+            if (summary.wages) log('餐厅', `领取 ${summary.wages.count} 笔兼职薪资，共 ${summary.wages.gold} 美食金币`, {
+                module: 'restaurant', event: 'claim_wages', result: 'ok',
+            });
+        } catch (err: any) {
+            summary.errors.push(`兼职领薪失败：${err.message}`);
+        }
+    }
+
     if (automation.restaurant_auto_hire === true || automation.restaurant_auto_reassign === true) {
         try {
             const action = await restaurant.optimizeStaff(automation);
@@ -212,7 +244,8 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
                 log('餐厅', `已自动摆放新家具实例 ${placed.placed.instanceId}`, { module: 'restaurant', event: 'place_furniture', result: 'ok' });
             }
         } catch (err: any) {
-            summary.errors.push(`摆放家具失败: ${err?.message || err}`);
+            summary.placedFurniture = { placed: false, reason: err?.message || String(err) };
+            summary.errors.push(`摆放家具失败: ${summary.placedFurniture.reason}`);
         }
     }
 
@@ -287,18 +320,25 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
     if (automation?.restaurant_auto_visit_friends === true) {
         try {
             const gids = await restaurant.getSceneFriendsBrief();
+            const visits = summary.visits = { attempted: 0, cleaned: 0, cleanExp: 0, dishes: 0, coin: 0, moochExp: 0 };
             for (const gid of nextRestaurantFriends(gids)) {
+                if (visits.attempted) await sleep(RESTAURANT_AUTO_FRIEND_VISIT_SPACER_MS);
+                visits.attempted++;
                 try {
                     const result = await restaurant.visitFriendRestaurantActions(gid, { cleanTrash: true, mooch: automation?.restaurant_auto_mooch === true });
                     if (Number(result?.cleanedCount) > 0) {
                         summary.friendCleaned.push({ gid: String(gid), cleanedCount: Number(result.cleanedCount) });
-                    } else if (Number(result?.moochCoin) > 0) {
-                        summary.friendCleaned.push({ gid: String(gid), cleanedCount: 0 });
                     }
+                    visits.cleaned += result.cleanedCount;
+                    visits.cleanExp += result.expGain;
+                    visits.dishes += result.moochDishes;
+                    visits.coin += result.moochCoin;
+                    visits.moochExp += result.moochExp;
+                    if (result.cleanError) summary.errors.push(`好友 ${gid} 清理失败: ${result.cleanError}`);
+                    if (result.moochError) summary.errors.push(`好友 ${gid} 蹭饭失败: ${result.moochError}`);
                 } catch (err: any) {
-                    summary.errors.push(`好友 ${gid} 餐厅清垃圾失败: ${err?.message || err}`);
+                    summary.errors.push(`好友 ${gid} 餐厅串门失败: ${err?.message || err}`);
                 }
-                await sleep(RESTAURANT_AUTO_FRIEND_VISIT_SPACER_MS);
             }
         } catch (err: any) {
             summary.errors.push(`获取场景好友失败: ${err?.message || err}`);
@@ -354,10 +394,14 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         }
     }
 
-    // 8. [扩展，消耗外卖道具] 使用小份外卖 80041（默认关闭）
-    if (automation?.restaurant_auto_use_takeout === true) {
+    if (automation.restaurant_auto_use_takeout === true || automation.restaurant_auto_use_medium_takeout === true || automation.restaurant_auto_use_large_takeout === true) {
         try {
-            summary.takeout = await restaurant.autoUseTakeout(5);
+            summary.takeout = await restaurant.autoUseTakeout(5, automation);
+            const sale = summary.takeout.result?.takeoutResult;
+            if (sale) summary.takeoutSale = {
+                name: restaurant.itemName(summary.takeout.result.itemId),
+                count: sale.usedPackCount, sold: sale.totalSoldPortions, gold: sale.goldGain, exp: sale.expGain,
+            };
         } catch (err: any) {
             summary.errors.push(`使用外卖失败: ${err?.message || err}`);
         }
@@ -396,6 +440,9 @@ async function checkRestaurantTick(automation: any = {}): Promise<any> {
         furniture: summary.placedFurniture?.reason,
         pendingStudy: summary.study?.pendingCount || 0,
         claimedTasks: summary.tasks.claimed.length,
+        visits: summary.visits,
+        wages: summary.wages,
+        takeout: summary.takeoutSale,
         errors: summary.errors.length,
     };
     log(

@@ -445,7 +445,7 @@ message FurniturePlacementView {
     uint64 item_id = 2;
     FurniturePos pos = 3;
 }
-message PlacementResultWrapper { FurniturePlacementView furniture = 1; }
+message PlacementResultWrapper { repeated FurniturePlacementView furnitures = 1; }
 message DecorScorePreview {
     uint32 before_score = 1;
     uint32 after_score = 2;
@@ -454,10 +454,14 @@ message DecorScorePreview {
 }
 message PreviewSaveLayoutReply {
     PlacementResultWrapper result = 1;
+    repeated corepb.Item costs = 2;
     DecorScorePreview decor_preview = 6;
 }
 message SaveLayoutRequest { LayoutEditPayload edit = 2; }
-message SaveLayoutReply { RestaurantLayout layout = 1; } // 服务端合并后的完整布局
+message SaveLayoutReply {
+    RestaurantLayout layout = 1;
+    repeated corepb.Item costs = 2;
+}
 
 // ---------- RestaurantStaffService ----------
 
@@ -501,8 +505,15 @@ message EmployInfo {
     repeated PostStaffCount post_counts = 3; // 按岗位类型统计在职人数
 }
 
+message RestaurantWageRecord {
+    uint64 employment_id = 1;
+    uint64 end_sec = 6;
+    uint32 wage_state = 9; // 2 可领取，3 已领取
+}
+
 message RestaurantBuffState {
     uint32 state = 1;
+    repeated RestaurantWageRecord wage_records = 3;
     StaffBuffInfo buff = 4;
 }
 

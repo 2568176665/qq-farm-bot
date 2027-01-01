@@ -238,6 +238,14 @@ async function placeNewFurniture() {
             </p>
             <template v-else>
               <p>本轮建单 {{ lastRun.created }}，当场结算 {{ lastRun.settled }}<span v-if="lastRun.errors">，异常 {{ lastRun.errors }} 项，请查看运行日志</span></p>
+              <p v-if="lastRun.wages">领取 {{ lastRun.wages.count }} 笔兼职薪资，获得 {{ lastRun.wages.gold }} 美食金币</p>
+              <p v-if="lastRun.takeout">
+                {{ lastRun.takeout.name }} × {{ lastRun.takeout.count }}，售出 {{ lastRun.takeout.sold }} 份，获得 {{ lastRun.takeout.gold }} 金币、{{ lastRun.takeout.exp }} 经验
+              </p>
+              <p v-if="lastRun.visits">
+                串门尝试 {{ lastRun.visits.attempted }} 人，清理 {{ lastRun.visits.cleaned }} 处垃圾，获得 {{ lastRun.visits.cleanExp }} 经验
+                <span v-if="lastRun.visits.dishes">，蹭饭 {{ lastRun.visits.dishes }} 次，获得 {{ lastRun.visits.coin }} 金币、{{ lastRun.visits.moochExp }} 经验</span>
+              </p>
               <p v-if="lastRun.dueSettlement">
                 {{ formatTime(lastRun.dueSettlement.at) }} 到期结算 {{ lastRun.dueSettlement.count }} 单，获得 {{ lastRun.dueSettlement.gold }} 金币、{{ lastRun.dueSettlement.exp }} 经验
                 <span v-if="lastRun.dueSettlement.errors">，异常 {{ lastRun.dueSettlement.errors }} 项，请查看运行日志</span>

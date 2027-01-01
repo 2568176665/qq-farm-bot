@@ -36,7 +36,7 @@ const ACTIVITY_IDS = {
 const OPERATE_TYPES = {
     OPEN_TASK_CLAIM: 82,         // field 182
     BOOM_ORDER_CLAIM: 76,        // field 200（与川蜀纪行战令同 operate_type，靠 activity_id 隔离）
-    OPEN_TASK_TIER_CLAIM: 83,    // field 183 开业大吉累计里程碑（来自 yinyouzhu / 7hgyk 实现，抓包未直接命中）
+    OPEN_TASK_TIER_CLAIM: 83,    // field 183，tier_id=0 一次领取全部可领档位
     REUNION_INVITE_CLAIM: 110,   // field 210 餐厅相聚邀请礼（来自 7hgyk 实现；本抓包只抓到 ot=111 查询）
     BOOM_ORDER_SYNC: 101,        // field 202（无奖励状态上报，不调用）
     REUNION_QUERY: 111,          // field 211 {}
@@ -179,40 +179,31 @@ async function queryReunionActivity(): Promise<any> {
     return { ok: true, activityId: String(ACTIVITY_IDS.REUNION), reunion: data, claimableCmdCaptured: false };
 }
 
-/**
- * 开业大吉累计里程碑领奖：ot=83，field 183 {tier_id}（参考 yinyouzhu / 7hgyk 实现）。
- * tierId=0 时自动从当前快照挑出所有 state===2（可领）的里程碑逐个领取。
- */
 async function claimOpenTaskMilestones(tierId = 0, openTask?: any): Promise<any> {
-    const requested = Math.max(0, Math.floor(Number(tierId) || 0));
-    let ids: number[] = requested > 0 ? [requested] : [];
-    if (!ids.length) {
+    const id = Math.max(0, Math.floor(Number(tierId) || 0));
+    if (!id) {
         const current = openTask ?? (await getRestaurantActivitySnapshot()).openTask;
-        ids = ((current?.milestones || []) as any[])
-            .filter(m => Number(m.state) === 2)
-            .map(m => Number(m.id))
-            .filter(id => id > 0);
+        if (!current?.milestones?.some((m: any) => Number(m.state) === 2 && Number(m.id) > 0))
+            return { ok: true, claimedTierIds: [], awards: [], errors: [] };
     }
     const claimedTierIds: number[] = [];
     const awards: any[] = [];
     const errors: string[] = [];
-    for (const id of ids) {
-        try {
-            const request = encodeRequest({
-                activity_id: ACTIVITY_IDS.OPEN_TASK,
-                operate_type: OPERATE_TYPES.OPEN_TASK_TIER_CLAIM,
-                task_tier_claim: { tier_id: id },
-            });
-            const { body: replyBody } = await sendMsgAsync(ACTIVITY_SERVICE, 'Operate', request, { ledgerLabel: '开业大吉里程碑领奖' });
-            const raw = Buffer.from(replyBody || []);
-            const raw183 = wire.getFirstFieldData(raw, 183);
-            const rsp = raw183 ? decodeType('TaskTierClaimRsp', raw183) : null;
-            for (const cid of (rsp?.claimed_tier_ids || []).map(toNum)) claimedTierIds.push(cid);
-            for (const a of wire.toItemList(rsp?.awards)) awards.push({ ...a, name: require('./restaurant').itemName(a.id) });
-            if (!rsp?.claimed_tier_ids?.length && !rsp?.awards?.length) errors.push(`#${id}: 未返回领取记录或奖励`);
-        } catch (err: any) {
-            errors.push(`#${id}: ${String(err?.message || err)}`);
-        }
+    try {
+        const request = encodeRequest({
+            activity_id: ACTIVITY_IDS.OPEN_TASK,
+            operate_type: OPERATE_TYPES.OPEN_TASK_TIER_CLAIM,
+            task_tier_claim: { tier_id: id },
+        });
+        const { body: replyBody } = await sendMsgAsync(ACTIVITY_SERVICE, 'Operate', request, { ledgerLabel: '开业大吉里程碑领奖' });
+        const raw = Buffer.from(replyBody || []);
+        const raw183 = wire.getFirstFieldData(raw, 183);
+        const rsp = raw183 ? decodeType('TaskTierClaimRsp', raw183) : null;
+        for (const cid of rsp?.claimed_tier_ids || []) claimedTierIds.push(Number(cid));
+        for (const a of wire.toItemList(rsp?.awards)) awards.push({ ...a, name: require('./restaurant').itemName(a.id) });
+        if (!rsp?.claimed_tier_ids?.length && !rsp?.awards?.length) errors.push(`#${id}: 未返回领取记录或奖励`);
+    } catch (err: any) {
+        errors.push(`#${id}: ${String(err?.message || err)}`);
     }
     return { ok: errors.length === 0 || claimedTierIds.length > 0, claimedTierIds, awards, errors };
 }

@@ -239,7 +239,7 @@ test('餐厅任务自动领取只处理已完成且解锁的任务，去重、�
     const ready = { id: 500011, is_unlocked: true, progress: 3, total_progress: 3 };
     const tasks = [ready, ready, { ...ready, id: 600012 }, { ...ready, id: 500013, is_claimed: true },
         { ...ready, id: 600014, progress: 1 }, { ...ready, id: 500015, is_unlocked: false },
-        { ...ready, id: 500016 }, { ...ready, id: 600017 }, { ...ready, id: 99 }];
+        { ...ready, id: 500016 }, { ...ready, id: 500017 }, { ...ready, id: 99 }];
     reset(async (_, method, body) => {
         if (method === 'TaskInfo') return { task_info: { tasks } };
         if (method === 'ClaimTaskReward') {
@@ -255,9 +255,27 @@ test('餐厅任务自动领取只处理已完成且解锁的任务，去重、�
     const result = await auto.claimCompletedTasks(settings);
     assert.deepEqual(result.claimed, [600012, 500016]);
     assert.equal(result.errors.length, 2);
-    assert.deepEqual(calls.filter(c => c.method === 'ClaimTaskReward').map(c => c.payload.id), [500011, 600012, 500016, 600017]);
+    assert.deepEqual(calls.filter(c => c.method === 'ClaimTaskReward').map(c => c.payload.id), [500011, 600012, 500016, 500017]);
     await auto.claimCompletedTasks(settings);
     assert.equal(calls.filter(c => c.method === 'ClaimTaskReward').length, 4);
+});
+
+test('每日任务合并领取，奖励不能替代逐项确认，旧快照不重发', async () => {
+    const auto = require('../src/services/restaurant-auto');
+    const settings = { restaurant_auto_enabled: true, restaurant_auto_claim_tasks: true };
+    const tasks = [600001, 600002, 600003].map(id => ({
+        id, is_unlocked: true, progress: id === 600003 ? 0 : 1, total_progress: 1,
+    }));
+    reset(async (_, method) => method === 'TaskInfo' ? { task_info: { tasks } } : {
+        items: [{ id: 1036, count: 50 }],
+        task_info: { tasks: [{ ...tasks[0], is_claimed: true }, tasks[1], tasks[2]] },
+    });
+    const result = await auto.claimCompletedTasks(settings);
+    assert.deepEqual(result.claimed, [600001]);
+    assert.match(result.errors.join(), /600002/);
+    await auto.claimCompletedTasks(settings);
+    assert.deepEqual(calls.map(c => c.method), ['TaskInfo', 'BatchClaimTaskReward', 'TaskInfo']);
+    assert.deepEqual(calls[1].payload, { ids: [600001, 600002] });
 });
 
 test('好友餐厅每轮最多五位，轮换覆盖后续好友且去重', () => {

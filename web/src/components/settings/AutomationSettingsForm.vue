@@ -1122,6 +1122,7 @@ const ranchFeedStages = [
                 <BaseSwitch v-model="settings.automation.restaurant_auto_hire" label="按灶台补雇 NPC（消耗餐厅金币，选最低价）" />
                 <BaseSwitch v-model="settings.automation.restaurant_auto_reassign" label="自动调岗（每轮最多一人）" />
                 <BaseSwitch v-model="settings.automation.restaurant_auto_recall_study" label="自动收回到期的外出学艺" />
+                <BaseSwitch v-model="settings.automation.restaurant_auto_claim_wages" label="自动领取已结束的兼职薪资" />
               </div>
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_replace_dish" label="自动换架更高品质菜品" />
@@ -1136,6 +1137,13 @@ const ranchFeedStages = [
               <div class="automation-setting-item">
                 <BaseSwitch v-model="settings.automation.restaurant_auto_use_takeout" label="自动使用小份外卖" />
               </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_use_medium_takeout" label="自动使用中份外卖" />
+              </div>
+              <div class="automation-setting-item">
+                <BaseSwitch v-model="settings.automation.restaurant_auto_use_large_takeout" label="自动使用大份外卖" />
+              </div>
+              <p class="text-xs text-ink-3 sm:col-span-2">每轮按小、中、大顺序选择已开启且有库存的一种外卖，最多使用 5 个。</p>
             </div>
 
             <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">

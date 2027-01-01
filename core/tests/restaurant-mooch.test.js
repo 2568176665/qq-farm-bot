@@ -32,3 +32,18 @@ test('蹭饭阶段限制跨好友，保留清扫，到期恢复，个人限制�
     assert.equal((await visit(2, only)).moochDishes, 0);
     assert.equal((await visit(1, only)).moochDishes, 1);
 });
+
+test('串门清理失败仍记录蹭饭经验，不将蹭饭计入清理人数', async t => {
+    const restaurant = require('../dist/services/restaurant');
+    const auto = require('../dist/services/restaurant-auto');
+    t.mock.method(restaurant, 'getRestaurant', async () => ({ base: {} }));
+    t.mock.method(restaurant, 'runRestaurantBusinessCycle', async () => ({ ok: true }));
+    t.mock.method(restaurant, 'getSceneFriendsBrief', async () => [42]);
+    t.mock.method(restaurant, 'visitFriendRestaurantActions', async () => ({
+        cleanedCount: 0, expGain: 0, cleanError: 'denied', moochCoin: 0, moochExp: 12, moochDishes: 1,
+    }));
+    const result = await auto.checkRestaurantTick({ restaurant_auto_visit_friends: true, restaurant_auto_mooch: true });
+    assert.deepEqual(result.friendCleaned, []);
+    assert.deepEqual(result.run.visits, { attempted: 1, cleaned: 0, cleanExp: 0, dishes: 1, coin: 0, moochExp: 12 });
+    assert.match(result.errors.join(), /denied/);
+});
